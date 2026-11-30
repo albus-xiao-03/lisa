@@ -11,6 +11,9 @@ xcuserdata/
 ## MacOS
 .DS_Store
 
+## Owner test results
+OwnerTests-Results/
+
 ## App packaging
 *.ipa
 *.dSYM.zip
