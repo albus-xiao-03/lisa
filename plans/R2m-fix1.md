@@ -1,8 +1,8 @@
-<!-- Fix plan for X1 attempt 2 (R2, session X1), revision 5. A draft for the owner's review: nothing in it has been started. -->
+<!-- Fix plan for X1 attempt 2 (R2, session X1), revision 6. A draft for the owner's review: nothing in it has been started. -->
 # R2m-fix1: fix plan for X1 attempt 2
 
-**Status:** revision 5, a draft for the owner's review. It replaces revision 4 (`4d40a35`) and takes in the owner's review of revision 4 (§1.4). **Nothing in it has been started:** no environment or tool rebuild, no code change, no record and no attempt 3. Each needs the owner's separate go-ahead.
-**Written:** 2026-12-01, from 17:08Z, by Claude in the Linux sandbox. The reviews used `feature/distributive` at `1104a4f`. HEAD is `4d40a35`, whose commits since `1104a4f` change only this file, so every code reference below holds at both.
+**Status:** revision 6, a draft for the owner's review. It replaces revision 5 (`dd8d443`) and takes in the owner's review of revision 5 (§1.4). **Nothing in it has been started:** no environment or tool rebuild, no code change, no record and no attempt 3. Each needs the owner's separate go-ahead.
+**Written:** 2026-12-01, from 17:35Z, by Claude in the Linux sandbox. The reviews used `feature/distributive` at `1104a4f`. HEAD is `dd8d443`, whose commits since `1104a4f` change only this file, so every code reference below holds at both.
 
 **Sources:**
 - the owner's files in `OwnerTests-Results/`, which Git ignores on purpose: three Xcode build-log exports and one macOS `.xcresult`;
@@ -14,7 +14,12 @@
 **Claims and labels.** Nothing here was built, run or tested on an Apple platform. Each check carries one of these labels:
 - **[Linux-run]:** portable code executed in this sandbox (§8 names the environment).
 - **[Linux-stand-in]:** Apple-platform code type-checked against Claude-written stand-ins for Apple's frameworks. It shows the code compiles against Claude's model of the SDK, and nothing about behaviour at run time.
-- **[Mac, open]:** a judgment only a real Apple run can make. It stays open until attempt 3, and §13 lists each one.
+- **[Mac, open]:** a judgment only a real Apple run can make. It stays open until the owner verifies it (§13).
+
+**Kept open for the owner's verification:**
+- real Xcode and XCUITest UI behaviour;
+- the installed bundle's fingerprint;
+- the actual `.xcresult` layout.
 
 `plans/R2.md` stays unchanged. D-77, D-78 and D-79 record where this plan departs from it or makes it precise (§4).
 
@@ -29,42 +34,44 @@
    - commit;
    - request attempt 3, naming the commit.
 3. **The keychain access group** stays `$(AppIdentifierPrefix)org.example.lisa.proof`. It is recorded as an observation only.
-4. **Raw evidence stays on the owner's Mac.** The owner returns redacted exports only, and chooses any further diagnostics to share (plan §10.8, L3589–L3590).
+4. **Raw evidence stays on the owner's Mac.** The owner returns redacted exports only. Any further diagnostic is shared at the owner's discretion (plan §10.8, L3589–L3590).
 5. **The Xcode window is the preferred path.** The command line stays equivalent.
 
-### 1.2 Earlier reviews
+### 1.2 Earlier reviews, kept
 
-- **The review of revision 2:** its six findings are I-7 to I-13. They are kept.
-- **The review of revision 3:** its eight findings are I-14 to I-21. They are kept.
+| Review | Findings | Issues |
+|---|---|---|
+| Revision 2 | 6 | I-7–I-13 |
+| Revision 3 | 8 | I-14–I-21 |
+| Revision 4 | 8, taken from that request's eight named points | I-22–I-29 |
 
 ### 1.3 Preserved, as the owner asked
 
-- the per-build identity;
-- the fingerprint covering the Debug dylib;
-- the full-SHA binding;
+- the split test plans;
+- the full commit SHA;
+- the per-build identity, and the fingerprint covering the Debug dylib;
 - independent Design A and Design B decisions;
 - the Xcode-window workflow;
-- generic preflight compatibility;
+- generic preflight behaviour;
 - redacted-only returns.
 
-Also kept: the corrected attempt-2 record (§2), the plan split, the Results-tab diagnostics, the keychain decision, the Handoff order, and I-13's requirement for E-1 evidence from all three platforms.
+Also kept: the corrected attempt-2 record (§2), the Results-tab diagnostics, the keychain decision, the Handoff order, and I-13's requirement for E-1 evidence from all three platforms.
 
-### 1.4 The review of revision 4 (2026-12-01)
+### 1.4 The review of revision 5 (2026-12-01)
 
-The review's own text didn't come with the request. Its eight findings are taken from the request's eight named points. §16 maps each one, and is the place to correct this if the review's wording differs:
+Nine findings, each checked against the source and confirmed (I-30–I-38, §3):
 
 | # | Finding |
 |---|---|
-| F1 | One valid Mac path, from Build For Testing to smoke PASS |
-| F2 | A delayed observation across a run or nonce change |
-| F3 | A pair with matching test metadata but disjoint authenticated sessions |
-| F4 | A rebuild after partial success |
-| F5 | The commands, checked against the current source |
-| F6 | A pre-commit Linux gate that can execute in its stated environment |
-| F7 | An aggregation negative control that reaches the code it mutates |
-| F8 | A named field in the redacted return for every fact final sign-off needs |
-
-Each was checked against the source and confirmed (I-22 to I-29, §3). §10 traces F1–F4 through to the verdict the reviewer sees.
+| G1 | The first Mac smoke run must be possible, and its attachments must survive a passing test |
+| G2 | The signing and destination rules must follow each platform's keys |
+| G3 | Genuine build and test failures must be recordable |
+| G4 | One rebuild procedure, protecting the previous try |
+| G5 | The public X1 entry points must go through X1 setup, and successful setup must be exercised |
+| G6 | Observation provenance must be tested where observations are made |
+| G7 | Conflicting results and incomplete coverage must be explicit |
+| G8 | The final return must be complete and redacted |
+| G9 | The commit sequence must satisfy its own gates |
 
 ## 2. What attempt 2 showed (corrected; unchanged from revision 3)
 
@@ -95,82 +102,91 @@ Each was checked against the source and confirmed (I-22 to I-29, §3). §10 trac
 
 | # | Issue | Fixed by (§7) |
 |---|---|---|
-| I-1 | Test plan `X1` holds both UI test targets, so the iOS runner was launched on the Mac | 22–24, 26, 29–31, 40, 56 |
-| I-2 | On macOS, `tap()` on "Results" didn't switch tabs | 25 |
-| I-3 | **Latent:** the fields are found by their titles, which macOS shows as separate labels | 3, 18, 25 |
-| I-4 | Coverage was collected without being asked for, and failed in the App Sandbox | 22, 23 |
-| I-5 | Simulator builds counted as device builds, and the E-2 guide leaves out the preflight | 35–38, 40, 54, 56 |
-| I-6 | Builds from Xcode's window carried no commit, and their logs showed no compile | 20, 21, 24, 35, 43–45, 54, 56 |
-| I-7 | **A false E-2 PASS path:** a silent `runE2()` return, and a manual PASS counting | 13, 17, 18, 27, 33–37, 47–53 |
-| I-8 | **The preflight isn't affirmative:** swallowed tool failures, `stops:` exiting 0 | 29, 33, 34, 38–40, 56 |
-| I-9 | **The commit isn't carried everywhere:** the target-level `LISA_PROOF_COMMIT: ""` | 7, 13–15, 18, 20–25, 40, 43–45, 47 |
-| I-10 | **Plan resolution is unverified** | 22–25, 36, 56 |
-| I-11 | **The Results-tab failure can't be diagnosed** | 25 |
-| I-12 | **Revision 2's attempt-2 table** didn't credit the iPhoneOS compile | 1 (§2 above) |
-| I-13 | **E-1 passes on one device** | 47, 48 |
-| I-14 | **Builds aren't bound to their destination and product;** the Debug code lives in `LisaProof.debug.dylib` | 6, 7, 24, 32, 35–38, 40, 47 |
-| I-15 | **The origin of observations is lost** | 8–12, 14–17, 47 |
-| I-16 | **N-1 can't support the M6 decision:** one design's failure hides the other | 30, 31, 47, 48, 54, 58 |
-| I-17 | **The preflight isn't strict for X1, and isn't scoped to it** | 28, 38–40, 43, 45, 60 |
-| I-18 | **The commit isn't checked end to end** | 24, 25, 28, 35, 36, 38, 41–45 |
-| I-19 | **The Xcode-window workflow is incomplete** | 24, 35, 36, 41, 42, 56 |
-| I-20 | **Raw evidence leaves the Mac, and the redactor leaks** | 34, 50–53, 56, 57 |
-| I-21 | **Revision 3's checks ran before their inputs existed** | §7 C0–C4, §8 |
-| I-22 | **F1: the Mac's path was undefined.** See below | 35, 37, 38, 40, 41, 47, 56; §10.1 |
-| I-23 | **F2: observations take the context of when they arrive, not when they were made.** See below | 8, 12, 14, 17–19; §10.2 |
-| I-24 | **F3: a pair is matched on metadata, not on a shared authenticated session.** See below | 10, 13, 27, 47; §10.3 |
-| I-25 | **F4: a rebuild can revoke an earlier PASS, and credit comes from a merely preflighted build.** See below | 47, 48, 54, 56; §10.4 |
-| I-26 | **F5: revision 4's sheet disagreed with the source.** See below | 31, 45, 54, 56, 59; §14 |
-| I-27 | **F6: revision 4's Linux gate couldn't run as stated.** See below | 2, 45; §8 |
-| I-28 | **F7: the aggregation control didn't reach the aggregator.** See below | 4, 5, 9–11, 15, 16; §8 C1.3, C1.8 |
-| I-29 | **F8: final sign-off facts had no named fields in the return.** See below | 47, 51–53, 57; §11 |
+| I-1 | Test plan `X1` holds both UI test targets | 21–23, 25, 28–30, 42, 63 |
+| I-2 | On macOS, `tap()` on "Results" didn't switch tabs | 24 |
+| I-3 | **Latent:** title-based field queries | 3, 17, 24 |
+| I-4 | Coverage was collected without being asked for | 21, 22 |
+| I-5 | Simulator builds counted as device builds | 37–40, 42, 60, 63 |
+| I-6 | Window builds had no commit and showed no compile | 19, 20, 23, 37, 47–49, 60, 63 |
+| I-7 | A false E-2 PASS path | 12, 16, 17, 26, 34–39, 53–59 |
+| I-8 | The preflight wasn't affirmative | 28, 34, 35, 40–42, 63 |
+| I-9 | The commit wasn't carried everywhere | 5, 12–14, 17, 19–24, 42, 47–49, 53 |
+| I-10 | Plan resolution was unverified | 21–24, 38, 63 |
+| I-11 | The Results-tab failure couldn't be diagnosed | 24 |
+| I-12 | Revision 2's attempt-2 table | 1 (§2) |
+| I-13 | E-1 passed on one device | 53, 54 |
+| I-14 | Builds weren't bound to their destination and product | 4, 5, 23, 33, 37–40, 42, 53 |
+| I-15 | The origin of observations was lost | 6–11, 13–16, 53 |
+| I-16 | One design's failure hid the other | 29, 30, 53, 54, 60, 65 |
+| I-17 | The preflight wasn't strict for X1, or scoped to it | 27, 40–42, 47, 49, 67 |
+| I-18 | The commit wasn't checked end to end | 23, 24, 27, 37, 38, 40, 43, 44, 47–49 |
+| I-19 | The window workflow was incomplete | 23, 37, 38, 43, 44, 63 |
+| I-20 | Raw evidence left the Mac, and the redactor leaked | 35, 56–59, 63, 64 |
+| I-21 | Revision 3's checks ran before their inputs | §7 C0–C4, §8 |
+| I-22 | The Mac's path was undefined | 37, 39, 40, 42, 43, 53, 63 |
+| I-23 | Observations took the context of when they arrived | 6, 10, 11, 13, 16–18 |
+| I-24 | Pairs were matched on metadata, not on a shared session | 8, 12, 26, 53 |
+| I-25 | A rebuild could revoke a PASS, and credit came from a merely preflighted build | 53, 54, 60, 63 |
+| I-26 | Revision 4's sheet disagreed with the source | 30, 49, 51, 60, 63, 66 |
+| I-27 | Revision 4's Linux gate couldn't run as stated | 2, 49; §8 |
+| I-28 | The aggregation control didn't reach the aggregator | 7–9, 14, 15; §8 |
+| I-29 | Sign-off facts had no named fields | 53, 57–59, 64 |
+| I-30 | **G1: the first Mac smoke run couldn't pass, and its attachments wouldn't survive.** See below | 24, 43, 44, 53; §9.2, §10.1, §12.2 |
+| I-31 | **G2: the signing and destination rules ignored the platforms' keys and wildcards.** See below | 37, 40, 42; §13 A-2 |
+| I-32 | **G3: genuine failures couldn't be recorded, and a later crash could hide.** See below | 34, 37–39, 43, 44, 50, 53; §10.5, §12.1–§12.2 |
+| I-33 | **G4: two rebuild procedures, and commands that don't stop.** See below | 39, 50, 53, 61, 63; §9, §10.4 |
+| I-34 | **G5: the public entry points bypassed X1 setup.** See below | 30, 47, 49, 51, 66; §8 C1.7; §14 |
+| I-35 | **G6: provenance was tested downstream of where it is made.** See below | 6, 10, 15, 16; §8 C1.3 |
+| I-36 | **G7: conflicts and incomplete coverage could pass silently.** See below | 12, 26, 31, 32, 53; §12; §18.2 |
+| I-37 | **G8: the return couldn't show a repair, and leaked through `results[]`.** See below | 36, 45, 46, 53, 56–59; §11, §13 |
+| I-38 | **G9: the commit sequence broke its own gates.** See below | §7; §8 CR, C3, C4 |
 
-**I-22 in detail (F1):**
-- **Rules written only for iOS devices:** revision 4's build judge required "the model's family is the case's (iPhone or iPad)" and "`device-sha256` is the named device's". For the Mac, `--device` is refused, so neither rule has a value to check.
-- **An empty identity line:** `TARGET_DEVICE_*` may be empty for My Mac (A-2).
-- **Unspecified:**
-  - what binds the Mac's build and product to this Mac;
-  - which `.app` the Mac's self-check runs from;
-  - which device field the Mac's smoke row compares.
-- **No walk-through** of the Mac path existed to check these against.
+**I-30 in detail (G1):**
+- **The circle:** in revision 5, `read-xcresult` (§9.2 step 8) ran before the self-check (step 10). Its S4 rule rejected an app-build attachment unless that build was already qualified, and qualification needs that very self-check. So the first smoke run could never be accepted.
+- **The attachments:** none of the three attachments set `lifetime`. XCTest's default, delete on success, would drop them from a passing test.
 
-**I-23 in detail (F2):**
-- **The callbacks:** the nearby controller's callbacks build entries from the live `context` and `nearbyConfiguration` when they fire (`ProofModel.swift:166-184`).
-- **The store:** `append` writes into the store of the run ID that is current at that moment (`store()`, `:299-305`).
-- **A fetch** builds its entry after `await ProbeFetchRunner.fetch` (`:246-250`), from the context of that later moment.
-- **Nothing is locked** while a measurement runs. The run ID, case, role, pair, condition and nonce fields (`ResultsView.swift:14-21`) stay editable, and so do the Nearby tab's design, suite, fault and harness-role pickers (`NearbyProofView.swift:14-27`).
-- **The effect:** revision 4's "the origin at that moment" would stamp a late report with the new nonce and write it into the new run.
+**I-31 in detail (G2):**
+- **The keys:** revision 5's step 38 required a literal `get-task-allow` and an exact `<team>.<bundle ID>` profile value on every platform. macOS uses `com.apple.security.get-task-allow` and `com.apple.application-identifier`. The existing parser already reads both (`AppleProvisioningProfile.swift:36-43`); revision 5's rule didn't use them.
+- **The team:** the signing team wasn't verified independently of the profile.
+- **Wildcards:** a valid wildcard profile was refused.
+- **iPhone and iPad:** the profile's own debugging grant wasn't checked.
+- **A-2's fallback:** an iOS log without device fields was simply rejected, with no working alternative.
 
-**I-24 in detail (F3):**
-- **The data exists:** a nearby record carries `sessionCodes`, documented as "equal on both devices of one TLS session" (`ProofResultRecord.swift:28-29`).
-- **Nothing compares it:** revision 4's matching compares neither device's codes, nor the session used for the timed frames.
-- **No identities:** the records carry neither device's own proof identity nor its peers'.
-- **Two role fields:** the Results tab's role and the Nearby tab's harness role are separate fields, and nothing checks that they agree.
+**I-32 in detail (G3):**
+- **A compile failure** produces no identity line, since the post-build script never runs, and may produce no `.xctestrun`. `attach-build` required both, so R4's failure couldn't be recorded.
+- **A stale `.xctestrun`** wasn't shown unable to qualify another build.
+- **A runner crash** after a green run, before attachments were written, had no rule. The earlier PASS could hide it.
 
-**I-25 in detail (F4):**
-- **A revoked PASS:** revision 4's rule that "the latest record of a part decides" lets a later, incomplete rebuild turn an E-2 PASS into a mismatch.
-- **Too little to credit:** N-1 and E-1 were credited from a merely preflighted build.
-- **A build that can't qualify:** revision 4 allowed Product › Run, whose build has no `.xctestrun` for `attach-build` to take.
+**I-33 in detail (G4):**
+- **Two procedures:** §9 opened a new worktree and run for any retry needing a build, while §9.2 and §10.4 reused the run (`$D-2`) and kept credit.
+- **Commands that don't stop:** `set -o pipefail` alone doesn't stop a sequence. A failed `mkdir`, `cd` or setup let later commands, and a later `tee`, overwrite earlier evidence.
+- **Signing configuration:** a local signing file was copied only after X1 setup had read the signing configuration.
 
-**I-26 in detail (F5):**
-- **Missing entries:** revision 4's N-1 steps didn't enter the case ID (`ResultsView.swift:15`), or choose the Nearby tab's design and harness role.
-- **Product › Run:** allowing it contradicted `attach-build`'s need for the same action's test-run file.
-- **No inventory:** nothing separated existing commands and options from new ones.
-- **Unchanged:** the existing `export` already refuses an existing file (`ExportCommand.swift:12`).
+**I-34 in detail (G5):**
+- **`quickstart`** prints `pair-session OV-NEAR-MI-01 --devices mac,iphone --condition shared-wifi`, with no `--design` and no `--run` (`QuickstartCommand.swift:42-44`).
+- **`pair-session` without `--run`** creates a device run itself (`PairSessionCommand.swift:24-31`), bypassing X1 setup.
+- **`run`** selects X1 cases by `--case` or `--area` (`RunCommand.swift:23-32`) without X1 setup.
+- **Revision 5's only test** of successful setup was a dry run, which writes nothing and so can't catch a bad write.
 
-**I-27 in detail (F6):**
-- **A dirty tree:** C1 runs with B's edits uncommitted, so `run --mode device --session X1` would refuse the dirty tree, not "accept".
-- **No HEAD binary:** "HEAD's binary" was built nowhere.
-- **No macOS branch on Linux:** HEAD's generic `--app` path is compiled only for macOS, so it can't produce a Linux output to compare against.
-- **A missing tool:** `uuidgen` isn't installed in this sandbox, and installing it needs permission.
+**I-35 in detail (G6):**
+- **What O6 and O7 tested:** entries that were already stamped. A late callback that took the new run's stamp, or wrote into the wrong store, would still pass.
+- **The live configuration:** the report's meaning depends on the live configuration, so the origin must capture it at the start. `ProofEvidenceMapping.entries` reads `configuration.design`, `.suitePolicy` and `.fault` (`ProofEvidenceMapping.swift:9-35`).
+- **The fetch observation:** the owner's fetch observation is keyed by case alone (`ProofModel.swift:39, 122-123`), and read again at Finish (`:257`).
 
-**I-28 in detail (F7):**
-- **What O1 and O2 reached:** they exercised only `ProofEvidenceOrigin.swift`. The rule's use in `nearbyRecord` and in the fetch record was type-checked only.
-- **Why the entries can't run on Linux:** `ProofEvidenceEntry` refers to `ProbePlatformFactsReport` (in a file importing `Darwin` and `Network`), and its fetch trace refers to `ProbePathKind`, `ProbeNAT64Evidence` and `ProbeDial` (in files importing `Network`, `dnssd` and `Security`).
-- **Why the checks can't either:** `ProofCellCheck` needs `ProofDesign`, which lives in a file that also refers to `DesignAPSKSuites`.
+**I-36 in detail (G7):**
+- **Hidden failures:** in an append-only run, a later credited FAIL could sit behind earlier PASS records for the same role and nonce, or for the same FETCH case and platform.
+- **Coverage:** §18.2 didn't keep X1 open for missing or mismatched evidence.
 
-**I-29 in detail (F8):**
-- **Facts outside the return:** revision 4's sign-off needed `final-status.txt`, the listed plans, the Xcode version, whether each device was physical, and each assumption's outcome. Some of these were plain files outside the return, and some had no field at all.
+**I-37 in detail (G8):**
+- **What a clean export can't show:** whether a test plan was repaired, used and restored.
+- **Missing dispositions:** the sheet's five assumptions had none.
+- **A required diff:** §9.4 required one.
+- **The legacy array:** version 2's legacy `results[]` copied `pairSession` unredacted (`VerifyRedactedExport.swift`, which scrubs only free text). That exposed nonces, session codes, and the new device and peer IDs.
+
+**I-38 in detail (G9):**
+- **A duplicate declaration:** revision 5's step 4 added `ProofDesign.swift` while the enum still stood in `ProofNearbyConfiguration.swift:4-7`. The LisaProof target takes every file under `Proof/` (`project.yml:111-112`), so that commit wouldn't build.
+- **Unchecked versions:** steps 63–65 committed three versions of `docs/DECISIONS.md`, but C3 checked only the last.
+- **An unchecked claim:** "every commit builds" was asserted, never checked.
 
 ## 4. Decisions to record (the next free numbers at the time of writing)
 
@@ -182,388 +198,390 @@ Each was checked against the source and confirmed (I-22 to I-29, §3). §10 trac
 
   `X1.xctestplan` is removed. Both plans set `"codeCoverage": false`, name LisaProof as the target for variable expansion, and carry `LISA_PROOF_EXPANSION_TARGET = $(PRODUCT_NAME)` and `LISA_PROOF_COMMIT = $(LISA_PROOF_COMMIT)`.
 - **Why:** a plan holding both platforms' targets always launches one runner on the wrong platform (I-1).
-- **What it changes in the plan:** plan §10.8's "one test plan per session and area" (L3519) and "test plan `X1`" (L3520) become, for X1, one test plan per session and platform. `plans/R2.md` itself stays unchanged.
-- **What stays:** the session name, its case IDs, and the label "harness test plan X1" in the proof's records.
+- **Effect on R2:** for X1, plan §10.8's "one test plan per session and area" (L3519–L3520) becomes one per session and platform. `plans/R2.md` itself stays unchanged.
 - **The trade-off:** ⌘U uses the default plan. Testing on an iPhone or iPad needs Product › Test Plan › X1-iOS first.
 
-### D-78: the build and product identity, E-2's evidence, the strict X1 preflight and the commit
+### D-78: builds, products, E-2's evidence, the strict X1 preflight and the commit
 
-1. **The build identity:** a post-build script, "Lisa Proof build identity", runs on every LisaProof build.
-   - **What it writes:** `LisaProofBuildIdentity.plist` into the product, holding a fresh build-action UUID, the commit, `PLATFORM_NAME`, `SDK_NAME`, `TARGET_DEVICE_MODEL`, and the SHA-256 of `TARGET_DEVICE_IDENTIFIER`.
-   - **What it prints:** the same values as one log line, `LISA_PROOF_BUILD_IDENTITY action=… commit=… platform=… sdk=… model=… device-sha256=…`.
-   - **Sandboxing:** user-script sandboxing stays on, because the script's one output is declared.
-2. **The product fingerprint** is a SHA-256 over a sorted manifest of `<relative path> TAB <SHA-256>` lines.
-   - **It covers:**
-     - every file starting with a Mach-O or universal-binary magic number: the stub `LisaProof`, `LisaProof.debug.dylib`, `__preview.dylib`, and any embedded framework, dylib or plug-in executable;
-     - `Info.plist`;
-     - `LisaProofBuildIdentity.plist`;
-     - the embedded provisioning profile.
-   - **It leaves out** other resources and `_CodeSignature/`.
-   - **Who computes it:** the app, over its own bundle, and the preflight, over the `.app`. These are two implementations, cross-checked by execution on Linux.
-3. **A qualified build (new).** A build (one build action and one fingerprint) of a case's device is qualified when all three of these hold:
-   - its build record is accepted: the log and the `.xctestrun` of one Build For Testing action;
-   - its strict preflight is `ready`;
-   - an imported self-check of the same action and fingerprint passed.
+1. **The build identity** (unchanged): a post-build script, "Lisa Proof build identity", runs on every LisaProof build.
+   - **What it writes:** `LisaProofBuildIdentity.plist`, holding a fresh build-action UUID, the commit, `PLATFORM_NAME`, `SDK_NAME`, `TARGET_DEVICE_MODEL`, and the SHA-256 of `TARGET_DEVICE_IDENTIFIER`.
+   - **What it prints:** the same values as one log line.
+   - **Sandboxing** stays on.
+2. **The product fingerprint** (unchanged): a SHA-256 over every Mach-O file in the bundle (the stub `LisaProof`, `LisaProof.debug.dylib`, `__preview.dylib`, and embedded frameworks, dylibs and plug-ins), plus `Info.plist`, the identity file and the embedded profile.
+3. **One build per device per run (new).**
+   - **What a run accepts:** one build record per device, either a successful build or a failed one.
+   - **A second build** for that device is refused: "a rebuild needs a new try".
+   - **Reinstalling** the run's own build isn't a build.
+   - **Recourse:** a new build always means a new try: a new worktree, run and folders, with the earlier try kept intact.
+4. **A qualified build:** the run's accepted build for the device, with a `ready` strict preflight and a passing self-check of the same build action and fingerprint.
+   - **The `.xctestrun`** serves plan resolution only. It must come from the build's own `Build/Products` folder, and it never carries product identity.
+   - **Product identity** comes only from the identity file and runtime evidence: the preflight, the smoke run's app-build attachment, and the self-check.
+5. **Failed builds (new).** `attach-build` accepts a failed action's log without an identity line or a `.xctestrun`.
+   - **What it records:** the log, the exit status (xcodebuild) or final status line (a window export), the case and the destination (`--device`, and for xcodebuild the invocation's `id`). As commit evidence, it records the checkout's HEAD and clean state when attached.
+   - **Classification:**
+     - an `error:` in a LisaProof or package `SwiftCompile`, `CompileC`, `Ld` or `SwiftDriver` task is a **compile or link failure**;
+     - any other failure (signing, profile, destination, tool) is a **failure outside compiling**.
+6. **The Mac** (as revision 5):
+   - no `--device`;
+   - the identity line's device fields may be empty;
+   - the binding comes through the product's fresh DerivedData, the preflight, the self-check and the app-build attachment;
+   - "this Mac listed" is recorded, and isn't a condition.
+7. **The destination binding for the iPhone and iPad (changed, A-2):**
+   - **Normally:** the identity line's `device-sha256` must equal the named device's.
+   - **If the device fields are empty:**
+     - an xcodebuild log binds through its `Command line invocation:` destination `id` (A-5), recorded as `destinationSource: invocation`;
+     - an Xcode-window export can't bind, and is refused with "blocked: this window build names no device; use `x1-cli`". **The window path is explicitly blocked** for that device until A-2 holds.
+8. **The strict X1 preflight (changed).** It applies only to `preflight apple --run <X1 run> --case <E-2 case>`. Its keys are each platform's own: `application-identifier` and `get-task-allow` on iOS and iPadOS; `com.apple.application-identifier` and `com.apple.security.get-task-allow` on macOS; `com.apple.developer.team-identifier` on both.
+   - **The signing team** comes from the signature itself (`codesign -dvv`, `TeamIdentifier`). It must equal the run's configured team, the entitlements' team and the profile's `TeamIdentifier`.
+   - **The signature's application identifier** must be exactly `<signing team>.<bundle ID>`, and the bundle ID must be the configured one.
+   - **The profile must authorize that concrete identifier,** either exactly, or by a valid wildcard: `<team>.*`, or `<team>.<prefix>.*` with the bundle ID starting with `<prefix>.`. It must also not have expired.
+   - **On the iPhone and iPad:** the profile grants debugging (its own `get-task-allow` is true), and its `ProvisionedDevices` lists the named device explicitly.
+   - **On the Mac:** the signature's `com.apple.security.get-task-allow` is true (a debug build), and the profile's grant is recorded only.
+   - **A missing field** is a recorded reason.
+   - **Unchanged:** bare `preflight apple`, the generic `--app` checks and the push checks.
+9. **The commit and X1 initialization (changed).**
+   - **Every X1 selection** goes through X1 setup. That covers:
+     - `run --mode device` with any X1 case, whether selected by `--session`, `--area` or `--case`;
+     - `pair-session` for an X1 case, which needs `--run <an initialized X1 run>` and never creates a run;
+     - every X1 command, which refuses a run without an `x1` block.
+   - **X1 setup refuses:**
+     - a `LISA_VERIFY_COMMIT` other than HEAD;
+     - a dirty tree;
+     - a missing HEAD;
+     - a missing bundle ID or team.
+   - **It records** the commit, the bundle ID, the team and the checkout path (the path is never exported).
+   - **It writes** `Apps/Config/ProofCommit.local.xcconfig`.
+   - **The SHA is compared exactly** at five places: the identity line, the `.xctestrun`, `Info.plist` and the identity file, the app's records, and the runner's attachment.
+10. **Schema:**
+    - **Results gain:** optional `buildAction`, `productFingerprint`, `ignoredEvidenceEntries` and `attempt`.
+    - **`pairSession` gains:** `deviceID`, `peerDeviceIDs` and `timedSessionCode`.
+    - **Runs gain:** `x1`.
+    - **Each run gains:** `apple-evidence.jsonl`, holding build (successful or failed), preflight, smoke, generation, test-plan, attempt and assumption records.
+11. **The labelled test seam** `LISA_VERIFY_APPLE_TOOLS` is unchanged. Device and live runs refuse what it produces.
+12. **New commands:**
+    - `attach-build`, `read-xcresult`, `attempt`, `record-generation`, `assumption` and `x1-cli`;
+    - the owner script `Harness/scripts/x1-start-try.sh`.
 
-   Qualification may come after measurements made on that build. Records count from the moment their build qualifies. A build without a test-run file, such as one from Product › Run, can't qualify, so the sheet forbids Product › Run for X1.
-4. **The Mac (new):**
-   - **No device to name:** the Mac case names no `--device`.
-   - **The identity line:** it may leave `model` and `device-sha256` empty for My Mac (A-2). If they are filled, the model's family must be Mac. A Mac case's log needs the `macosx` platform and SDK and the `-apple-macos` triple.
-   - **What binds the Mac's product to this Mac:**
-     - the build log and the product come from this Mac's fresh DerivedData;
-     - the preflight runs on this Mac against that product;
-     - the self-check and the smoke run carry that product's build action and fingerprint.
-   - **Profile listing:** whether the Mac's profile lists this Mac's provisioning UDID (read with `system_profiler`) is recorded, but it isn't a condition (A-13).
-5. **The strict X1 preflight** applies only to `preflight apple --run <X1 run> --case <E-2 case>`.
-   - **What it checks:** §7 step 38's list.
-   - **A missing required field** is a recorded reason.
-   - **Unchanged:** bare `preflight apple` (used by `quickstart`), the generic `--app` checks and the push checks, including their exit status 0 after `stops:`.
-6. **The commit:**
-   - **X1 run creation refuses** a `LISA_VERIFY_COMMIT` that differs from HEAD, a dirty tree, or a missing HEAD.
-   - **It records** the commit, the configured LisaProof bundle ID and team, and the checkout's local path. The path is never exported.
-   - **It writes** the git-ignored `Apps/Config/ProofCommit.local.xcconfig`.
-   - **`--dry-run`** checks and prints without writing anything.
-   - **The SHA is compared exactly** in the identity line, the `.xctestrun`, `Info.plist` and the identity file, the app's records, and the runner's `lisa-proof-commit` attachment.
-7. **Schema:**
-   - **Results gain:** optional `buildAction`, `productFingerprint` and `ignoredEvidenceEntries`.
-   - **A record's `pairSession` gains:** optional `deviceID`, `peerDeviceIDs` and `timedSessionCode`.
-   - **Runs gain:** an optional `x1` block.
-   - **Each run gains:** `apple-evidence.jsonl`.
-8. **A labelled test seam:** `LISA_VERIFY_APPLE_TOOLS=<dir>` replays recorded outputs of Apple's tools.
-   - Output produced this way says so.
-   - A device or live run refuses evidence produced through it.
-   - Without the variable, behaviour on Linux is HEAD's.
+### D-79: provenance, attempts, decisive records, coverage and the returns
 
-### D-79: the origin of observations, N-1 by design, E-1's coverage and the returns
-
-1. **The origin rule, captured at the start (changed).**
-   - **When the origin is fixed:** at the moment a measurement starts (Start in the Nearby tab, a subcase's Run in the Fetch tab, the E-2 button, a prompt observation). It is fixed as:
-     - the run;
-     - the case;
-     - the Results-tab role, and the Nearby-tab harness role;
+1. **Provenance at the source (changed).**
+   - **Where it is captured:** `ProofObservationRecorder` captures a measurement's origin when it starts:
+     - the run and the case;
+     - both roles;
      - the pair and the condition;
-     - the issued nonce;
+     - the issued nonce or attempt;
      - the design;
-     - the build action and fingerprint.
-   - **How it is used:**
-     - every entry the measurement produces carries that origin, however late it arrives;
-     - the entry is written to the origin's run store;
-     - a Finish counts only entries whose origin matches its own.
-   - **The lock:** while a nearby measurement runs, the identity-bearing fields and pickers are locked. The reconnection-trigger picker stays free, because the procedure changes it mid-cell.
-   - **What may be reused:**
-     - device-level permission observations, across cells and nonces, in the same run on the same build;
-     - any entry across app relaunches, with the same origin.
+     - the build action and fingerprint;
+     - **the operation's configuration snapshot:** design, suite policy, fault, harness role and rejoin.
+   - **A late completion** is interpreted with that snapshot and written into the origin's run store, whatever the live context has become by then.
+   - **The owner's fetch observation** is an entry with origin (run, build, case, attempt), recorded when the owner sets it.
+   - **The lock** on the identity fields while measuring stays.
+2. **Attempts (changed).**
+   - **N-1:** a nonce per cell and design (`pair-session --design`).
+   - **E-1:** an attempt nonce per case and device (`attempt`).
+   - **Supersession:** the latest issued is current, and earlier ones are superseded.
+3. **Decisive records (new).** Within one attempt, for one role of an N-1 cell or one platform of an E-1 case:
+   - **FAIL:** any credited FAIL decides, whatever came before or after it;
+   - **PASS:** otherwise, a credited PASS;
+   - **waiting:** otherwise.
 
-     Nothing else.
-   - **Older entries without an origin** never count. They are counted as ignored.
-2. **A nonce per design pass.** `pair-session <cell> --design A|B` issues it. The latest for a cell and design is current, and earlier ones are superseded.
-3. **N-1 by design and cell.** A cell's design is PASS only when it has two credited records, matching on all of these:
-   - the run, the case and the case's condition;
-   - the current nonce;
-   - the expected platform for each role;
-   - each record's harness role equal to its role;
-   - two distinct devices;
-   - **one authenticated session, at least (new):**
-     - the two records share a session code;
-     - the sender's timed session appears in the receiver's codes;
-     - each record's peers name the other record's device.
+   A new attempt supersedes the earlier one entirely. Its records are listed, never counted. A failure within an attempt can't be undone by a later pass in the same attempt.
+4. **N-1 matching** (as revision 5): the run, the case and its condition; the current nonce; the platform for each role; the harness role; distinct devices; and a shared authenticated session.
+5. **Crediting:** a record counts only from the run's qualified build for its platform, at the run's commit, in a current attempt.
+6. **Coverage (new).** X1 is complete only when each of these is decided, as PASS or FAIL:
+   - every E-2 case;
+   - every smoke row;
+   - every E-1 case on every platform;
+   - every N-1 cell of each design.
 
-   **Missing evidence is never a failure.** A design is eligible when all nine of its cells are PASS, whatever the other design shows (`Handoff.md` §8).
-4. **Crediting (changed):** an N-1 or E-1 record is credited only from a qualified build of its platform, with the run's commit. E-1 needs credited records from macOS, iOS and iPadOS.
-5. **Returns:**
-   - **The format:** version 2 of the redacted export. It adds an `x1` section of named fields (§11), one per device and one for the run.
-   - **Raw evidence** stays on the Mac.
-   - **The redactor** covers paths, names, device identifiers, the team ID, signing identities and bundle IDs.
+   "Waiting" and "evidence mismatch" keep it open. A design whose nine cells all pass keeps its eligibility, whatever the other design shows and however long the other stays open.
+7. **Returns (changed).**
+   - **Version 2:**
+     - adds the named `x1` fields (§11);
+     - aliases `results[].pairSession.{deviceID, peerDeviceIDs, sessionCodes, timedSessionCode, harnessNonce}` and `results[].attempt` per export;
+     - records generation and test-plan changes when they happen;
+     - gives dispositions for the sheet's five assumptions (S-1–S-5) and for A-1–A-18;
+     - summarizes the other X1 tries at the same commit.
+   - **Diagnostics** beyond the four exports are shared at the owner's discretion only.
 
 ## 5. Gate and order
 
 1. **The owner's go-ahead,** after reviewing this file. A "check", "verify" or "report" request isn't one.
-2. **`Handoff.md` §9 steps 1–5:**
-   - inspect;
-   - the run directory (§7.1);
-   - the environment amendment;
-   - the quota tools (§7.4);
-   - the resume record.
-
-   The guard v3 question stays the owner's (`Handoff.md` §5). Without a decision, the guard is rebuilt to v2's rules, and pauses stay manual.
+2. **`Handoff.md` §9 steps 1–5:** inspect, the run directory, the environment amendment, the quota tools, and the resume record. The guard v3 question stays the owner's. Without a decision, the guard is rebuilt to v2's rules, and pauses stay manual.
 3. **This plan, as §9 step 6:** §7, in order.
-4. **§9 step 7,** the M3 slice, follows once §7's records are committed. It doesn't wait for attempt 3.
+4. **§9 step 7,** the M3 slice, follows once §7's records are committed.
+
+**For the owner to confirm at review:** C1.7 and CR need disposable git repositories. They would be created only under `.tmp/r2/<run>/x1/`:
+- with `git init`;
+- filled from `git show` of HEAD;
+- committed with an identity given by environment variables, so no git configuration changes;
+- never fetched from or pushed to.
+
+The project repository itself sees only `status`, `diff`, `log`, `show`, `rev-parse`, `add` and `commit`. If the owner doesn't accept disposable repositories, C1.7 and CR are labelled not run, and §18.1 can't be met.
 
 **Rules throughout** (`CONSTRICTION.md`, `Handoff.md` §4):
 - **Commits:** one file-level operation per commit, with code, documents and records in separate commits, using the message form `add:`, `change:`, `remove:` or `record:`, then the path in backticks, then ` — what changed (M1 X1, D-nn)`.
 - **No rewriting:** never amend, squash or rewrite a commit.
-- **Check before commit:** every file is checked before it is committed, and C4 compares every committed file with the file that was checked.
+- **Every committed version is checked before its commit,** and C4 compares each with what was checked.
 - **Temporary files** go only under `.tmp/r2/<run>/`. They are never edited in place, overwritten or removed.
 - **Labels:** every check carries one.
-- **The UI test change:** `ProofSmokeUITests.swift` is an R2 file, so P-07 doesn't apply. Every assertion stays, with the same condition and message; assertions and attachments are only added.
+- **The UI test change:** `ProofSmokeUITests.swift` is an R2 file, so P-07 doesn't apply. Its assertions stay, and assertions and attachments are only added.
 
 ## 6. Affected files
 
 | Step | File | Operation |
 |---|---|---|
-| 1, 66 | `docs/VERIFICATION-SCENARIOS.md` | record M1-8c, then M1-8d |
+| 1, 73 | `docs/VERIFICATION-SCENARIOS.md` | record M1-8c, then M1-8d |
 | 3 | `Apps/Proof/App/ProofAccessibilityID.swift` | add |
-| 4 | `Apps/Proof/Nearby/ProofDesign.swift` | add (the enum moved, unchanged) |
-| 5 | `Apps/Proof/Nearby/ProofNearbyConfiguration.swift` | change (the enum moved out) |
-| 6 | `Apps/Proof/Results/ProofBundleFingerprint.swift` | add |
-| 7 | `Apps/Proof/Results/ProofBuildIdentity.swift` | add |
-| 8 | `Apps/Proof/Results/ProofEvidenceOrigin.swift` | add |
-| 9 | `Apps/Proof/Results/ProofEvidenceItem.swift` | add |
-| 10 | `Apps/Proof/Results/ProofCellEvaluation.swift` | add |
-| 11 | `Apps/Proof/Results/ProofFetchEvaluation.swift` | add |
-| 12 | `Apps/Proof/Results/ProofEvidenceEntry.swift` | change |
-| 13 | `Apps/Proof/Results/ProofResultRecord.swift` | change |
-| 14 | `Apps/Proof/Results/ProofEvidenceMapping.swift` | change |
-| 15 | `Apps/Proof/Results/ProofCellAggregator.swift` | change |
-| 16 | `Apps/Proof/Results/ProofFetchCaseEvaluator.swift` | change |
-| 17 | `Apps/Proof/App/ProofModel.swift` | change |
-| 18 | `Apps/Proof/Results/ResultsView.swift` | change |
-| 19 | `Apps/Proof/Nearby/NearbyProofView.swift` | change |
-| 20 | `Apps/Config/Proof.xcconfig` | add |
-| 21 | `.gitignore` | change |
-| 22, 23 | `Apps/OwnerVerification/TestPlans/X1-macOS.xctestplan`, `X1-iOS.xctestplan` | add |
-| 24 | `Apps/project.yml` | change |
-| 25 | `Apps/OwnerVerification/Shared/ProofSmokeUITests.swift` | change |
-| 26 | `Apps/OwnerVerification/TestPlans/X1.xctestplan` | remove |
-| 27 | `Harness/Sources/LisaVerifyKit/VerifyResultRecord.swift` | change |
-| 28 | `Harness/Sources/LisaVerifyKit/VerifyRun.swift` | change |
-| 29 | `Harness/Sources/LisaVerifyKit/X1LaunchTarget.swift` | add |
-| 30 | `Harness/Sources/LisaVerifyKit/VerifyPairSession.swift` | change |
-| 31 | `Harness/Sources/lisa-verify/PairSessionCommand.swift` | change |
-| 32 | `Harness/Sources/LisaVerifyKit/VerifyBundleFingerprint.swift` | add |
-| 33 | `Harness/Sources/LisaVerifyKit/VerifyAppleEvidence.swift` | add |
-| 34 | `Harness/Sources/LisaVerifyKit/VerifyRunStore.swift` | change |
-| 35 | `Harness/Sources/LisaVerifyKit/VerifyBuildLog.swift` | add |
-| 36 | `Harness/Sources/LisaVerifyKit/VerifyTestRunFile.swift` | add |
-| 37 | `Harness/Sources/lisa-verify/AttachBuildCommand.swift` | add |
-| 38 | `Harness/Sources/LisaVerifyKit/ApplePreflightX1.swift` | add |
-| 39 | `Harness/Sources/lisa-verify/AppleToolRunner.swift` | add |
-| 40 | `Harness/Sources/lisa-verify/PreflightCommand.swift` | change |
-| 41 | `Harness/Sources/LisaVerifyKit/VerifyXcresultSummary.swift` | add |
-| 42 | `Harness/Sources/lisa-verify/ReadXcresultCommand.swift` | add |
-| 43 | `Harness/Sources/LisaVerifyKit/X1RunSetup.swift` | add |
-| 44 | `Harness/Sources/lisa-verify/HarnessInfo.swift` | change |
-| 45 | `Harness/Sources/lisa-verify/RunCommand.swift` | change |
-| 46 | `Harness/Sources/lisa-verify/LisaVerifyCommand.swift` | change |
-| 47 | `Harness/Sources/LisaVerifyKit/VerifyX1Credit.swift` | add |
-| 48 | `Harness/Sources/LisaVerifyKit/VerifyReport.swift` | change |
-| 49 | `Harness/Sources/lisa-verify/ReportCommand.swift` | change |
-| 50 | `Harness/Sources/LisaVerifyKit/VerifyRedactor.swift` | change |
-| 51 | `Harness/Sources/LisaVerifyKit/VerifyX1Return.swift` | add |
-| 52 | `Harness/Sources/LisaVerifyKit/VerifyRedactedExport.swift` | change |
-| 53 | `Harness/Sources/lisa-verify/ExportCommand.swift` | change |
-| 54 | `Harness/Sources/LisaVerifyCases/X1Catalogue.swift` | change |
-| 56 | `Harness/docs/SETUP-APPLE.md` | change |
-| 57 | `Harness/docs/RESULTS.md` | change |
-| 58 | `Harness/docs/PAIRED-SESSIONS.md` | change |
-| 59 | `Harness/README.md` | change |
-| 60 | `Harness/config/owner-verify.example.json5` | change |
-| 61 | `Harness/docs/CASES.md` | change (regenerated) |
-| 63, 64, 65 | `docs/DECISIONS.md` | record D-77, then D-78, then D-79 |
-| 67 | `docs/REQUIREMENTS-MATRIX.md` | record |
-| 68 | `R2-CHECKPOINT.md` | record |
+| 4 | `Apps/Proof/Results/ProofBundleFingerprint.swift` | add |
+| 5 | `Apps/Proof/Results/ProofBuildIdentity.swift` | add |
+| 6 | `Apps/Proof/Results/ProofEvidenceOrigin.swift` | add |
+| 7 | `Apps/Proof/Results/ProofEvidenceItem.swift` | add |
+| 8 | `Apps/Proof/Results/ProofCellEvaluation.swift` | add |
+| 9 | `Apps/Proof/Results/ProofFetchEvaluation.swift` | add |
+| 10 | `Apps/Proof/Results/ProofObservationRecorder.swift` | add |
+| 11 | `Apps/Proof/Results/ProofEvidenceEntry.swift` | change |
+| 12 | `Apps/Proof/Results/ProofResultRecord.swift` | change |
+| 13 | `Apps/Proof/Results/ProofEvidenceMapping.swift` | change |
+| 14 | `Apps/Proof/Results/ProofCellAggregator.swift` | change |
+| 15 | `Apps/Proof/Results/ProofFetchCaseEvaluator.swift` | change |
+| 16 | `Apps/Proof/App/ProofModel.swift` | change |
+| 17 | `Apps/Proof/Results/ResultsView.swift` | change |
+| 18 | `Apps/Proof/Nearby/NearbyProofView.swift` | change |
+| 19 | `Apps/Config/Proof.xcconfig` | add |
+| 20 | `.gitignore` | change |
+| 21, 22 | `Apps/OwnerVerification/TestPlans/X1-macOS.xctestplan`, `X1-iOS.xctestplan` | add |
+| 23 | `Apps/project.yml` | change |
+| 24 | `Apps/OwnerVerification/Shared/ProofSmokeUITests.swift` | change |
+| 25 | `Apps/OwnerVerification/TestPlans/X1.xctestplan` | remove |
+| 26 | `Harness/Sources/LisaVerifyKit/VerifyResultRecord.swift` | change |
+| 27 | `Harness/Sources/LisaVerifyKit/VerifyRun.swift` | change |
+| 28 | `Harness/Sources/LisaVerifyKit/X1LaunchTarget.swift` | add |
+| 29 | `Harness/Sources/LisaVerifyKit/VerifyPairSession.swift` | change |
+| 30 | `Harness/Sources/lisa-verify/PairSessionCommand.swift` | change |
+| 31 | `Harness/Sources/LisaVerifyKit/VerifyAttempt.swift` | add |
+| 32 | `Harness/Sources/lisa-verify/AttemptCommand.swift` | add |
+| 33 | `Harness/Sources/LisaVerifyKit/VerifyBundleFingerprint.swift` | add |
+| 34 | `Harness/Sources/LisaVerifyKit/VerifyAppleEvidence.swift` | add |
+| 35 | `Harness/Sources/LisaVerifyKit/VerifyRunStore.swift` | change |
+| 36 | `Harness/Sources/LisaVerifyKit/X1TestPlanWatch.swift` | add |
+| 37 | `Harness/Sources/LisaVerifyKit/VerifyBuildLog.swift` | add |
+| 38 | `Harness/Sources/LisaVerifyKit/VerifyTestRunFile.swift` | add |
+| 39 | `Harness/Sources/lisa-verify/AttachBuildCommand.swift` | add |
+| 40 | `Harness/Sources/LisaVerifyKit/ApplePreflightX1.swift` | add |
+| 41 | `Harness/Sources/lisa-verify/AppleToolRunner.swift` | add |
+| 42 | `Harness/Sources/lisa-verify/PreflightCommand.swift` | change |
+| 43 | `Harness/Sources/LisaVerifyKit/VerifyXcresultSummary.swift` | add |
+| 44 | `Harness/Sources/lisa-verify/ReadXcresultCommand.swift` | add |
+| 45 | `Harness/Sources/lisa-verify/RecordGenerationCommand.swift` | add |
+| 46 | `Harness/Sources/lisa-verify/AssumptionCommand.swift` | add |
+| 47 | `Harness/Sources/LisaVerifyKit/X1RunSetup.swift` | add |
+| 48 | `Harness/Sources/lisa-verify/HarnessInfo.swift` | change |
+| 49 | `Harness/Sources/lisa-verify/RunCommand.swift` | change |
+| 50 | `Harness/Sources/lisa-verify/X1CLICommand.swift` | add |
+| 51 | `Harness/Sources/lisa-verify/QuickstartCommand.swift` | change |
+| 52 | `Harness/Sources/lisa-verify/LisaVerifyCommand.swift` | change |
+| 53 | `Harness/Sources/LisaVerifyKit/VerifyX1Credit.swift` | add |
+| 54 | `Harness/Sources/LisaVerifyKit/VerifyReport.swift` | change |
+| 55 | `Harness/Sources/lisa-verify/ReportCommand.swift` | change |
+| 56 | `Harness/Sources/LisaVerifyKit/VerifyRedactor.swift` | change |
+| 57 | `Harness/Sources/LisaVerifyKit/VerifyX1Return.swift` | add |
+| 58 | `Harness/Sources/LisaVerifyKit/VerifyRedactedExport.swift` | change |
+| 59 | `Harness/Sources/lisa-verify/ExportCommand.swift` | change |
+| 60 | `Harness/Sources/LisaVerifyCases/X1Catalogue.swift` | change |
+| 61 | `Harness/scripts/x1-start-try.sh` | add |
+| 63 | `Harness/docs/SETUP-APPLE.md` | change |
+| 64 | `Harness/docs/RESULTS.md` | change |
+| 65 | `Harness/docs/PAIRED-SESSIONS.md` | change |
+| 66 | `Harness/README.md` | change |
+| 67 | `Harness/config/owner-verify.example.json5` | change |
+| 68 | `Harness/docs/CASES.md` | change (regenerated) |
+| 70, 71, 72 | `docs/DECISIONS.md` | record D-77, then D-78, then D-79; three versions, each checked before its commit |
+| 74 | `docs/REQUIREMENTS-MATRIX.md` | record |
+| 75 | `R2-CHECKPOINT.md` | record |
 
 **Unchanged on purpose:**
 - `plans/R2.md`, both entitlements files, `Package.swift` and `Package.resolved`;
-- `E2ModuleSmokeCheck.swift`;
-- `ApplePreflight.refusals`;
-- `ProbePlatformFacts.swift` and the other Network files. The evaluators read entries through a small protocol, so the payload types don't need to move.
+- `ProofNearbyConfiguration.swift`, with `ProofDesign` staying where it is (G9). It has no imports, and neither has `DesignAPSKSuites.swift` (whose `tls_ciphersuite_t` appears only in comments) or `ProofFaultInjection.swift`. All three compile on Linux as they are;
+- `E2ModuleSmokeCheck.swift`, `ApplePreflight.refusals` and `ProofResultStore.swift`.
 
-**One deliberate duplication:** the fingerprint exists twice, in steps 6 and 32. C1.3's F4 executes both on the same bundles.
+**One deliberate duplication:** the fingerprint, in steps 4 and 33. C1.3's F4 executes both.
 
 ## 7. Steps
 
-### A. Record attempt 2 first
+### A. Record attempt 2, and keep HEAD's binary
 
-1. `record: docs/VERIFICATION-SCENARIOS.md`: a new entry **M1-8c X1 attempt 2**. It records §2's two tables row by row, the causes with their confidence, the keychain-group observation, and what wasn't returned. C0 runs before its commit.
-2. **Keep HEAD's harness binary** (CH, before any edit of B):
-   - with the tree clean at HEAD, `swift build --scratch-path .build/r2-run` (reporting no compile if it is current);
-   - then copy `.build/r2-run/out/Products/Debug-linux-x86_64/lisa-verify` to `.tmp/r2/<run>/x1/head-binary/`, recording its SHA-256.
+1. `record: docs/VERIFICATION-SCENARIOS.md`: **M1-8c X1 attempt 2**, §2 row by row, the causes with their confidence, the keychain-group observation, and what wasn't returned. C0 checks this exact version before its commit.
+2. **CH:** with the tree clean at HEAD, run `swift build --scratch-path .build/r2-run`, then copy `.build/r2-run/out/Products/Debug-linux-x86_64/lisa-verify` into `.tmp/r2/<run>/x1/head-binary/`, with its SHA-256.
 
-   It is the baseline for C1.6.
+### B. Code: every file edited, then C1 and CR, then one commit per file in this order
 
-### B. Code
-
-Every file is edited first, then checked (C1), then committed one at a time in this order. New parameters have defaults and new types land before their users, so every commit builds. A failed check is fixed in the working tree before anything is committed.
+CR (§8) builds every intermediate tree of this order before the first commit.
 
 **The app and the project**
 
-3. `add: Apps/Proof/App/ProofAccessibilityID.swift`: `runContextHeader`, `runIDField`, `harnessNonceField` and `buildIdentityText`.
-4. `add: Apps/Proof/Nearby/ProofDesign.swift`: `ProofDesign`, moved unchanged from `ProofNearbyConfiguration.swift`. With no imports and no dependencies, it lets `ProofCellCheck` compile on Linux.
-5. `change: Apps/Proof/Nearby/ProofNearbyConfiguration.swift`: the moved enum is removed. Nothing else changes.
-6. `add: Apps/Proof/Results/ProofBundleFingerprint.swift`: D-78 item 2's algorithm. It uses Foundation and LisaCrypto, and is portable.
-7. `add: Apps/Proof/Results/ProofBuildIdentity.swift`: reads the identity file and computes the fingerprint once. It is "unknown" if either can't be read.
-8. `add: Apps/Proof/Results/ProofEvidenceOrigin.swift`: the origin of D-79 item 1, fixed when a measurement starts. It is portable.
-9. `add: Apps/Proof/Results/ProofEvidenceItem.swift`: the portable protocol that the evaluators read. It exposes:
-   - the case key, the check and the design;
-   - the status and what was observed;
-   - the origin;
-   - the session code;
-   - the peer device ID;
-   - whether this entry is the timed session.
-10. `add: Apps/Proof/Results/ProofCellEvaluation.swift`: **the decisive part of `nearbyRecord`, as portable code.** It is generic over `ProofEvidenceItem`. Given the entries, the Finish's origin and the design, it returns:
-    - each check's status;
-    - the cell's status and cause;
-    - the ignored entries, counted by reason (other build, other nonce, other run, no origin);
-    - the session codes, the peers and the timed session's code.
-11. `add: Apps/Proof/Results/ProofFetchEvaluation.swift`: the same for an E-1 case's subcases and the owner's observation.
-12. `change: Apps/Proof/Results/ProofEvidenceEntry.swift`: an optional `origin`, and conformance to `ProofEvidenceItem`. The conformance is one line per property and is type-checked only.
-13. `change: Apps/Proof/Results/ProofResultRecord.swift`
-    - **The record:** optional `buildAction`, `productFingerprint` and `ignoredEvidenceEntries`.
-    - **`pairSession`:** optional `deviceID`, `peerDeviceIDs` and `timedSessionCode`.
-14. `change: Apps/Proof/Results/ProofEvidenceMapping.swift`: every entry is built from a given origin, never from the live context.
-15. `change: Apps/Proof/Results/ProofCellAggregator.swift`
-    - **`nearbyRecord`** calls `ProofCellEvaluation` and computes no status itself.
-    - **`record(…)`** carries the build action, the fingerprint, the ignored count and the new pair-session fields.
-16. `change: Apps/Proof/Results/ProofFetchCaseEvaluator.swift`: `record` calls `ProofFetchEvaluation`.
-17. `change: Apps/Proof/App/ProofModel.swift`
-    - **Starting a measurement:** `startNearby()`, `runFetch`, `runE2()` and `recordPromptObservation()` each fix the origin when they start.
-    - **Late entries:** the controller's callbacks and the fetch's continuation use that fixed origin, and write to the origin's run store.
-    - **The lock:** `measurementInProgress` drives it.
+3. `add: Apps/Proof/App/ProofAccessibilityID.swift`: the identifiers `runContextHeader`, `runIDField`, `harnessNonceField` and `buildIdentityText`.
+4. `add: Apps/Proof/Results/ProofBundleFingerprint.swift`: D-78 item 2. It is portable.
+5. `add: Apps/Proof/Results/ProofBuildIdentity.swift`: the identity file and the fingerprint, each read once.
+6. `add: Apps/Proof/Results/ProofEvidenceOrigin.swift`: D-79 item 1's origin, including the configuration snapshot and the attempt. It is portable.
+7. `add: Apps/Proof/Results/ProofEvidenceItem.swift`: the portable protocol the evaluators read.
+8. `add: Apps/Proof/Results/ProofCellEvaluation.swift`: `nearbyRecord`'s decisive part, as portable code.
+9. `add: Apps/Proof/Results/ProofFetchEvaluation.swift`: the same for E-1, including the owner observation as an entry matched by origin.
+10. `add: Apps/Proof/Results/ProofObservationRecorder.swift` (new): the portable recorder.
+    - **`begin(origin:, configuration:)`** returns a token.
+    - **`deliver(token, make:)`** calls `make` with the token's origin and configuration snapshot, never the live ones. It writes each entry through `sink(token.origin.runID)`.
+    - **The sink** is a closure: in the app, `ProofResultStore(runID:)`; in C1.3's test, a file sink with the same layout.
+11. `change: Apps/Proof/Results/ProofEvidenceEntry.swift`: an optional `origin`, and conformance to `ProofEvidenceItem`.
+12. `change: Apps/Proof/Results/ProofResultRecord.swift`
+    - **The record:** `buildAction`, `productFingerprint`, `ignoredEvidenceEntries` and `attempt`.
+    - **`pairSession`:** `deviceID`, `peerDeviceIDs` and `timedSessionCode`.
+13. `change: Apps/Proof/Results/ProofEvidenceMapping.swift`: every function takes the origin and configuration snapshot it is given. None reads a live context.
+14. `change: Apps/Proof/Results/ProofCellAggregator.swift`: `nearbyRecord` calls `ProofCellEvaluation`, and the record carries the new fields.
+15. `change: Apps/Proof/Results/ProofFetchCaseEvaluator.swift`: `record` calls `ProofFetchEvaluation`.
+16. `change: Apps/Proof/App/ProofModel.swift`
+    - **Through the recorder:** `startNearby()`, `runFetch`, `runE2()`, `recordPromptObservation()` and the fetch owner-observation setter.
+    - **The callbacks:** the controller's callbacks and the fetch's continuation use only their token.
+    - **`ownerObservations`** becomes a display cache keyed by run, build, case and attempt. Finish reads entries, never the cache.
+    - **The lock** while measuring.
     - **`runE2()`:** no silent return.
-18. `change: Apps/Proof/Results/ResultsView.swift`
-    - **A first section, "This build":** the commit's first 12 characters, the build action's first 8 and the fingerprint's first 16 (`buildIdentityText`).
-    - **The identifiers.**
-    - **The E-2 button,** with its outcome.
-    - **The lock:** the run ID, case, role, pair, condition and nonce fields are disabled while a measurement runs.
-19. `change: Apps/Proof/Nearby/NearbyProofView.swift`: the Design, Suites, Fault and Harness role pickers are disabled while running. "Next reconnection trigger" isn't.
-20. `add: Apps/Config/Proof.xcconfig`: `LISA_PROOF_COMMIT =`, then `#include? "ProofCommit.local.xcconfig"`.
-21. `change: .gitignore`: adds `Apps/Config/ProofCommit.local.xcconfig`.
-22. `add: Apps/OwnerVerification/TestPlans/X1-macOS.xctestplan`: one target, `LisaOwnerUITests-macOS`, written by name, with D-77's settings and environment entries.
-23. `add: Apps/OwnerVerification/TestPlans/X1-iOS.xctestplan`: the same, with `LisaOwnerUITests-iOS`.
-24. `change: Apps/project.yml`
-    - **LisaProof:** `Proof.xcconfig` becomes its target xcconfig, and the target-level `LISA_PROOF_COMMIT` is removed.
-    - **The identity script:** a post-build script, "Lisa Proof build identity". It runs every build, its one declared output is `$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LisaProofBuildIdentity.plist`, and it uses only `/usr/bin/uuidgen` and `/usr/bin/shasum`.
-    - **The UI test targets:** both gain the identifier file.
-    - **The scheme:** its two plans.
-    - **The comments.**
-25. `change: Apps/OwnerVerification/Shared/ProofSmokeUITests.swift`: revision 4's test, unchanged:
-    - the unique platform control for the Results tab;
-    - `click()` on macOS and `tap()` on iOS and iPadOS;
-    - the selected-tab assertion;
-    - the header and field identifiers;
-    - the diagnostics on failure;
-    - the `lisa-proof-app-build` attachment;
-    - the second test, attaching `lisa-proof-commit` and `lisa-proof-expansion-target`.
-26. `remove: Apps/OwnerVerification/TestPlans/X1.xctestplan`, once `git grep` finds no reference to it outside historical records.
+17. `change: Apps/Proof/Results/ResultsView.swift`: "This build"; the identifiers; the E-2 button and its outcome; the locked fields while measuring.
+18. `change: Apps/Proof/Nearby/NearbyProofView.swift`: Design, Suites, Fault and Harness role are locked while running.
+19. `add: Apps/Config/Proof.xcconfig`: `LISA_PROOF_COMMIT =`, then `#include? "ProofCommit.local.xcconfig"`.
+20. `change: .gitignore`: adds `Apps/Config/ProofCommit.local.xcconfig`.
+21. `add: Apps/OwnerVerification/TestPlans/X1-macOS.xctestplan`.
+22. `add: Apps/OwnerVerification/TestPlans/X1-iOS.xctestplan`.
+23. `change: Apps/project.yml`: LisaProof's xcconfig, the identity script, the identifier file in both UI test targets, and the scheme's two plans.
+24. `change: Apps/OwnerVerification/Shared/ProofSmokeUITests.swift`: revision 5's test, plus:
+    - **`lifetime = .keepAlways`** on `lisa-proof-app-build`, `lisa-proof-commit` and `lisa-proof-expansion-target`, set before each `add(_:)`. XCTest's default deletes attachments when a test passes (A-16).
+    - **The failure diagnostics** keep their `.keepAlways`.
+25. `remove: Apps/OwnerVerification/TestPlans/X1.xctestplan`.
 
 **The harness**
 
-27. `change: Harness/Sources/LisaVerifyKit/VerifyResultRecord.swift`: the fields of step 13, last in each `init`, with defaults.
-28. `change: Harness/Sources/LisaVerifyKit/VerifyRun.swift`: an optional `x1` block:
-    - the configured bundle ID;
-    - the team;
-    - the commit's source;
-    - the checkout's local path, which is never exported.
-29. `add: Harness/Sources/LisaVerifyKit/X1LaunchTarget.swift`: the one mapping that `preflight` and `pair-session` both print from (unchanged from revision 4).
+26. `change: Harness/Sources/LisaVerifyKit/VerifyResultRecord.swift`: the fields of step 12, with defaults.
+27. `change: Harness/Sources/LisaVerifyKit/VerifyRun.swift`: the `x1` block.
+28. `add: Harness/Sources/LisaVerifyKit/X1LaunchTarget.swift`: the one mapping, printed by `preflight`, `pair-session` and `x1-cli`.
+29. `change: Harness/Sources/LisaVerifyKit/VerifyPairSession.swift`: `design`.
+30. `change: Harness/Sources/lisa-verify/PairSessionCommand.swift`
+    - **`--design A|B`** is required for an X1 case.
+    - **`--run`** is required for an X1 case, and the run must have an `x1` block. Without them the command refuses, with "X1 needs `--run <run-id>` from `run --mode device --session X1`", and creates nothing.
+    - **Other paired cases** behave as today.
+31. `add: Harness/Sources/LisaVerifyKit/VerifyAttempt.swift`: E-1's attempt nonces (`attempts.jsonl`, append-only).
+32. `add: Harness/Sources/lisa-verify/AttemptCommand.swift`: `attempt <run-id> <case> --device <mac|iphone|ipad>`, for E-1 cases. It prints a fresh nonce to enter in the Results tab's nonce field.
+33. `add: Harness/Sources/LisaVerifyKit/VerifyBundleFingerprint.swift`.
+34. `add: Harness/Sources/LisaVerifyKit/VerifyAppleEvidence.swift`: the record kinds, each with a verdict, its reasons and its facts:
+    - build (successful or failed);
+    - preflight;
+    - smoke (passed, failed or crashed);
+    - generation;
+    - test-plan watch;
+    - assumption.
+35. `change: Harness/Sources/LisaVerifyKit/VerifyRunStore.swift`: `apple-evidence.jsonl`, `attempts.jsonl` and `local-sensitive.json`.
+36. `add: Harness/Sources/LisaVerifyKit/X1TestPlanWatch.swift` (new).
+    - **On every X1 command:** each X1 command hashes the two test plans (git blob SHA-1, with `git hash-object`) and compares them with HEAD's (`git rev-parse HEAD:<path>`).
+    - **What it records:** a watch record, `{at, command, changed}`. A repaired plan therefore shows up at the next command, even if it is restored before export.
+37. `add: Harness/Sources/LisaVerifyKit/VerifyBuildLog.swift`: judges a log, as revision 5, plus:
+    - **Failed logs (D-78 item 5):** an xcodebuild log with a non-zero exit status or `** … FAILED **`, or a window export whose last line starts "Build failed", is classified as a compile or link failure or a failure outside compiling. The first errors are kept as repository-relative `file:line`.
+    - **The destination fallback (D-78 item 7):** for an iPhone or iPad xcodebuild log with empty device fields, the invocation's `id` binds. For a window export with empty device fields, the log is refused as blocked.
+38. `add: Harness/Sources/LisaVerifyKit/VerifyTestRunFile.swift`
+    - **The plan check:** as before.
+    - **The folder:** the file must sit in the products folder of the log's `CodeSign …/LisaProof.app` path.
+    - **Its reach:** it is used for plan resolution only.
+39. `add: Harness/Sources/lisa-verify/AttachBuildCommand.swift`: `attach-build <run-id> <case> --log <file> [--xctestrun <file>] [--exit-status <n>] [--device <UDID>]`.
+    - **A successful build** needs `--xctestrun`. A failed one doesn't.
+    - **One build per device per run:** a second is refused.
+    - **What it records:** the test-plan watch, and, on the Mac, the `-showTestPlans` list.
+    - **It exits non-zero** for a failed or refused build, after recording it.
+40. `add: Harness/Sources/LisaVerifyKit/ApplePreflightX1.swift`: D-78 item 8's checks, each with its recorded reason.
+41. `add: Harness/Sources/lisa-verify/AppleToolRunner.swift`.
+42. `change: Harness/Sources/lisa-verify/PreflightCommand.swift`
+    - **Bare, generic and push paths:** as HEAD.
+    - **`--run --case [--device]`:** the strict verdict. It refuses until the case's build is attached, and records the test-plan watch.
+43. `add: Harness/Sources/LisaVerifyKit/VerifyXcresultSummary.swift`: judges a bundle (A-7). It classifies the run as:
+    - **passed:** both tests passed, no system failure, and the three attachments present and matching;
+    - **failed:** a test failed, a system failure occurred, or a passing run lacks an attachment;
+    - **crashed:** the runner ended before the tests completed. Attachments may be absent.
 
-    | Device | E-2 case | Plan | Runner | Destination | Product platform | Family | App platform |
-    |---|---|---|---|---|---|---|---|
-    | mac | `OV-APPLE-X1-01` | X1-macOS | `LisaOwnerUITests-macOS` | `'platform=macOS'` | `macosx` | Mac | macOS |
-    | iphone | `OV-APPLE-X1-02` | X1-iOS | `LisaOwnerUITests-iOS` | `'platform=iOS,id=<UDID>'` | `iphoneos` | iPhone | iOS |
-    | ipad | `OV-APPLE-X1-03` | X1-iOS | `LisaOwnerUITests-iOS` | `'platform=iOS,id=<UDID>'` | `iphoneos` | iPad | iPadOS |
-30. `change: Harness/Sources/LisaVerifyKit/VerifyPairSession.swift`: an optional `design`, and the destination taken from the mapping.
-31. `change: Harness/Sources/lisa-verify/PairSessionCommand.swift`
-    - **`--design A|B`,** required for X1's nearby cells.
-    - **Each device's line:** from the mapping.
-    - **What it prints:** the case ID, role, pair, condition, nonce, design and harness role to enter on each device.
-32. `add: Harness/Sources/LisaVerifyKit/VerifyBundleFingerprint.swift`: the harness's copy of step 6.
-33. `add: Harness/Sources/LisaVerifyKit/VerifyAppleEvidence.swift`: the build, preflight and smoke records, each with a verdict, its reasons and its facts (§11). A line without a known verdict reads as "no verdict".
-34. `change: Harness/Sources/LisaVerifyKit/VerifyRunStore.swift`: `apple-evidence.jsonl`, and `local-sensitive.json` (never exported).
-35. `add: Harness/Sources/LisaVerifyKit/VerifyBuildLog.swift`: revision 4's judge, plus the Mac's rules (D-78 item 4).
-    - **It accepts:**
-      - an xcodebuild log ending `** TEST BUILD SUCCEEDED **` with exit status 0, or an Xcode-window export reading "Showing All Messages" on line 2 and ending with "Build succeeded";
-      - no failure marker and no `error:` line;
-      - LisaProof's own `SwiftCompile` tasks;
-      - exactly one identity line, with the run's commit, the case's platform and SDK, the model's family (for the Mac: empty, or Mac) and the device digest (for the Mac: empty, or recorded);
-      - the case's link triple;
-      - a `CodeSign …/LisaProof.app` task.
-    - **It reports** everything it found.
-36. `add: Harness/Sources/LisaVerifyKit/VerifyTestRunFile.swift`: the `.xctestrun` judge, as in revision 4.
-37. `add: Harness/Sources/lisa-verify/AttachBuildCommand.swift`: `attach-build <run-id> <case> --log <file> --xctestrun <file> [--exit-status <n>] [--device <UDID>]`.
-    - **`--device`:** required for the iPhone and iPad, refused for the Mac.
-    - **On the Mac,** it also runs `xcodebuild -project Apps/Lisa.xcodeproj -scheme LisaProof -showTestPlans` and records the listed plans.
-    - **It exits non-zero** unless the build is accepted.
-38. `add: Harness/Sources/LisaVerifyKit/ApplePreflightX1.swift`: the strict verdict, as revision 4's nine checks. Each check:
-    1. **The bundle is readable:** `Info.plist`, the identity file and every fingerprinted file.
-    2. **The bundle ID** is the configured one.
-    3. **The platform** is the case's. A Simulator product is reported as one.
-    4. **The build action** is an accepted build's, at that build's `CodeSign` path.
-    5. **The commit** is the run's.
-    6. **The signature:** `codesign --verify --strict` exits 0, with an Apple Development authority and the run's team.
-    7. **The entitlements:** the application identifier is `<team>.<bundle ID>`, and `get-task-allow` is true.
-    8. **The profile:** its team, a future expiry, an exact application identifier, and a `ProvisionedDevices` list.
-    9. **The device, for the iPhone and iPad:** named, explicitly listed, and its digest equal to the build's.
+    **A passed run** is accepted when its app-build attachment names the run's accepted build for that device with a ready preflight, **qualified or not yet**.
+44. `add: Harness/Sources/lisa-verify/ReadXcresultCommand.swift`
+    - **What it needs:** a ready preflight for the case. Otherwise it refuses.
+    - **What it records:** every outcome, passed, failed or crashed, against the run's build for that device, and the test-plan watch.
+    - **Its status:** it exits 0 for an accepted passed run, which is "pending qualification" until the self-check arrives. Otherwise it exits non-zero.
+45. `add: Harness/Sources/lisa-verify/RecordGenerationCommand.swift` (new): `record-generation <run-id>`, run right after `xcodegen generate`. It records the generation record: `xcodegen --version`, the porcelain status, the test plans' hashes against HEAD's, and the time.
+46. `add: Harness/Sources/lisa-verify/AssumptionCommand.swift` (new): `assumption <run-id> <S-1…S-5> --status held|not-held --observed "…"`. This is for the sheet assumptions that only the owner can observe.
+47. `add: Harness/Sources/LisaVerifyKit/X1RunSetup.swift`: D-78 item 9's checks, as a pure function.
+48. `change: Harness/Sources/lisa-verify/HarnessInfo.swift`: `lisa-verify 2 (R2 M1, D-78, D-79)`, and `headCommit()`.
+49. `change: Harness/Sources/lisa-verify/RunCommand.swift`
+    - **X1 setup** applies whenever a device run's selection holds any X1 case, whatever selected it: `--session`, `--area` or `--case`.
+    - **`--dry-run`** prints the decision and writes nothing.
+50. `add: Harness/Sources/lisa-verify/X1CLICommand.swift` (new): `x1-cli <run-id> <mac|iphone|ipad> --try <dir> [--udid <UDID>]`, the command-line path in one command.
+    - **The folder:** it creates `<dir>/<device>`, and refuses if it exists.
+    - **The steps,** in order:
+      1. `xcodebuild build-for-testing` into `<dir>/<device>/dd`, logged to a new file;
+      2. `attach-build`;
+      3. `preflight`;
+      4. `xcodebuild test-without-building`, with a new `-resultBundlePath`;
+      5. `read-xcresult`.
+    - **On the first failure,** it records the failure (a failed build is attached), writes `<dir>/<device>/FAILED` with the step and status, stops, and exits non-zero.
+    - **Recovery:** a later `mkdir` refusal never touches the earlier folder.
+51. `change: Harness/Sources/lisa-verify/QuickstartCommand.swift`: the "first owner session" lines become:
+    - `Harness/scripts/x1-start-try.sh <n> <commit>`;
+    - then `swift run lisa-verify pair-session OV-NEAR-MI-01 --devices mac,iphone --condition shared-wifi --design A --run <run-id>`.
+52. `change: Harness/Sources/lisa-verify/LisaVerifyCommand.swift`: registers the new commands.
+53. `add: Harness/Sources/LisaVerifyKit/VerifyX1Credit.swift`: §12's rules, §13's dispositions, coverage, and other tries.
+54. `change: Harness/Sources/LisaVerifyKit/VerifyReport.swift`: X1 owner cases through `VerifyX1Credit`. Every other case as today.
+55. `change: Harness/Sources/lisa-verify/ReportCommand.swift`.
+56. `change: Harness/Sources/LisaVerifyKit/VerifyRedactor.swift`: paths, device identifiers, other 40-hexadecimal strings, signing identities, and the run's sensitive register.
+57. `add: Harness/Sources/LisaVerifyKit/VerifyX1Return.swift`: §11's named fields.
+58. `change: Harness/Sources/LisaVerifyKit/VerifyRedactedExport.swift`: version 2.
+    - **`results[]`:** `pairSession.deviceID`, `peerDeviceIDs`, `sessionCodes`, `timedSessionCode` and `harnessNonce`, and `attempt`, are replaced by per-export aliases (`<device-1>`, `<session-1>`, `<nonce-1>`). The same value gets the same alias throughout one export.
+59. `change: Harness/Sources/lisa-verify/ExportCommand.swift`
+    - **`--device`** scopes the export.
+    - **The test-plan watch** is recorded at export.
+    - **`x1.otherTries`** comes from the other X1 runs at the same commit in this harness home.
+60. `change: Harness/Sources/LisaVerifyCases/X1Catalogue.swift`: E-2's steps and evidence; the nearby steps with `--design` and `--run`; E-1's steps with `attempt`.
+61. `add: Harness/scripts/x1-start-try.sh` (new): §9.1's one-command try setup, run from the owner's main checkout with `bash`. It begins with `set -euo pipefail`, and traps `ERR`. **Each step** is logged to a new file in the try folder, and the first failure writes `FAILED` (step, status) and stops.
+    - **The steps,** in order:
+      1. `mkdir` the try folder, which fails if it exists;
+      2. `git worktree add --detach`, which fails if the path exists;
+      3. check that HEAD is the commit and the tree is clean;
+      4. copy `Apps/Config/Signing.local.xcconfig` into the worktree if the main checkout has one, before setup reads it;
+      5. `swift run lisa-verify run --mode device --session X1`;
+      6. `xcodegen generate`;
+      7. `swift run lisa-verify record-generation <run>`.
+    - **At the end** it prints the run ID and the next step.
+    - **It uses only bash 3.2 features** (A-17).
 
-    **The Mac:** check 9 doesn't apply. "This Mac listed" is recorded as yes, no or unknown, and isn't a condition.
-39. `add: Harness/Sources/lisa-verify/AppleToolRunner.swift`: runs Apple's tools with their exit statuses, plus the labelled seam.
-40. `change: Harness/Sources/lisa-verify/PreflightCommand.swift`
-    - **Bare and generic paths:** as HEAD. On Linux without the seam, they print HEAD's line, byte for byte. On the Mac, the same printed lines and exit statuses.
-    - **`--run <run-id> --case <case> [--device <UDID>]`** with exactly one `--app`. It:
-      - runs the strict verdict;
-      - prints the mapping line, each check, the commit, the build action, the fingerprint and `xcodebuild -version`, then `ready` or `stops: <reasons>`;
-      - records the verdict;
-      - exits 0 only on `ready`.
-41. `add: Harness/Sources/LisaVerifyKit/VerifyXcresultSummary.swift`: revision 4's judge of a result bundle.
-    - **The Mac:** the device must be a physical Mac (platform macOS, not a Simulator). No device digest is compared. Its binding is the `lisa-proof-app-build` attachment.
-42. `add: Harness/Sources/lisa-verify/ReadXcresultCommand.swift`: `read-xcresult <run-id> <case> --xcresult <path>`. On the Mac it runs `xcresulttool`'s `get test-results summary` and `tests`, and `export attachments` into a new folder (A-7). It exits non-zero unless the result is accepted.
-43. `add: Harness/Sources/LisaVerifyKit/X1RunSetup.swift`: the X1 run checks, a pure function. It takes HEAD, `LISA_VERIFY_COMMIT`, the porcelain status, `project.yml` and the signing xcconfigs.
-44. `change: Harness/Sources/lisa-verify/HarnessInfo.swift`: `lisa-verify 2 (R2 M1, D-78, D-79)`, and `headCommit()`.
-45. `change: Harness/Sources/lisa-verify/RunCommand.swift`: `run --mode device --session X1 [--dry-run]`.
-    - **It runs `X1RunSetup`,** then either refuses with the reason, or records the run and writes the local xcconfig.
-    - **`--dry-run`** prints the same decision and writes nothing: no run and no xcconfig.
-46. `change: Harness/Sources/lisa-verify/LisaVerifyCommand.swift`: registers `attach-build` and `read-xcresult`.
-47. `add: Harness/Sources/LisaVerifyKit/VerifyX1Credit.swift`: §12's rules:
-    - qualified builds;
-    - E-2;
-    - smoke rows;
-    - crediting;
-    - N-1, with the session binding;
-    - E-1;
-    - the assumption outcomes of §13.
-48. `change: Harness/Sources/LisaVerifyKit/VerifyReport.swift`: X1 owner cases use `VerifyX1Credit`. Every other case keeps `combinedStatus` unchanged.
-49. `change: Harness/Sources/lisa-verify/ReportCommand.swift`: passes the evidence and the pair sessions.
-50. `change: Harness/Sources/LisaVerifyKit/VerifyRedactor.swift`: home and account paths, UDIDs and UUIDs, 40-hexadecimal strings other than the run's commit, signing identities, and the run's sensitive register.
-51. `add: Harness/Sources/LisaVerifyKit/VerifyX1Return.swift`: builds §11's `x1` section, every named field from `VerifyX1Credit`'s results, scoped to one device or to the run.
-52. `change: Harness/Sources/LisaVerifyKit/VerifyRedactedExport.swift`: export version 2, carrying `x1`.
-53. `change: Harness/Sources/lisa-verify/ExportCommand.swift`
-    - **`--device <mac|iphone|ipad>`** scopes the export to one device.
-    - **For an X1 run,** it reads `git rev-parse HEAD` and `git status --porcelain` in the run's checkout, for `x1.checkout`.
-54. `change: Harness/Sources/LisaVerifyCases/X1Catalogue.swift`
-    - **E-2:** §9.2's sequence, its evidence, and the outcome "a qualified build".
-    - **The nearby steps:** one `pair-session --design` per pass, and the fields to enter, including the case ID, design and harness role.
+### C1 and CR
 
-### C1. Code checks
-
-55. §8's C1, after every edit of B and before any of B's commits.
+62. §8's C1 and CR, after every edit of B and before any of B's commits.
 
 ### D. Documents (after B's commits)
 
-56. `change: Harness/docs/SETUP-APPLE.md`: §9's sheet, with the Xcode window first.
-57. `change: Harness/docs/RESULTS.md`: the new fields, `apple-evidence.jsonl`, §11's return schema and §12's rules.
-58. `change: Harness/docs/PAIRED-SESSIONS.md`: a nonce per design pass, roles and platforms, and the session binding.
-59. `change: Harness/README.md`: the command table (§14).
-60. `change: Harness/config/owner-verify.example.json5`: the UDID hint (A-12).
-61. `change: Harness/docs/CASES.md`: regenerated.
+63. `change: Harness/docs/SETUP-APPLE.md`: §9's sheet.
+64. `change: Harness/docs/RESULTS.md`: the fields, the records, §11's return and §12's rules.
+65. `change: Harness/docs/PAIRED-SESSIONS.md`: a nonce per design pass, `--run` required, roles and platforms, the session binding, and the decisive records.
+66. `change: Harness/README.md`: the command table (§14).
+67. `change: Harness/config/owner-verify.example.json5`: the UDID hint (A-12).
+68. `change: Harness/docs/CASES.md`: regenerated.
 
-### C2. Document checks
+### C2
 
-62. §8's C2, after every edit of D and before any of D's commits.
+69. §8's C2, after every edit of D and before any of D's commits.
 
-### E. Records (after D's commits)
+### E. Records, each version checked (C3) before its own commit
 
-63. `record: docs/DECISIONS.md`: D-77.
-64. `record: docs/DECISIONS.md`: D-78.
-65. `record: docs/DECISIONS.md`: D-79.
-66. `record: docs/VERIFICATION-SCENARIOS.md`: **M1-8d X1 attempt 3: the fix and its Linux checks**. It records every check with its label and result, and the open assumptions.
-67. `record: docs/REQUIREMENTS-MATRIX.md`: the X1 row (line 133).
-68. `record: R2-CHECKPOINT.md`: §6, §10 and §11.
+70. `record: docs/DECISIONS.md`: D-77 (C3a).
+71. `record: docs/DECISIONS.md`: D-78, on top of step 70's committed version (C3b).
+72. `record: docs/DECISIONS.md`: D-79, on top of step 71's (C3c).
+73. `record: docs/VERIFICATION-SCENARIOS.md`: M1-8d, on top of step 1's committed version (C3d).
+74. `record: docs/REQUIREMENTS-MATRIX.md`: the X1 row (C3e).
+75. `record: R2-CHECKPOINT.md`: §6, §10 and §11 (C3f).
 
-### C3, C4 and F
+### C4 and F
 
-69. §8's C3, after every edit of E and before any of E's commits.
-70. §8's C4, after the last commit.
-71. **The request for attempt 3,** naming the head commit, with §9 and §11.
+76. §8's C4, after the last commit.
+77. **The request for attempt 3,** naming the head commit, with §9 and §11.
 
 ## 8. Checks
 
@@ -572,295 +590,275 @@ Every file is edited first, then checked (C1), then committed one at a time in t
 The gate runs in this sandbox:
 - **Platform:** Debian 13, x86_64.
 - **Swift:** 6.4.2 (primary) and 6.4.3, at `/opt/swift/…`.
-- **Tools:** Python 3.14, git, `sha256sum` and `shasum`. `/proc/sys/kernel/random/uuid` is present.
-- **Builds:** the existing scratch paths `.build/r2-run` and `.build/r2-run-6.4.3`.
-- **Absent:** `uuidgen`, Xcode, a YAML parser, Ruby and XcodeGen. None is installed.
+- **Tools:** Python 3.14; git; `bash` 5.2 and `dash`; `sha256sum` and `shasum`. `/proc/sys/kernel/random/uuid` is present.
+- **Builds:** the scratch paths `.build/r2-run` and `.build/r2-run-6.4.3`, plus a new long-lived `.build/r2-replay` for CR.
+- **Absent:** `uuidgen`, `zsh`, Xcode, a YAML parser, Ruby and XcodeGen. None is installed.
 
-Each check names what it needs, and needs nothing else. While C1 runs, B's edits are uncommitted and the tree is dirty. A check that needs a clean tree runs in C4.
+Each check needs nothing else. While C1 and CR run, B's edits are uncommitted, so checks needing a clean checkout use the disposable repositories of §5.
 
 ### C0. Before step 1's commit
 
-- **[Linux-run] The entry against §2:** M1-8c, row by row.
-- **[Linux-run] Privacy:** a grep of its diff.
-- **[Linux-run] Its SHA-256.**
+- **[Linux-run]** the entry against §2;
+- **[Linux-run]** privacy;
+- **[Linux-run]** the SHA-256 of this version.
 
-### CH. Before any edit of B (step 2)
+### CH (step 2)
 
-- **[Linux-run] HEAD's binary:** HEAD's `lisa-verify` is kept, with its SHA-256.
+- **[Linux-run]** HEAD's `lisa-verify`, kept with its SHA-256.
 
-### C1. After B's edits, before B's commits
+### C1. After B's edits
 
-1. **[Linux-stand-in] The `Handoff.md` §7.3 type-check,** over every `Apps/Proof` file, now 77 (69 plus the 8 new files of steps 3, 4 and 6–11).
-   - **The stand-ins:** the SwiftUI stand-in gains `accessibilityIdentifier(_:)`, `Section(content:header:)` and `disabled(_:)`.
-   - **Expected:** 0 errors and 0 warnings in the ios and macos passes, on both toolchains. The baseline gives exactly attempt 1's error, at 130:17.
-   - **What is type-checked only:** `ProofEvidenceEntry`'s conformance to `ProofEvidenceItem`, and the aggregators' assembly of records.
-2. **[Linux-stand-in] The UI test file,** as in revision 4: its own module, two variants of the XCTest stand-in, and two passes.
-3. **[Linux-run] The app's decisive code, executed.** It is a temporary package, `x1/app-portable-v1/`. Its target is byte-identical copies, checked by SHA-256, of these files:
-   - `ProofDesign.swift`, `ProofStatus.swift` and `ProofCellCheck.swift`;
-   - `ProofEvidenceOrigin.swift` and `ProofEvidenceItem.swift`;
-   - `ProofCellEvaluation.swift` and `ProofFetchEvaluation.swift`;
-   - `ProofBundleFingerprint.swift`.
+1. **[Linux-stand-in] The `Handoff.md` §7.3 type-check,** over every `Apps/Proof` file, now 77 (69 plus steps 3–10).
+   - **Expected:** 0 errors and 0 warnings in the ios and macos passes on both toolchains. The baseline gives exactly attempt 1's error.
+   - **The stand-in:** the SwiftUI stand-in gains `accessibilityIdentifier(_:)`, `Section(content:header:)` and `disabled(_:)`.
+   - **What is type-checked only:** `ProofModel`'s wiring, and `ProofEvidenceEntry`'s conformance.
+2. **[Linux-stand-in] The UI test file:** both variants of the XCTest stand-in, and both passes. The XCTest stand-in models `XCTAttachment.lifetime`, with the default `.deleteOnSuccess`.
+3. **[Linux-run] The app's portable code, executed.** A temporary package, `x1/app-portable-v1/`, compiles byte-identical copies (checked by SHA-256) of these files, against `LisaCrypto`:
+   - `ProofNearbyConfiguration.swift`, `DesignAPSKSuites.swift`, `ProofFaultInjection.swift`, `ProofCellCheck.swift` and `ProofStatus.swift`, all unchanged and with no imports;
+   - `ProofEvidenceOrigin.swift`, `ProofEvidenceItem.swift`, `ProofCellEvaluation.swift`, `ProofFetchEvaluation.swift`, `ProofObservationRecorder.swift` and `ProofBundleFingerprint.swift`.
 
-   It builds against the root package's `LisaCrypto` product, with a test-only item type. It needs Swift 6.4.2 and nothing else.
-   - **The origin (F2, F7):**
-     - **O1, a build change between measurement and Finish:** excluded; the check shows "not yet observed".
-     - **O2, a nonce change between measurement and Finish:** excluded.
-     - **O3, device-level entries:** counted across cells and nonces, in the same run and on the same build.
-     - **O4, no origin:** ignored, and counted.
-     - **O6, a delayed entry:** an entry whose origin was fixed under nonce N1, and which arrives after the context changed to N2, isn't counted by N2's Finish. It is counted by reason, "other nonce" (§10.2).
-     - **O7, a run change during a fetch:** the run-R entry isn't counted by run R2's Finish.
-   - **The decisive statuses:** an evaluation that marks a required check PASS from another origin's entry gives O1, O2 or O6 a wrong result.
-   - **The session data (F3):** `ProofCellEvaluation` returns the codes, peers and timed code that N7 needs.
-   - **The fingerprint:**
-     - **F1, the macOS layout:** covered.
-     - **F2, the iOS layout:** covered.
-     - **F3, the debug dylib:** one changed byte changes the fingerprint, and an asset doesn't.
-     - **F4, the cross-check:** the harness's copy agrees with the app's.
-4. **[Linux-run] The build-identity script,** as an adapted copy. `/usr/bin/uuidgen` is mapped to reading `/proc/sys/kernel/random/uuid`, since `uuidgen` isn't installed. `shasum` is the system's.
-   - **Expected:** the plist's keys and the line's form. Empty `TARGET_DEVICE_*` values give empty `model` and `device-sha256`, as My Mac may (A-2).
-5. **[Linux-run] The harness regression tests,** a swift-testing package, `x1/harness-v1/`, using byte-identical copies of `Harness/Sources/LisaVerifyKit/*.swift` against `LisaCrypto` and `LisaSQLite`.
-   - **E-2 (I-7, I-25):**
-     - **R1:** a manual PASS alone stays "waiting".
-     - **R2:** one qualified build gives PASS.
-     - **R3:** each mismatch is named.
+   The cases:
+   - **O1–O4** (as revision 5): a build change, a nonce change, device-level reuse, entries without an origin.
+   - **O6, a delayed completion across a nonce change (G6):** `begin` under (`R`, `N1`, fault wrong-binding, suite forward-secret-only). The live context then changes to (`R`, `N2`, fault none), and a second `begin` happens. Then the first token's completion is delivered:
+     - its entries are written into `R`'s sink with origin `N1`;
+     - `make` received the captured wrong-binding fault, not none;
+     - `N2`'s Finish doesn't count them.
+   - **O7, a delayed completion across a run change:** `begin` under `R`, then context `R2`, then delivery. The entry is in `R`'s sink. **Both sinks are inspected,** and `R2`'s holds nothing from it.
+   - **O8, the configuration snapshot:** a suite-policy change between start and completion doesn't change how the report is interpreted.
+   - **O9, the owner's fetch observation:** set under (`R`, build `b1`, `FETCH-03`, attempt `a1`). It counts for that origin's Finish only. A Finish under attempt `a2`, run `R2` or build `b2` doesn't count it.
+   - **F1–F4** (as revision 5): both layouts, the debug dylib, and the cross-check.
+4. **[Linux-run] The identity script,** an adapted copy, with `uuidgen` mapped to the kernel's UUID source.
+5. **[Linux-run] The harness regression tests,** in `x1/harness-v1/`, built from byte-identical copies of `LisaVerifyKit`.
+   - **E-2 and builds:**
+     - **R1, R2, R3, R6:** as revision 5.
      - **R4:** a compile or link failure, or a FAIL self-check, gives FAIL.
-     - **R5:** a later, incomplete build doesn't revoke a qualified build's PASS, and is listed.
-     - **R6:** the fixture cases are unchanged.
-     - **R7:** a later preflight `stops`, or a rejected log, leaves that build unqualified without failing E-2.
-   - **Binding the build (I-14, I-22):**
-     - **B1, a swapped iPhone and iPad log:** rejected.
-     - **B2, a stale Xcode-window log with a newer product:** `stops`.
-     - **B3, a changed payload at the same commit:** "evidence mismatch".
-     - **B4, attempt 2's three exports:** rejected.
-     - **B5, the representative window fixture:** accepted, and its variants rejected.
-     - **B6, the xcodebuild fixture:** accepted, and its variants rejected.
-     - **B7, `.xctestrun` fixtures:** as in revision 4.
-     - **B8, the Mac:** an identity line with empty `model` and `device-sha256` is accepted for `-01`. One naming an iPhone model, or an `iphoneos` triple, is rejected for `-01`.
-   - **Qualification after a rebuild (F4):**
-     - **Q1, the trace of §10.4:** records finished on a qualified build stay credited after a rebuild. Records finished on an unqualified build wait, and count once that build qualifies.
-     - **Q2:** a build log offered without a test-run file from the same action is refused, with the reason "no test-run file", which is the Product › Run case.
-     - **Q3:** a build that never qualifies leaves its records "not credited: build not qualified" for good.
-   - **Crediting:**
-     - **O5:** a record whose nonce wasn't issued, or whose build isn't qualified, isn't credited.
-   - **N-1 (I-16, I-24):**
-     - **N1, Design A alone:** A is judged, and B waits.
-     - **N2, one device supplying both roles:** a mismatch.
-     - **N3, an unissued or superseded nonce:** a mismatch, or "superseded".
-     - **N4, A passes nine cells and B fails one:** A is eligible, and B isn't.
-     - **N5, the wrong platform for a role:** a mismatch.
-     - **N6, missing against failed:** waiting against FAIL.
-     - **N7, matching metadata with disjoint authenticated sessions** (§10.3): "evidence mismatch: no shared authenticated session". The same pair with one shared code, the timed session on both sides, and peers that name each other gives PASS.
-     - **N8, a harness role other than the role:** a mismatch.
-   - **E-1:**
-     - **E1:** only two platforms gives "waiting".
-   - **The strict preflight:**
-     - **P1, a differently identified but validly signed app:** `stops`.
-     - **P2, a missing device list:** `stops`.
-     - **P3, an unlisted device:** `stops`.
-     - **P4–P7:** as in revision 4.
-     - **P8, the Mac:** `--device` is refused. "This Mac listed" yes, no or unknown never changes the verdict.
-   - **The mapping:**
-     - **M1:** both commands print one mapping.
-   - **The commit:**
-     - **K1:** run setup's refusals.
-     - **K2:** a well-formed but wrong SHA, at five places.
-     - **K3:** a dry run gives the accepted decision, and writes nothing.
-   - **The smoke reader:**
-     - **S1–S3:** as in revision 4.
-     - **S4, the Mac:** accepted with no device digest. Rejected if the app-build attachment names a build other than a qualified Mac build.
-   - **Redaction:**
-     - **X1, failure paths:** a short home path, a 25-character UDID, a device name, the team ID, a signing identity and a bundle ID never appear in the export.
-     - **X2, a successful run:** none of them appears.
-     - **X3, the canaries:** never appear.
-     - **X4, the return (F8):** a complete synthetic X1 run's run return and each device's return contain every field §11.2 names, each holding the expected value.
-   - **The traces (§10), executed:**
-     - **T1:** the Mac path reaches the verdicts and fields of §10.1.
-     - **T2:** the delayed observation reaches those of §10.2.
-     - **T3:** the disjoint sessions reach those of §10.3.
-     - **T4:** the rebuild after partial success reaches those of §10.4.
-6. **[Linux-run] The CLI entry points,** using the built `lisa-verify`, with homes in the run directory:
-   - **The builds and suites:**
-     - the debug build with tests into `.build/r2-run`: 0 warnings, 0 errors;
-     - the R1 suite: 376 tests in 66 suites;
-     - `run --mode fixture`: 9 of 9 PASS (S-24).
-   - **Against HEAD's binary (CH):**
-     - **bare `preflight apple`** and **`preflight apple --app <synthetic bundle>`** without the seam: byte-identical output and exit status;
-     - **`quickstart`:** identical, apart from the harness-version line;
-     - **`ApplePreflight.refusals`:** `git diff` shows no change.
-   - **Through the seam:**
-     - the generic `--app` and push paths print the lines of HEAD's `report(_:)` format strings, filled with the recorded values, and exit 0 after `stops:`, as HEAD's code does;
-     - the strict path gives P1, P2, P3 and P8 through `preflight apple --run --case [--device]`;
-     - a device run refuses a verdict made through the seam.
-   - **Run creation, against this dirty tree:**
-     - `run --mode device --session X1` refuses, naming the dirty tree;
-     - with a conflicting `LISA_VERIFY_COMMIT`, it refuses, naming the override.
+     - **R5:** a second build for a device in the same run is refused, and the first stays.
+     - **R7:** a failure outside compiling (signing) leaves E-2 "waiting", with its reason.
+     - **B1–B8:** as revision 5.
+     - **B9:** an iPhone xcodebuild log with empty device fields binds through the invocation's `id`.
+     - **B10:** an iPhone window export with empty device fields is refused, with "blocked: use x1-cli".
+     - **B11:** a failed xcodebuild log (exit 65, an `error:` in LisaProof's `SwiftCompile`, no identity line, no `.xctestrun`) is recorded as a compile failure, and E-2 is FAIL.
+     - **B12:** a window export ending "Build failed" is recorded as a failure.
+     - **B13:** a failure whose only error is in signing is classified as outside compiling.
+     - **Q1–Q3:** as revision 5, with one build per device.
+     - **Q4, a stale `.xctestrun`:** one from another folder, with the same plan, is refused. One from the same folder can't belong to another accepted build, because R5 refuses a second build. And no qualification ever comes from the `.xctestrun`: removing every runtime record of a build leaves it unqualified.
+   - **Smoke (G1, G3):**
+     - **S1–S3:** as revision 5.
+     - **S4, the first run, in the real order:** a build accepted, then a preflight `ready`, then a smoke run passed. The run is accepted and the row reads "pending qualification". After the self-check's import, the row is PASS.
+     - **S5, a crash after a green run:** a passed run, then a crashed run without attachments. The row is FAIL, with both runs listed.
+     - **S6, a passing run whose attachments are missing,** as if their lifetime had been left at the default: classified as failed, with the reason "attachments missing on a passing run".
+   - **Provenance:** **O5** as revision 5.
+   - **N-1 (G7):**
+     - **N1–N8:** as revision 5.
+     - **N9, PASS then FAIL** for one role, within one nonce: FAIL.
+     - **N10, FAIL then PASS** within one nonce: FAIL.
+     - **N11, FAIL, then a new nonce's PASS:** PASS, with the earlier nonce listed as superseded.
+   - **E-1 (G7):**
+     - **E1, two platforms only:** waiting.
+     - **E2, PASS then FAIL** within one attempt: FAIL.
+     - **E3, FAIL then PASS** within one attempt: FAIL.
+     - **E4, a new attempt's PASS:** PASS, with the earlier attempt superseded.
+   - **The strict preflight (G2):**
+     - **P1–P8:** as revision 5.
+     - **P9, a valid Mac fixture** with macOS keys: `ready`.
+     - **P10, an iPhone profile that lists the device but has no `get-task-allow`:** `stops: the profile doesn't grant debugging`.
+     - **P11, a valid wildcard** (`<team>.*`, and `<team>.<prefix>.*`): `ready`.
+     - **P12, a wildcard that doesn't cover the bundle ID:** `stops`.
+     - **P13, a signing team other than the run's:** `stops`.
+     - **P14, a signing team other than the profile's:** `stops`.
+   - **The commit:** **M1** and **K1–K3**, as revision 5.
+   - **The return (G8):**
+     - **X1–X4:** as revision 5.
+     - **X5, the full serialized output** of all four exports, from a complete synthetic X1 run:
+       - none contains a raw device ID, peer ID, session code, nonce or attempt, an account path, the team, a signing identity or a bundle ID;
+       - `results[].pairSession` holds aliases that match within each export;
+       - each device-scoped export holds only its own device's builds, records, roles and platform.
+     - **X6, coverage:** one E-1 platform waiting keeps `x1.coverage.complete` false. Design A with nine PASS cells is `eligible`, while B has open cells and X1 is open.
+     - **W1, a test plan changed** between `attach-build` and `read-xcresult`, then restored before export: the watch records show the change, even though `cleanAtExport` is true.
+     - **W2, a generation from a dirty tree** is recorded as such.
+     - **A1, the sheet's assumptions:** S-1–S-5 each get a disposition, derived where the evidence allows, otherwise from `assumption`, otherwise "not reached".
+   - **The traces:** **T1–T6** execute §10.1–§10.6.
+6. **[Linux-run] The CLI entry points,** as revision 5: the builds and suites (debug 0 warnings and 0 errors, R1 376/66, S-24 9/9), the comparisons with HEAD's binary, the seam, and run creation refused on the dirty tree.
+   - **New:** `quickstart`'s first-owner-session lines name `x1-start-try.sh`, and `pair-session … --design A --run <run-id>`.
+7. **[Linux-run] The owner sequence, in a disposable clean checkout (G4, G5).** The checkout is built per §5 from the edited tree. The repository and the harness home are both under `x1/disposable-v1/`, with a stub `xcodegen` on `PATH` that writes a fake project and logs its call (labelled), and `swift` resolved from the toolchain.
+   - **Quickstart's sequence, executed:**
+     - `x1-start-try.sh 1 <HEAD>` creates the try and worktree, copies a planted `Signing.local.xcconfig` before setup, creates the run, generates, and records the generation;
+     - `run.json` holds the disposable HEAD as its commit, source `head`, and the `x1` block's bundle ID and team (the latter from the planted local file, proving the copy came first);
+     - `Apps/Config/ProofCommit.local.xcconfig` reads `LISA_PROOF_COMMIT = <HEAD>`;
+     - the generation record is clean.
+   - **Entry points:**
+     - `pair-session OV-NEAR-MI-01 … --design A` without `--run` is refused, and no run is created;
+     - with `--run` it prints the mapping and a nonce;
+     - `run --mode device --case OV-APPLE-X1-02` and `run --mode device --area NEAR` both apply X1 setup;
+     - `attempt` prints a nonce.
+   - **Stopping and protecting evidence:**
+     - `x1-start-try.sh 1 <HEAD>` again stops at `mkdir`, writes nothing new, and leaves every file of try 1 byte-identical (hashes before and after);
+     - a stub `xcodegen` that exits 1 stops the script at that step, with `FAILED` naming it, and no `record-generation` runs;
+     - `x1-cli` through the seam: a fake build failure records a failed build, writes `FAILED`, and stops before `preflight`. Run again on the same device folder, it is refused, leaving the first folder byte-identical.
+8. **[Linux-run] The file checks:**
+   - the plan, project and ignore checks;
+   - the script lint: `set -euo pipefail`, an `ERR` trap, and no bash-4-only construct (`declare -A`, `${var,,}`, `mapfile`, `|&`, `&>>`).
+9. **[Linux-run] Negative controls.** Each mutated copy must fail the named check, which executes the mutated code:
 
-     The accepted path through the CLI runs in C4.
-   - **The other commands:**
-     - `pair-session --design`;
-     - `attach-build` on B5's, B6's and B8's fixtures;
-     - `read-xcresult` through the seam on S1–S4;
-     - `report`, and `export --redacted [--device]`, on T1–T4's runs.
-7. **[Linux-run] The file checks:** the plan, project and ignore checks, as in revision 4. The project check also requires the script's declared output and `basedOnDependencyAnalysis: false`.
-8. **[Linux-run] Negative controls.** Each mutated copy must fail its check. Each control mutates code that its catching check executes:
-   - **§7.3's six,** in the ios pass;
-   - **misspelled identifiers,** in `ResultsView.swift` and in the test;
-   - **`tap()` on the macOS path;**
-   - **the press restored to `firstMatch`;**
-   - **`ProofCellEvaluation` without its origin filter:** O1, O2 and O6 must catch it;
-   - **`ProofFetchEvaluation` without its origin filter:** O7 must catch it;
-   - **`nearbyRecord` computing a status instead of calling the evaluation:** C1.8a must catch it. That source check runs on the real file: `nearbyRecord`'s body calls `ProofCellEvaluation` and contains no `.pass` or `.fail` literal;
-   - **a fingerprint over the main executable only:** F3 and B3 must catch it;
-   - **the strict preflight accepting a missing device list:** P2 must catch it;
-   - **the redactor without the UDID rule:** X1 must catch it;
-   - **`VerifyX1Credit` without the session binding:** N7 must catch it;
-   - **qualification without the self-check:** R2's companion case and Q1 must catch it;
-   - **a return builder dropping `x1.checkout.cleanAtExport`:** X4 must catch it.
+   | Mutation | Caught by |
+   |---|---|
+   | §7.3's six | the ios pass |
+   | Misspelled identifiers | the type-checks |
+   | `tap()` on the macOS path | the macos pass |
+   | The press restored to `firstMatch` | the source check |
+   | `ProofCellEvaluation` without its origin filter | O1, O2, O6 |
+   | `ProofFetchEvaluation` without its origin filter | O7, O9 |
+   | `ProofObservationRecorder` writing to the live run's sink | O7 |
+   | `ProofObservationRecorder` passing the live configuration | O6, O8 |
+   | A `ProofModel` callback reading `context` or `nearbyConfiguration` | C1.9a, the source check: the callbacks reference only their token |
+   | `nearbyRecord` computing a status | C1.9b, the source check |
+   | One of the three attachments without `.keepAlways` | C1.9c, the source check: each `XCTAttachment` named `lisa-proof-*` gets `.keepAlways` before its `add` |
+   | A fingerprint over the main executable only | F3, B3 |
+   | Smoke acceptance requiring qualification | S4, T1 |
+   | A crash not recorded as a failure | S5 |
+   | `attach-build` requiring `.xctestrun` for a failure | B11 |
+   | A second build accepted | R5 |
+   | The strict preflight using the iOS keys on the Mac | P9 |
+   | Wildcards refused | P11 |
+   | The debugging grant not checked | P10 |
+   | A later FAIL hidden by a PASS | N9, E2 |
+   | `results[]` not aliased | X5 |
+   | The watch not recorded | W1 |
+   | Coverage ignoring waiting | X6 |
+   | `pair-session` creating an X1 run | C1.7 |
+   | The script without the `ERR` trap | C1.7's failing stub |
 
    A control whose mutation didn't apply is void.
-9. **[Linux-run] `swift format lint`** on every changed Swift file.
-10. **[Linux-run] The SHA-256 of every checked file** is recorded.
+10. **[Linux-run] `swift format lint`.**
+11. **[Linux-run] The SHA-256 of every checked file.**
 
-### C2. After D's edits, before D's commits
+### CR. The commit replay (G9), after C1 and before B's first commit
+
+**[Linux-run]** A disposable repository, `x1/replay-v1/`, is built from HEAD per §5. B's files are then applied in §7's order, one per step, each as its working-tree version: an add or change copies it, a remove deletes it.
+
+**After each step,** the check depends on what the step touched:
+- **an `Apps/Proof` file or the UI test file:** the ios and macos type-check of that tree;
+- **a `Harness/Sources` file:** `swift build --scratch-path .build/r2-replay --target lisa-verify` (incremental);
+- **a plan, `project.yml` or `.gitignore`:** the file checks.
+
+**Every step must pass.** The SHA-256 of each applied version is recorded, and C4 compares each commit with its replayed version. So every committed tree of B was built or checked.
+
+**Two more checks:**
+- after the last step, the replay tree equals the working tree;
+- a duplicate-declaration scan finds no top-level type declared twice in any step's tree. This would have caught revision 5's `ProofDesign`.
+
+### C2. After D's edits
 
 1. **[Linux-run] `CASES.md`:** `cases --markdown`, from B's committed code, equals the edited `CASES.md`.
 2. **[Linux-run] The sheet:**
-   - **the logged commands:** every one sets `set -o pipefail` and keeps `$?`;
-   - **the folders:** every one is created by a plain `mkdir`, which fails if it exists;
-   - **no Product › Run** in the X1 steps;
-   - **the commands:** every one in the sheet appears in §14's inventory, with its options.
+   - every command and option it uses appears in §14;
+   - its X1 steps contain no Product › Run;
+   - its rebuild instruction says a new try.
 
-   Its control is a copy with one guard removed.
-3. **[Linux-run] Privacy:** a grep of D's diffs.
-4. **[Linux-run] SHA-256** of every checked document.
+   Its control is a copy with a `$D-2` rebuild.
+3. **[Linux-run] Privacy.**
+4. **[Linux-run] The SHA-256 of each document.**
 
-### C3. After E's edits, before E's commits
+### C3. Before each record commit (C3a–C3f)
 
-- **[Linux-run] M1-8d:** every result it states is traced to its log.
-- **[Linux-run] The numbers:** decision numbers are free.
-- **[Linux-run] Privacy:** a grep of E's diffs.
-- **[Linux-run] SHA-256** of every checked record.
+**Each exact version that will be committed is checked:**
+- **privacy;**
+- **numbering:** D-77, D-78 and D-79 are free, and each version adds exactly its one decision;
+- **M1-8d's results:** each traced to its log;
+- **its SHA-256.**
+
+`docs/DECISIONS.md` is checked three times (versions 1–3), and `docs/VERIFICATION-SCENARIOS.md` twice (C0, then C3d).
 
 ### C4. After the last commit
 
-- **[Linux-run] The comparison:** every committed file equals its checked SHA-256.
+- **[Linux-run] The versions:** for every commit of steps 1–75, the committed blob of its one file equals that version's recorded SHA-256, whether from C0, CR, C2 or C3.
 - **[Linux-run] The state:** the tree is clean, and `plans/R2.md` is unchanged.
-- **[Linux-run] The accepted path,** now that the tree is clean: `run --mode device --session X1 --dry-run` gives "accepted (dry run)", with the run's commit as HEAD and source `head`, and writes nothing. That is checked by comparing `git status --porcelain` and the harness home before and after.
+- **[Linux-run] The accepted path:** `run --mode device --session X1 --dry-run` gives "accepted", and writes nothing. C1.7 already covered the real writes.
 
 ## 9. Attempt 3: the owner's sheet (`Harness/docs/SETUP-APPLE.md`)
 
-All of it happens on the Mac, from one checkout and one run per try. A new try, for a corrected plan, a new commit or any retry that needs a build, gets a new number, worktree, folders and run. Earlier tries stay untouched.
+**One rule for rebuilds.** A try is one worktree, one run and one build per device. A new build of any device means a new try: the next number, with its own worktree, run and folders. Earlier tries are never reused, and never touched. Reinstalling the run's own build isn't a build. A same-build retry of an N-1 cell uses a new nonce, and a same-build retry of an E-1 case a new attempt.
 
 ### 9.0 Once
 
-- **On the iPhone and iPad:** Developer Mode; Settings › Developer › Enable UI Automation; paired and trusted.
-- **Each UDID:** from Window › Devices and Simulators ("Identifier"), or from `xcodebuild -showdestinations -scheme LisaProof` (`id:`) (A-12).
-- **Don't use Product › Run for X1.** It builds outside the qualified path. To rebuild, make a new Build For Testing into a new folder (§9.2).
+- **On the iPhone and iPad:** Developer Mode, and Settings › Developer › Enable UI Automation.
+- **The UDIDs:** from Window › Devices and Simulators, or from `xcodebuild -showdestinations -scheme LisaProof` (A-12).
+- **Signing:** if you use a `Signing.local.xcconfig`, keep it in your main checkout's `Apps/Config/`. The start script copies it into each worktree before setup.
+- **Don't use Product › Run for X1.**
 
-### 9.1 Each try: the checkout, the run and the clean generation
+### 9.1 Each try: one command
+
+From your main Lisa checkout, after fetching the commit:
 
 ```sh
-set -o pipefail
-n=1                                                  # the next unused try number
-TRY=~/LisaVerify/x1a3/try-$n; mkdir -p ~/LisaVerify/x1a3 && mkdir "$TRY"   # fails if this try exists: use the next n
-git worktree add --detach ~/lisa-x1a3-try$n <commit>   # in your Lisa repository, after fetching <commit>
-cd ~/lisa-x1a3-try$n
-git rev-parse HEAD                                   # must print <commit>
-git status --porcelain                               # must print nothing
-swift run lisa-verify run --mode device --session X1 2>&1 | tee "$TRY/run.txt"; echo $? > "$TRY/run.exit"
-#   Refuses a LISA_VERIFY_COMMIT other than HEAD, a dirty tree or no HEAD. Records the commit and the configured
-#   LisaProof bundle ID and team, and writes Apps/Config/ProofCommit.local.xcconfig. Note RUN=<run-id>.
-(cd Apps && xcodegen generate --spec project.yml)    # a fresh worktree makes this a clean generation
+bash Harness/scripts/x1-start-try.sh <n> <commit>    # n: the next unused try number
 ```
 
-- **Don't set `LISA_VERIFY_COMMIT`.**
-- **Don't open the test plans in Xcode's editor.**
-- **Signing:** the team comes from the tracked `Signing.xcconfig`. A `Signing.local.xcconfig`, if you use one, must be copied into the worktree.
+- **What it does:** it creates `~/LisaVerify/x1a3/try-<n>/` and `~/lisa-x1a3-try<n>/`, both refused if they exist. It checks the commit and the clean tree, copies your signing file, creates the X1 run, generates the project, and records the generation.
+- **On a failure,** it stops at the failing step and writes `FAILED` into the try folder. Start the next try number after fixing the cause.
+- **At the end,** it prints `RUN=<run-id>`. Work in `~/lisa-x1a3-try<n>/` from here on.
 
 ### 9.2 Each destination: My Mac, then the iPhone, then the iPad
 
-| Device | `D` | `CASE` | `PLAN` | `DEST` | The product, under `$TRY/$D/dd/Build/Products/` |
-|---|---|---|---|---|---|
-| My Mac | `mac` | `OV-APPLE-X1-01` | `X1-macOS` | `platform=macOS` | `Debug/LisaProof.app` |
-| iPhone | `iphone` | `OV-APPLE-X1-02` | `X1-iOS` | `platform=iOS,id=<iPhone UDID>` | `Debug-iphoneos/LisaProof.app` |
-| iPad | `ipad` | `OV-APPLE-X1-03` | `X1-iOS` | `platform=iOS,id=<iPad UDID>` | `Debug-iphoneos/LisaProof.app` |
+| Device | `D` | `CASE` | `PLAN` | The product, under `$TRY/$D/dd/Build/Products/` |
+|---|---|---|---|---|
+| My Mac | `mac` | `OV-APPLE-X1-01` | `X1-macOS` | `Debug/LisaProof.app` |
+| iPhone | `iphone` | `OV-APPLE-X1-02` | `X1-iOS` | `Debug-iphoneos/LisaProof.app` |
+| iPad | `ipad` | `OV-APPLE-X1-03` | `X1-iOS` | `Debug-iphoneos/LisaProof.app` |
 
-Finish each destination before the next. The destination is finished when the report shows its E-2 row as PASS (a qualified build) and its smoke row as PASS.
-
-**In Xcode's window (preferred).** In the Terminal, set `D=… CASE=… PLAN=… UDID=…` (no `UDID` for the Mac), then run `mkdir "$TRY/$D"`, which fails if that folder exists.
-1. **DerivedData:** File › Project Settings… › Derived Data: Custom Location, set to `$TRY/$D/dd`, which doesn't exist yet.
-2. **Scheme and destination:**
-   - scheme LisaProof;
-   - the physical destination ("My Mac", or the iPhone or iPad by name, never a Simulator);
-   - Product › Test Plan › `$PLAN`.
-3. **The build:** Product › Build For › Testing. The window's status is informational.
-4. **The build log:**
-   - Report navigator › that build;
-   - the filter set to All and All Messages;
-   - export it as in attempt 2, to `$TRY/$D/build.txt`.
-5. **Attach:** `swift run lisa-verify attach-build $RUN $CASE --log "$TRY/$D/build.txt" --xctestrun "$TRY/$D"/dd/Build/Products/LisaProof_${PLAN}_*.xctestrun --device $UDID`, with no `--device` for the Mac. It must print "accepted" and exit 0. That establishes the build's success.
-6. **Preflight:** `swift run lisa-verify preflight apple --app "$TRY/$D/dd/Build/Products/<product>" --run $RUN --case $CASE --device $UDID 2>&1 | tee "$TRY/$D/preflight.txt"`, with no `--device` for the Mac. It must print `ready` and exit 0.
+**In Xcode's window (preferred).** The harness refuses any step out of this order. Run `mkdir "$TRY/$D"` first; it fails if the folder exists.
+1. **DerivedData:** File › Project Settings… › Derived Data: Custom Location, `$TRY/$D/dd`.
+2. **Scheme and destination:** scheme LisaProof; the physical device; Product › Test Plan › `$PLAN`.
+3. **The build:** Product › Build For › Testing.
+4. **The log:** Report navigator › that build, with All and All Messages; export it to `$TRY/$D/build.txt`.
+5. **Attach:**
+   - **The command:** `swift run lisa-verify attach-build $RUN $CASE --log "$TRY/$D/build.txt" --xctestrun "$TRY/$D"/dd/Build/Products/LisaProof_${PLAN}_*.xctestrun --device <UDID>`. Leave out `--device` for the Mac.
+   - **A build that failed:** attach its log without `--xctestrun`. The failure is recorded; stop this destination.
+   - **"blocked: use x1-cli":** use the command-line path for this device.
+6. **Preflight:** `swift run lisa-verify preflight apple --app "$TRY/$D/dd/Build/Products/<product>" --run $RUN --case $CASE --device <UDID>`. It must end with `ready`.
 7. **The smoke tests:** Product › Perform Action › Test Without Building.
-8. **The result bundle:** run `swift run lisa-verify read-xcresult $RUN $CASE --xcresult "$TRY/$D"/dd/Logs/Test/*.xcresult`. There is one bundle, since the folder is fresh. It must print "accepted" and exit 0. That establishes the tests' success.
-9. **The installed bundle:**
-   - **iPhone and iPad:** the test run installed the tested product. Launch Lisa Proof from the home screen.
-   - **The Mac:** quit any Lisa Proof, then open `$TRY/mac/dd/Build/Products/Debug/LisaProof.app` in Finder.
+8. **The result:** `swift run lisa-verify read-xcresult $RUN $CASE --xcresult "$TRY/$D"/dd/Logs/Test/*.xcresult`.
+   - **On the first passing run,** it prints "accepted, pending qualification". The row becomes PASS after step 10.
+   - **A failed or crashed run** is recorded as such.
+9. **Launch the tested build:**
+   - **iPhone and iPad:** from the home screen.
+   - **The Mac:** open `$TRY/mac/dd/Build/Products/Debug/LisaProof.app` in Finder.
 
-   In both cases, "This build" (Results tab) must show the commit, build-action and fingerprint prefixes that the preflight printed. If it doesn't, install the product from step 6:
-   - iPhone or iPad: Window › Devices and Simulators › Installed Apps › +, or `xcrun devicectl device install app --device $UDID <the .app>`;
-   - Mac: open it in Finder, as above.
+   "This build" must show the preflight's prefixes. If it doesn't, reinstall that `.app` (Devices and Simulators › Installed Apps › +, or `xcrun devicectl device install app --device <UDID> <app>`). That is not a rebuild.
 10. **The self-check:**
     - enter `$RUN`;
-    - press "Run the portable-module check and write its record", and the outcome must read "PASS, record written to `$RUN`";
-    - use "Export results.jsonl", then run `swift run lisa-verify import-diagnostics $RUN <file>`.
-11. **Before the next destination:** run `swift run lisa-verify report $RUN > "$TRY/$D/report.txt"`. The E-2 row and the smoke row must both be PASS. If not, the cause names the part (§12).
+    - press "Run the portable-module check and write its record";
+    - "Export results.jsonl";
+    - `swift run lisa-verify import-diagnostics $RUN <file>`.
+11. **The report:** `swift run lisa-verify report $RUN`. This device's E-2 row and smoke row must both be PASS before the next destination.
 
-**A rebuild,** of any destination at any time: set `D=$D-2` (then `-3`), and repeat steps 1–10 into the new folder. §10.4 traces what counts meanwhile.
-
-**On the command line (equivalent),** for example the iPhone:
-
-```sh
-set -o pipefail
-D=iphone CASE=OV-APPLE-X1-02 PLAN=X1-iOS DEST='platform=iOS,id=<iPhone UDID>' UDID=<iPhone UDID>
-OUT="$TRY/$D"; mkdir "$OUT"                          # fails if it exists: use D=$D-2 for a rebuild
-xcodebuild build-for-testing -project Apps/Lisa.xcodeproj -scheme LisaProof -testPlan $PLAN -destination "$DEST" \
-  -derivedDataPath "$OUT/dd" 2>&1 | tee "$OUT/build.txt"; echo $? > "$OUT/build.exit"
-swift run lisa-verify attach-build $RUN $CASE --log "$OUT/build.txt" --exit-status $(cat "$OUT/build.exit") \
-  --xctestrun "$OUT"/dd/Build/Products/LisaProof_${PLAN}_*.xctestrun --device $UDID
-APP="$OUT/dd/Build/Products/Debug-iphoneos/LisaProof.app"        # the Mac: …/Build/Products/Debug/LisaProof.app
-swift run lisa-verify preflight apple --app "$APP" --run $RUN --case $CASE --device $UDID 2>&1 \
-  | tee "$OUT/preflight.txt"; echo $? > "$OUT/preflight.exit"
-xcodebuild test-without-building -project Apps/Lisa.xcodeproj -scheme LisaProof -testPlan $PLAN -destination "$DEST" \
-  -derivedDataPath "$OUT/dd" -resultBundlePath "$OUT/test.xcresult" 2>&1 | tee "$OUT/test.txt"; echo $? > "$OUT/test.exit"
-swift run lisa-verify read-xcresult $RUN $CASE --xcresult "$OUT/test.xcresult"
-```
-
-Then steps 9–11. For the Mac, leave out `UDID` and `--device`.
+**On the command line (equivalent):** `swift run lisa-verify x1-cli $RUN <mac|iphone|ipad> --try "$TRY" [--udid <UDID>]`, then steps 9–11.
+- **What it runs:** steps 1–8 above, each logged to a new file.
+- **On a failure:** it stops at the first failure, after recording it.
+- **An existing destination folder** is refused.
 
 ### 9.3 N-1 and E-1, in the same run, after all three destinations pass
 
-- **Each cell and design:**
-  1. Run `swift run lisa-verify pair-session <cell> --devices <pair> --condition <condition> --design A --run $RUN`. It prints, for each device: the case ID, role, pair, condition, nonce, design and harness role.
-  2. On both devices, in the Results tab, enter the run ID, **case ID**, role, pair, condition and nonce.
-  3. In the Nearby tab, choose the **design** and set the **harness role** to the printed role.
-  4. Measure:
-     - press Start (foreground only), and the context then locks;
-     - follow the guide (`lisa-verify guide <cell>`);
-     - change "Next reconnection trigger" as it says;
-     - press Stop before changing anything locked.
-  5. Press "Finish cell: write the result record" on both devices, then export and import both devices' files.
-  6. Repeat with `--design B`, which issues a new nonce.
-- **A retry of a cell's design:** a new `pair-session` for it, which supersedes the earlier nonce. Then enter the new nonce on both devices, and redo every cell-level check. Device-level permission checks carry over on the same build.
-- **E-1:** on each of the three devices, each `FETCH` case's subcases (Run …), then "Finish case: write the result record", then export and import.
+- **N-1, for each cell and design:**
+  1. Run `swift run lisa-verify pair-session <cell> --devices <pair> --condition <condition> --design A|B --run $RUN`.
+  2. On both devices, enter the run ID, case ID, role, pair, condition and nonce in the Results tab. In the Nearby tab, choose the design and set the harness role.
+  3. Start, which locks the context; follow `lisa-verify guide <cell>`; Stop.
+  4. "Finish cell: write the result record", then export and import.
+
+  **A retry of a cell's design** is a new `pair-session`. A failure within one nonce stays a failure until a new nonce supersedes it.
+- **E-1, for each `FETCH` case on each device:**
+  1. Run `swift run lisa-verify attempt $RUN <case> --device <d>`, and enter its nonce in the Results tab's nonce field.
+  2. Run the subcases, and set the owner observation.
+  3. "Finish case: write the result record", then export and import.
+
+  **A retry** is a new `attempt`.
+- **Assumptions S-1 and S-3,** when you observe them: `swift run lisa-verify assumption $RUN S-1 --status held|not-held --observed "…"`.
 
 ### 9.4 If a plan's target needs re-adding
 
-1. **Stop.** No run from a repaired plan counts.
-2. Re-add the target in Xcode's plan editor.
-3. Share `git diff -- Apps/OwnerVerification/TestPlans/`, which holds only target identifiers.
-4. Run `xcodegen generate` again and confirm that the target's identifier hasn't changed.
-5. Claude commits the corrected plan and names the new commit.
-6. Start a new try (§9.1).
+1. **Stop.** That try can't verify X1, since the next harness command records the change.
+2. Re-add the target in Xcode if you want to see what Xcode changes. Sharing the resulting `git diff` is your choice.
+3. Claude commits a corrected plan, and you start a new try at that commit.
 
 ### 9.5 At the end of a try
 
@@ -870,363 +868,352 @@ for d in mac iphone ipad; do swift run lisa-verify export $RUN --redacted "$TRY/
 swift run lisa-verify export $RUN --redacted "$TRY/return-run.json"
 ```
 
-`export` refuses an existing file. It reads HEAD and the porcelain status of the run's checkout for `x1.checkout`, so the final checkout state needs no separate file.
+`export` refuses an existing file, and records the test-plan watch.
 
 ## 10. Worked examples, traced to the reviewer's verdict
 
-The values are synthetic: run `run-20261202T101500Z-k4m7qa`, commit `C` (40 hexadecimal characters, shown as `3f2a9c…e71b`). Each step that only a real Apple run can confirm is marked with its assumption (§13). T1–T4 (C1.5) execute these traces on synthetic evidence.
+The values are synthetic: run `R`, commit `C` (40 hexadecimal characters). Every step that needs a real Apple run carries its assumption (§13). T1–T6 execute these traces on synthetic evidence.
 
-### 10.1 One valid Mac path: Build For Testing to smoke PASS (F1)
+### 10.1 The Mac path, in its real order (G1)
 
-| # | Owner action | What the harness shows or records |
+| # | Owner action | Harness result |
 |---|---|---|
-| 1 | §9.1 | Run `R` created: commit `C`, source `head`, a clean tree. `ProofCommit.local.xcconfig` written |
-| 2 | `mkdir "$TRY/mac"`; DerivedData set to `$TRY/mac/dd`; scheme LisaProof, My Mac, test plan X1-macOS | — |
-| 3 | Product › Build For › Testing | The script prints `LISA_PROOF_BUILD_IDENTITY action=6f1c2d4e-… commit=C platform=macosx sdk=macosx27.2 model= device-sha256=`. `model` and `device-sha256` may be empty, or filled [Mac, open: A-2] |
-| 4 | Export the log: All, All Messages | `build.txt`: line 2 "Showing All Messages"; LisaProof `SwiftCompile` tasks; `-target arm64-apple-macos15.0`; `CodeSign …/Debug/LisaProof.app`; last line "Build succeeded …" [Mac, open: A-3] |
-| 5 | `attach-build R OV-APPLE-X1-01 --log … --xctestrun …/LisaProof_X1-macOS_*.xctestrun` | "accepted": the window format, the LisaProof compile count, the macOS triple, the identity's action, commit and platform. The Mac's empty model is accepted. `.xctestrun`: X1-macOS, `LisaOwnerUITests-macOS`, `LisaProof.app` [Mac, open: A-6, A-8]. The listed plans are recorded. Exit 0 |
-| 6 | `preflight apple --app …/Debug/LisaProof.app --run R --case OV-APPLE-X1-01` | "scheme LisaProof, test plan X1-macOS, destination 'platform=macOS'"; checks 1–8 ok; check 9 not applicable; "this Mac listed: yes, no or unknown" [Mac, open: A-13]; commit `C`, action `6f1c2d4e`, fingerprint `9b0e…`; `ready`; exit 0 |
-| 7 | Product › Perform Action › Test Without Building | One bundle in `$TRY/mac/dd/Logs/Test/` |
-| 8 | `read-xcresult R OV-APPLE-X1-01 --xcresult …` | X1-macOS; `LisaOwnerUITests-macOS`; a physical Mac; `testProofLaunchesWithBannerAreasAndRunContext` and `testPlanExpandsLisaProofSettings` both passed; 0 system failures; `lisa-proof-commit` = `C`; expansion `LisaProof`; app build `C[:12] 6f1c2d4e 9b0e…` [Mac, open: A-7, A-9–A-11]; "accepted" |
-| 9 | Quit Lisa Proof; open `$TRY/mac/dd/Build/Products/Debug/LisaProof.app` | "This build" shows `3f2a9c…`, `6f1c2d4e` and `9b0e…`, the preflight's [Mac, open: A-1] |
-| 10 | Enter `R`; press the E-2 button; "Export results.jsonl"; `import-diagnostics R <file>` | "PASS, record written to R". The record carries platform macOS, SDK `macosx27.2`, commit `C`, action `6f1c2d4e` and fingerprint `9b0e…`. "Results added: 1" |
-| 11 | `report R` | `OV-APPLE-X1-01: PASS — qualified build 6f1c2d4e (build accepted · preflight ready · self-check PASS)`; `smoke mac: PASS (X1-macOS, LisaOwnerUITests-macOS, 2 of 2 passed)` |
-
-**The reviewer sees,** in `return-mac.json`:
-- `x1.devices.mac.e2.verdict = "PASS"`
-- `x1.devices.mac.e2.qualifiedBuilds = ["6f1c2d4e"]`
-- `x1.devices.mac.builds[0]`:
-  - `.build.verdict = "accepted"`
-  - `.preflight.verdict = "ready"`
-  - `.selfCheck.status = "PASS"`
-  - `.selfCheck.fingerprintMatches = true`
-- `x1.devices.mac.smoke.verdict = "PASS"`
-- `x1.devices.mac.smoke.runs[0]`:
-  - `.device.physical = true`
-  - `.attachments.commitMatches = true`
-  - `.attachments.appBuildQualified = true`
-
-### 10.2 A delayed observation across a nonce change (F2)
-
-**The setup:** the Mac's build `6f1c2d4e` and the iPhone's build `a7d0…` are qualified. Running `pair-session OV-NEAR-MI-01 --devices mac,iphone --condition shared-wifi --design A --run R` issues nonce `N1`. Both devices are set as printed: the Mac as sender, the iPhone as receiver.
-
-1. **Start:** the Mac's Start fixes origin `O1` = (`R`, `OV-NEAR-MI-01`, sender, harness role sender, `mac,iphone`, shared-wifi, `N1`, A, `6f1c2d4e`, `9b0e…`). The context locks.
-2. **The reconnect-after-kill step:** the iPhone is force-quit and reopened. The Mac's session report for the killed session is still pending.
-3. **A mistaken retry:** the owner presses Stop, runs a second `pair-session … --design A` by mistake (nonce `N2`), and enters `N2`.
-4. **The late report** arrives now. It becomes an entry with origin `O1`, written to `R`'s store under `N1`. Revision 4 would have stamped it `N2`.
-5. **The second measurement:** Start fixes origin `O2` (nonce `N2`). Some checks are measured, but not reconnect-after-kill. Then Finish runs on both devices. The sender's record under `N2` counts only `O2`'s entries:
-   - reconnect-after-kill: "not yet observed";
-   - `ignoredEvidenceEntries`: 1, for the reason "other nonce".
-6. **The harness:** `N1` is superseded by `N2` for (`MI-01`, A). The `N2` records decide.
+| 1 | `x1-start-try.sh 1 C` | Run `R`, at commit `C`, source `head`; the xcconfig; generation clean |
+| 2–4 | DerivedData `$TRY/mac/dd`; Build For Testing; export | `build.txt`, with the identity line (action `6f1c2d4e`; `model` and `device-sha256` possibly empty) [A-2, A-3] |
+| 5 | `attach-build R OV-APPLE-X1-01 --log … --xctestrun …` | "accepted"; the `.xctestrun` is from that build's products folder; plans listed; watch unchanged [A-8, A-14] |
+| 6 | `preflight … --run R --case OV-APPLE-X1-01` | macOS keys; signing team = run's = profile's; app ID authorized; `com.apple.security.get-task-allow` true; fingerprint `9b0e…`; `ready` [A-13] |
+| 7–8 | Test Without Building; `read-xcresult` | both tests passed; 0 system failures; the three attachments present, kept by `.keepAlways` [A-7, A-9–A-11, A-16]; app build `6f1c2d4e`, the ready preflight's; **"accepted, pending qualification"** |
+| 9 | Open the products folder's `LisaProof.app` | "This build": `C`, `6f1c2d4e`, `9b0e…` [A-1] |
+| 10 | Self-check; import | The record: PASS, macOS, `macosx27.2`, `C`, `6f1c2d4e`, `9b0e…` |
+| 11 | `report R` | `OV-APPLE-X1-01: PASS (qualified build 6f1c2d4e)`; `smoke mac: PASS` |
 
 **The reviewer sees:**
-- `x1.n1.designs.A.cells["OV-NEAR-MI-01"].status = "waiting"`
-- `….sender.notYetObserved = ["reconnect-after-kill"]`
-- `….sender.ignoredEvidenceEntries = 1`
-- `….supersededNonces = 1`
+- `x1.devices.mac.e2.verdict = "PASS"`;
+- `x1.devices.mac.smoke.verdict = "PASS"`;
+- `x1.devices.mac.smoke.runs[0].outcome = "passed"`;
+- `x1.devices.mac.smoke.runs[0].attachments.{commitMatches, appBuildQualified} = true`.
 
-The cell is neither PASS nor FAIL. Design A's eligibility shows "waiting on MI-01".
+Before step 10, the same fields read `smoke.verdict = "pending qualification"`.
 
-**The run-change variant:**
-1. On the iPhone, the owner changes the run ID from `R` to `R2` while a fetch subcase of `OV-APPLE-X1-FETCH-03` is in flight.
-2. The fetch's entry carries origin `R`, and is written to `R`'s store.
-3. In `R2`, that subcase still reads "not yet run".
+### 10.2 A delayed observation, with its captured configuration (G6)
 
-The reviewer sees `x1.e1.cases["OV-APPLE-X1-FETCH-03"].platforms.iOS = "waiting"` in `R2`'s return.
-
-### 10.3 Matching metadata, disjoint authenticated sessions (F3)
-
-**The setup:** cell `OV-NEAR-MP-02` (Mac–iPad, no-internet), design B. The current nonce `N7` was issued for (`MP-02`, B). Both builds are qualified. Both records:
-- pass every check;
-- match the run, the case, the condition, `N7`, design B, the roles (Mac sender, macOS; iPad receiver, iPadOS) and the harness roles;
-- come from distinct fingerprints.
-
-**But their sessions are disjoint:**
-- **The Mac's record:** `deviceID dM`, `peerDeviceIDs [dX]`, `sessionCodes [K1, K2]`, `timedSessionCode K1`.
-- **The iPad's record:** `deviceID dP`, `peerDeviceIDs [dY]`, `sessionCodes [K9]`.
-
-This happens, for example, when each device talked to a stale roster identity or to a third device.
-
-**The rule (D-79 item 3) fails on every count:**
-- the records share no session code;
-- `K1` isn't among the iPad's codes;
-- `dP` isn't among the Mac's peers, and `dM` isn't among the iPad's.
-
-Revision 4 would have reported PASS.
+1. **The setup:** in run `R`, cell `OV-NEAR-MI-01`, design A, nonce `N1`. The Mac's fault picker is "wrong exporter binding". Start captures origin `O1`, with fault wrong-binding and suite forward-secret-only.
+2. **The pending report:** the Mac's session report is still pending when the owner presses Stop. The owner sets the fault picker to "none", runs a second `pair-session --design A` (nonce `N2`), and enters `N2`.
+3. **The late report** arrives.
+   - It is interpreted with `O1`'s captured fault, so it credits `wrong-binding-refused`, not a plain session.
+   - It is written to `R`'s store with origin `N1`.
+4. **Under `N2`:** Finish counts only `N2`'s entries. The late entry is ignored ("other nonce", 1), and `N1` is superseded.
 
 **The reviewer sees:**
-- `x1.n1.designs.B.cells["OV-NEAR-MP-02"].status = "evidence mismatch"`
-- `….cause = "no shared authenticated session"`
-- `….sharedSessionCodes = 0`
-- `….timedSessionShared = false`
-- `….peersCrossMatch = false`
-- `x1.n1.designs.B.eligible = false`, while the cell isn't PASS
+- `x1.n1.designs.A.cells["OV-NEAR-MI-01"].status = "waiting"` (wrong-binding not yet observed under `N2`);
+- `….sender.ignoredEvidenceEntries = 1`;
+- `….supersededNonces = 1`.
 
-There is no FAIL, because nothing failed. The fix is a retry of (`MP-02`, B) with a new nonce, after the roster is checked.
+**The fetch variant:**
+1. The iPhone's owner observation for `FETCH-03` is set under attempt `a1`.
+2. A new `attempt` issues `a2`, and Finish runs under `a2`.
+3. The `a1` observation isn't counted, so `x1.e1.cases["OV-APPLE-X1-FETCH-03"].platforms.iOS = "waiting"` (owner observation not recorded under `a2`).
 
-### 10.4 A rebuild after partial success (F4)
+### 10.3 Matching metadata, disjoint sessions (F3; unchanged)
 
-**Before the rebuild:**
-- **The iPhone's build `a7d0…`** is qualified. `OV-APPLE-X1-02` is PASS, and the iPhone's smoke row is PASS.
-- **Already finished on `a7d0`, and credited:**
-  - the receiver record of `OV-NEAR-MI-01` (A);
-  - the sender record of `OV-NEAR-IP-01` (A).
+**The setup:**
+- **The cell:** `OV-NEAR-MP-02`, design B, current nonce `N7`. Both builds are qualified.
+- **The records:** both pass, and match the run, case, condition, nonce, design, roles and harness roles.
+- **The sessions:**
+  - the Mac's codes are `[K1, K2]`, with `K1` its timed session, and its peers `[dX]`;
+  - the iPad's codes are `[K9]`, and its peers `[dY]`.
 
-**What happens:**
-1. **An unqualified rebuild:** against the sheet, the iPhone's app is rebuilt and installed with Product › Run, as build `b2e5…`. The receiver record of `OV-NEAR-MI-02` (A) is then finished on `b2e5`.
-2. **The report then shows:**
-   - `MI-01` (A) and `IP-01` (A): unchanged and credited;
-   - `MI-02` (A): "waiting: the receiver's record isn't credited: build b2e5 isn't qualified";
-   - `OV-APPLE-X1-02`: still PASS (`a7d0` is qualified), and its history lists "build b2e5: no build record";
-   - the iPhone's smoke row: still PASS, bound to `a7d0`.
-3. **`b2e5` can't qualify.** Its Run log has no test-run file, so `attach-build` refuses it with "no test-run file from the same build" (Q2). Its records stay uncredited for good (Q3).
-4. **The way back (§9.2's rebuild):** `D=iphone-2`, a fresh Build For Testing into `$TRY/iphone-2/dd` as build `c91f…`.
-   - Its log is accepted, its preflight is `ready`, and its smoke run is PASS, bound to `c91f`.
-   - The installed app shows `c91f`. Its self-check is PASS, so `c91f` is qualified.
-   - `MI-02` (A) is measured again on `c91f`.
-5. **The report now shows:**
-   - `MI-02` (A): PASS, provided the Mac's side and the session binding hold;
-   - `OV-APPLE-X1-02`: PASS, qualified builds `a7d0` and `c91f`;
-   - the iPhone's smoke row: PASS, with two runs.
+**The result:** there is no shared code, and neither device names the other as a peer.
 
 **The reviewer sees:**
-- `x1.devices.iphone.e2.qualifiedBuilds = ["a7d0…", "c91f…"]`
-- `x1.devices.iphone.uncreditedRecords = [{"case": "OV-NEAR-MI-02", "reason": "build b2e5 not qualified"}]`
-- `x1.n1.designs.A.cells["OV-NEAR-MI-02"].receiver.credited = true` (build `c91f`)
-- `x1.n1.designs.A.cells["OV-NEAR-MI-02"].status = "PASS"`
+- `x1.n1.designs.B.cells["OV-NEAR-MP-02"].status = "evidence mismatch"`;
+- `sharedSessionCodes = 0`;
+- `peersCrossMatch = false`;
+- B isn't eligible while the cell isn't PASS;
+- no FAIL.
 
-**If `c91f`'s build had failed to compile** instead, `OV-APPLE-X1-02` would be FAIL, with both builds listed (R4). A new try would keep both tries' evidence.
+### 10.4 A rebuild after partial success, under one rule (G4)
 
-## 11. The redacted return: named fields
+**The situation:** in try 1 (run `R1`), the Mac's build `6f1c` and the iPhone's `a7d0` are qualified, and `MI-01` (A) is credited on both. Against the sheet, the iPhone's app is then rebuilt with Product › Run (`b2e5`), and `MI-02` (A) is finished on it.
 
-### 11.1 What is returned, and what stays on the Mac
+**`R1`'s report:**
+- `MI-02` (A) is "waiting: the receiver's record isn't credited: b2e5 isn't this run's iPhone build";
+- `x1.devices.iphone.uncreditedRecords = [{case: OV-NEAR-MI-02, reason: "not this run's build"}]`;
+- E-2 `-02` is still PASS (`a7d0`);
+- coverage is open.
 
-- **Returned:** `return-mac.json`, `return-iphone.json`, `return-ipad.json` (each scoped to one device) and `return-run.json`, all from `export --redacted`, version 2.
-- **Stays on the Mac:**
-  - the build logs and `.xctestrun` files;
-  - the preflight text;
+**Branch (a), a reinstall:** reinstall `a7d0` from `$TRY/iphone/dd` (§9.2 step 9).
+- "This build" shows `a7d0`.
+- `MI-02`'s iPhone side is measured again under a new nonce, and credited.
+- `R1` continues. No rebuild happened in the run's terms.
+
+**Branch (b), a new build is needed:**
+- **A new try:** the owner runs `x1-start-try.sh 2 C`, which creates run `R2`, a new worktree and new folders.
+- **Redone:** all three destinations and all of N-1 and E-1 are redone in `R2`.
+- **Kept:** `R1` stays untouched.
+- **The reviewer sees:**
+  - `R2`'s four returns;
+  - in `return-run.json`, `x1.otherTries = [{run: R1, complete: false, e2: {...}, uncreditedRecords: 1}]`.
+
+  `R1` is disclosed, never merged.
+
+### 10.5 A genuine compile failure, and a crash after a green run (G3)
+
+**The compile failure:** `x1-cli R ipad --try "$TRY" --udid …`.
+1. `xcodebuild` exits 65, with an `error:` in `SwiftCompile … ProbeDialer.swift`. There is no identity line and no `.xctestrun`.
+2. `x1-cli` attaches the failed log, writes `FAILED (step build, status 65)`, and stops before `preflight`.
+
+The reviewer sees:
+- `x1.devices.ipad.e2.verdict = "FAIL"`;
+- `….builds[0].failure = {class: "compile", firstErrors: ["Proof/Fetch/ProbeDialer.swift:<line>"]}`;
+- the iPad's smoke row is "waiting";
+- coverage is open.
+
+The fix is a new commit, and so a new try.
+
+**The crash:** the iPhone's first smoke run passed and is qualified. A second Test Without Building crashes before writing attachments, and `read-xcresult` records it as `crashed`.
+
+The reviewer sees:
+- `x1.devices.iphone.smoke.verdict = "FAIL"`;
+- `runs = [{outcome: passed}, {outcome: crashed}]`.
+
+The earlier PASS doesn't hide it.
+
+### 10.6 Conflicting records (G7)
+
+| Sequence | Verdict the reviewer sees |
+|---|---|
+| `MI-03` (A), sender, nonce `N3`: PASS, then FAIL | `x1.n1.designs.A.cells["OV-NEAR-MI-03"].status = "FAIL"` |
+| The same, FAIL then PASS within `N3` | `FAIL` |
+| FAIL within `N3`, then PASS under a new nonce `N4` | `PASS`, with `supersededNonces = 1` |
+| `FETCH-05` on the iPad, attempt `a1`: FAIL, then PASS | `x1.e1.cases["OV-APPLE-X1-FETCH-05"].platforms.iPadOS = "FAIL"` |
+| The same, then a new attempt `a2` with PASS | `PASS`, with `a1` superseded |
+
+## 11. The redacted return
+
+### 11.1 Returned, and kept on the Mac
+
+- **Returned:** `return-mac.json`, `return-iphone.json`, `return-ipad.json` and `return-run.json` (export version 2).
+- **Kept on the Mac:**
+  - the logs, `.xctestrun` files and preflight text;
   - the result bundles, with their screenshots, hierarchies and attachments;
-  - the app's `evidence.jsonl` traces;
+  - the app's traces;
   - the run store, including `local-sensitive.json`.
-- **On a failure,** Claude names the diagnostic it needs, and the owner chooses whether to share it.
+- **Diagnostics, including §9.4's diff,** are shared only if the owner chooses.
 
-### 11.2 The `x1` section
+### 11.2 Fields
 
-Version 2 keeps every version-1 field (`run`, `mode`, `commit`, `harnessVersion`, `results`, `actions`), and adds the following. `<d>` is `mac`, `iphone` or `ipad`. A device-scoped return holds only its own `devices.<d>`, its own roles in `n1` and its own platform in `e1`.
+**Version 1's fields are kept.** In `results[]`, `pairSession.deviceID`, `peerDeviceIDs`, `sessionCodes`, `timedSessionCode` and `harnessNonce`, and `attempt`, are aliases that hold within one export only.
+
+**The `x1` section:**
 
 | Field | Meaning |
 |---|---|
 | `x1.scope` | `run`, or `device:<d>` |
-| `x1.checkout.commitSource` | `head` |
-| `x1.checkout.cleanAtRunCreation` | Always true for an accepted run |
-| `x1.checkout.headAtExport` | HEAD of the run's checkout when exported |
-| `x1.checkout.cleanAtExport` | `git status --porcelain` was empty at export |
-| `x1.checkout.testPlansChangedAtExport` | Any change under `Apps/OwnerVerification/TestPlans/` at export |
-| `x1.xcode.version` | `xcodebuild -version`, from the latest preflight |
-| `x1.testPlans.listed` | The plans `-showTestPlans` listed, from the latest `attach-build` |
-| `x1.devices.<d>.case` | The device's E-2 case |
-| `x1.devices.<d>.builds[]` | Each build: `buildAction` (prefix), `fingerprint` (prefix), `qualified`, and the parts below |
-| `….build` | `verdict`, `format`, `exitStatus`, `finalStatus`, `lisaProofCompileTasks`, `platform`, `sdk`, `triple`, `modelFamily`, `deviceDigestMatches` (iPhone and iPad), `commitMatches`, `logDigest`, `reasons` |
-| `….xctestrun` | `verdict`, `plan`, `runner`, `uiTargetApp`, `expansionTarget`, `commitMatches` or `expandedAtRunTime`, `reasons` |
-| `….preflight` | `verdict`, `checks[]` (`id`, `ok`, `reason`), `bundleIDMatches`, `teamMatches`, `profileKind`, `profileExpiry`, `deviceListedExplicitly` (iPhone and iPad), `thisMacListed` (Mac), `commitMatches`, `buildActionMatches`, `reasons` |
-| `….selfCheck` | `status`, `platform`, `sdk`, `modelFamily`, `osVersion`, `commitMatches`, `buildActionMatches`, `fingerprintMatches`, `checks[]` |
+| `x1.coverage` | `complete`, and `open[]`: each undecided E-2 case, smoke row, E-1 case and platform, and N-1 cell and design, with its state |
+| `x1.checkout.commitSource`, `.cleanAtRunCreation` | `head`; true |
+| `x1.checkout.generation` | `at`, `clean`, `planHashesMatchHead`, `xcodegenVersion` |
+| `x1.checkout.testPlanWatch[]` | `at`, `command`, `changed`, one per X1 command |
+| `x1.checkout.headAtExport`, `.cleanAtExport` | At export |
+| `x1.xcode.version`; `x1.testPlans.listed` | From the preflight; from `attach-build` |
+| `x1.devices.<d>.builds[]` | Each with `buildAction`, `fingerprint` and `qualified`, plus `build`, `xctestrun`, `preflight` and `selfCheck`, as revision 5. `build` adds `destinationSource` (`identity` or `invocation`) and, for a failed build, `failure` (`class`, `errorCount`, `firstErrors[]` as repository-relative `file:line`, `exitStatus` or `finalStatus`). `preflight` adds `signingTeamMatches`, `profileTeamMatches`, `appIDAuthorizedBy` (`exact` or `wildcard`), `debugGrant` (iPhone and iPad), `deviceListedExplicitly` and `thisMacListed` |
 | `x1.devices.<d>.uncreditedRecords[]` | `case`, `reason` |
-| `x1.devices.<d>.e2` | `verdict`, `cause`, `qualifiedBuilds` |
-| `x1.devices.<d>.smoke` | `verdict`, and `runs[]`, each with `plan`, `runner`, `device` (`platform`, `modelFamily`, `physical`, `digestMatches` for the iPhone and iPad), `tests[]` (`name`, `result`), `systemFailures`, `attachments` (`commitMatches`, `expansionTarget`, `appBuild`, `appBuildQualified`) and `failureMessages` (redacted) |
-| `x1.n1.designs.<A or B>.eligible` | True only when all nine cells are PASS |
-| `x1.n1.designs.<A or B>.cells.<cell>` | `status`, `cause`, `currentNonceIssued`, `supersededNonces`, `sharedSessionCodes`, `timedSessionShared`, `peersCrossMatch`, and `sender` and `receiver`, each with `credited`, `creditReason`, `platform`, `roleMatches`, `harnessRoleMatches`, `conditionMatches`, `buildQualified`, `status`, `notYetObserved` and `ignoredEvidenceEntries` |
-| `x1.e1.cases.<case>` | `status`, `cause`, and `platforms` (`macOS`, `iOS`, `iPadOS`): `PASS`, `FAIL`, `waiting` or `not credited` |
-| `x1.assumptions.<A-n>` | `status` (`held`, `not held` or `not reached`) and `evidence` (the field that shows it) |
+| `x1.devices.<d>.e2` | `verdict`, `cause`, `qualifiedBuild` |
+| `x1.devices.<d>.smoke` | `verdict` (`PASS`, `FAIL`, `pending qualification` or `waiting`), and `runs[]`, each with `outcome` (`passed`, `failed` or `crashed`), `plan`, `runner`, `device` (`platform`, `modelFamily`, `physical`, `digestMatches`), `tests[]`, `systemFailures`, `attachments` (`present`, `commitMatches`, `expansionTarget`, `appBuild`, `appBuildQualified`) and `failureMessages` (redacted) |
+| `x1.n1.designs.<A or B>` | `eligible`, and `cells.<cell>`, each with `status`, `cause`, `currentNonceIssued`, `supersededNonces`, `sharedSessionCodes`, `timedSessionShared`, `peersCrossMatch`, and `sender` and `receiver` (each `credited`, `creditReason`, `platform`, `roleMatches`, `harnessRoleMatches`, `conditionMatches`, `buildQualified`, `status`, `notYetObserved`, `ignoredEvidenceEntries`) |
+| `x1.e1.cases.<case>` | `status`, `cause`, `platforms.<macOS, iOS or iPadOS>` (`status`, `currentAttempt`, `supersededAttempts`) |
+| `x1.assumptions.<A-n>` | `status` (`held`, `not held` or `not reached`), and `evidence` (a field path) |
+| `x1.sheetAssumptions.<S-n>` | The same, for the sheet's five |
+| `x1.otherTries[]` | `run`, `createdAt`, `complete`, and each device's E-2 and smoke verdicts, the N-1 eligibility, the E-1 counts and `uncreditedRecords` (run only) |
 
 ### 11.3 Every sign-off fact (§18.2) and its field
 
-| Sign-off fact | Field |
+| Fact | Field |
 |---|---|
-| The run's commit is the requested one, from HEAD | `commit`; `x1.checkout.commitSource` |
-| The tree was clean at creation and at the end | `x1.checkout.cleanAtRunCreation`; `x1.checkout.cleanAtExport`; `x1.checkout.headAtExport` equals `commit` |
-| The plans were listed and resolved without repair | `x1.testPlans.listed`; `x1.devices.<d>.builds[].xctestrun.{verdict, plan, runner, uiTargetApp}`; `x1.checkout.testPlansChangedAtExport` false |
-| E-2 for each device | `x1.devices.<d>.e2.verdict` and `.qualifiedBuilds`, with that build's `build`, `preflight` and `selfCheck` fields |
-| The smoke tests on each physical device | `x1.devices.<d>.smoke.verdict`, and in `runs[]`: `device.physical`, `device.platform`, `tests[]`, `systemFailures`, `attachments.commitMatches`, `attachments.expansionTarget` and `attachments.appBuildQualified` |
-| N-1 for each design | `x1.n1.designs.<A or B>.eligible` and `.cells.<cell>.status` and `.cause` |
-| E-1 on all three platforms | `x1.e1.cases.<case>.platforms` |
-| The Xcode version and the OS versions | `x1.xcode.version`; `x1.devices.<d>.builds[].selfCheck.osVersion` |
-| Each assumption's outcome | `x1.assumptions.<A-n>` |
+| The commit, from HEAD, with a clean checkout throughout | `commit`; `x1.checkout.commitSource`; `.cleanAtRunCreation`; `.generation.clean`; `.headAtExport` equals `commit`; `.cleanAtExport` |
+| The plans, generated clean and never repaired | `x1.checkout.generation.planHashesMatchHead`; every `x1.checkout.testPlanWatch[].changed` false; `x1.testPlans.listed`; each `builds[].xctestrun` |
+| E-2 for each device | `x1.devices.<d>.e2`, and its qualified build's `build`, `preflight` and `selfCheck` |
+| The smoke tests | `x1.devices.<d>.smoke.verdict`, and each run's `outcome`, `device.physical`, `tests[]`, `systemFailures` and `attachments` |
+| N-1 | `x1.n1.designs.<A or B>.eligible` and `.cells` |
+| E-1 | `x1.e1.cases.<case>.platforms` |
+| Coverage | `x1.coverage.complete` and `.open` |
+| The assumptions | `x1.assumptions`, `x1.sheetAssumptions` |
+| The Xcode and OS versions | `x1.xcode.version`; `builds[].selfCheck.osVersion` |
+| Other tries | `x1.otherTries` |
 
-X4 (C1.5) fails if any of these fields is missing from a complete synthetic run's returns.
+X4 and X5 fail if a field is missing, or holds a raw identifier.
 
 ## 12. Report rules
 
 ### 12.1 Builds and E-2
 
-- **A qualified build:** D-78 item 3.
-- **E-2's status for a case** is the first of these that applies:
-  1. **FAIL:** a build of the case failed to compile or link, or a self-check of the case was FAIL. These are observed failures.
-  2. **PASS:** at least one build of the case is qualified.
-  3. **Evidence mismatch:** a build has a mismatched part, and none is qualified.
-  4. **Waiting.**
-- **A preflight `stops`,** or a rejected log, leaves that build unqualified, with its reason. It isn't an E-2 failure.
-- **Every build** is listed with its parts.
-- **A manual observation** is listed as "manual (not counted)".
+- **One build per device per run** (D-78 item 3).
+- **E-2's status:**
+  1. **FAIL:** the device's build was a compile or link failure, or a self-check of the run's build was FAIL.
+  2. **PASS:** the run's build for the device is qualified.
+  3. **Evidence mismatch:** a part of the build doesn't match.
+  4. **Waiting:** otherwise, including a failure outside compiling, shown with its reason.
 
 ### 12.2 Smoke
 
-- **The row covers** the device's smoke records bound, by their app-build attachment, to a qualified build of that device.
-- **Its status:** FAIL if any of them failed; PASS if at least one exists and none failed; otherwise evidence mismatch or waiting.
-- **A failure** stays visible. Its recourse is a new try.
+- **What is recorded:** every run, passed, failed or crashed, against the run's build for that device.
+- **The row's status:**
+  - **FAIL** if any run failed or crashed;
+  - **PASS** if at least one accepted passed run exists and the build is qualified;
+  - **pending qualification** if one exists and the build isn't qualified yet;
+  - **waiting** otherwise.
 
 ### 12.3 Crediting
 
 **An N-1 or E-1 record is credited** when all of these hold:
-- its build is a qualified build of its platform;
+- it comes from the run's qualified build for its platform;
 - its commit is the run's;
-- for N-1, its nonce was issued for its cell and design.
+- its attempt (nonce) is issued and current.
 
-**Records on a build that qualifies later** are credited from then on. An uncredited record shows as "not credited: <reason>".
+**Otherwise** it shows as "not credited: <reason>".
 
-### 12.4 N-1
+### 12.4 Decisive records within an attempt
 
-- **The grid:** for each design, nine cells.
-- **A cell is PASS** for a design when both roles have credited, matching PASS records, by D-79 item 3, including the shared authenticated session.
-- **Otherwise the cell is, in this order:**
-  1. **FAIL:** a credited, matching record failed.
-  2. **Evidence mismatch:** records exist but don't match, including disjoint sessions.
-  3. **Waiting:** a role is missing, or its checks weren't all observed.
-- **Superseded nonces** are listed.
-- **Eligibility:** a design is eligible when all nine of its cells are PASS, whatever the other design shows.
-- **The selection** comes only from a pass, and is recorded by Claude (`Handoff.md` §8).
+For one role of an N-1 cell and design, or one platform of an E-1 case, within one attempt:
+1. **FAIL:** any credited FAIL decides, in either order with a PASS.
+2. **PASS:** otherwise, a credited PASS.
+3. **Waiting:** otherwise.
 
-### 12.5 E-1 and every other case
+**A new attempt supersedes** the whole earlier attempt for that cell and design, or that case and device. Its records are listed as superseded.
 
-- **E-1** is PASS only with credited PASS records from macOS, iOS and iPadOS. Otherwise it is FAIL (a credited failure) or "waiting: no record from <platform>".
-- **Every other case** is reported as today.
+### 12.5 N-1 and E-1
 
-## 13. Open judgments that need a real Apple run
+- **An N-1 cell** is PASS for a design when both roles are PASS by §12.4, and match by D-79 item 4. Otherwise it is FAIL (an observed failure), then evidence mismatch, then waiting.
+- **Eligibility:** a design is eligible when all nine of its cells are PASS. That stands whatever the other design shows.
+- **E-1** is PASS when all three platforms are PASS by §12.4, and FAIL when any is FAIL. Otherwise it is waiting.
 
-| # | Judgment | Confirmed in attempt 3 by | If it doesn't hold |
+### 12.6 Coverage
+
+`x1.coverage.complete` is true only when every E-2 case, smoke row, E-1 case and platform, and N-1 cell and design is PASS or FAIL. Every other case is reported as today.
+
+## 13. Open judgments and assumptions
+
+### 13.1 Apple-tool judgments, kept open for the owner
+
+| # | Judgment | Confirmed by | If it doesn't hold |
 |---|---|---|---|
-| A-1 | A development install copies the fingerprinted files unchanged | `selfCheck.fingerprintMatches` | Evidence mismatch; the binding is revisited, not bypassed |
-| A-2 | `TARGET_DEVICE_IDENTIFIER` and `TARGET_DEVICE_MODEL` are set for a connected iPhone or iPad, from the window and from `xcodebuild`. For My Mac they may be empty | `build.modelFamily` and `build.deviceDigestMatches` | iOS logs are rejected. The command-line invocation's destination binds instead, and the window path waits |
-| A-3 | An All Messages export: line 2 reads "Showing All Messages", the script's output is included, and the last line reads "Build succeeded …" | `build.verdict` for a window export | The judge is corrected from a shared export |
-| A-4 | Script sandboxing allows the identity script | The identity file exists in the product | The build fails visibly |
-| A-5 | xcodebuild prints `Command line invocation:` | B6's check holds on real output | That check is skipped, with a note |
+| A-1 | An install copies the fingerprinted files unchanged | `selfCheck.fingerprintMatches` | Evidence mismatch; revisited, never bypassed |
+| A-2 | `TARGET_DEVICE_*` is set for a connected iPhone or iPad, from the window and from xcodebuild | `build.destinationSource = identity` | xcodebuild binds through the invocation (B9). **The window path is blocked** for that device (B10) |
+| A-3 | An All Messages export: the filter line, the script's output, and the last line | A window build is accepted | The judge is corrected from a shared export |
+| A-4 | Script sandboxing allows the identity script | The identity file exists | The build fails visibly |
+| A-5 | xcodebuild prints `Command line invocation:` with the destination | B9 on real output | A-2's fallback is unavailable too. The device then can't be bound; that is reported |
 | A-6 | The plans' `$(…)` values expand | `xctestrun.expansionTarget`, or the second test | The second test fails and names it |
-| A-7 | `xcresulttool get test-results` and `export attachments` give the shapes S1–S4 model | `smoke.verdict` is accepted | The reader is corrected from real output |
-| A-8 | The `.xctestrun` keys B7 models | `xctestrun.verdict` | The judge is corrected |
-| A-9 | A macOS tab's `value` and an iOS tab-bar button's `isSelected` show the selection | The smoke test's selected-tab assertion | §15 |
-| A-10 | Identifiers reach the accessibility elements | The header and field assertions | §15 |
-| A-11 | The iPadOS tab bar is exposed as a tab bar with buttons | The iPad's unique-control assertion | §15 |
-| A-12 | `-showdestinations`' `id:` is the UDID that profiles list | `preflight.deviceListedExplicitly` | The sheet names the right identifier |
-| A-13 | `system_profiler` shows this Mac's provisioning UDID, as a Mac profile lists it | `preflight.thisMacListed` | Recorded as unknown; never a condition |
-| A-14 | File › Project Settings' custom DerivedData applies to the next Build For Testing and Test Without Building, and Xcode's window writes the `.xctestrun` there | `attach-build` finds the test-run file in `$TRY/$D/dd` | The command-line path is used for that destination |
-| A-15 | A test run installs on the iPhone or iPad the exact product it tested | `selfCheck.fingerprintMatches`, after launching from the home screen | Install the preflighted product (§9.2 step 9) |
+| A-7 | The `xcresulttool` JSON and attachment-export shapes | `read-xcresult` accepts a real bundle | The reader is corrected from real output |
+| A-8 | The `.xctestrun` keys | `xctestrun.verdict` | The judge is corrected |
+| A-9 | A macOS tab's `value`, and iOS's `isSelected` | The selected-tab assertion | §15 |
+| A-10 | Identifiers reach the elements | The header and field assertions | §15 |
+| A-11 | The iPadOS tab bar is exposed as a tab bar | The unique-control assertion | §15 |
+| A-12 | `-showdestinations`' `id:` is the profile's UDID | `preflight.deviceListedExplicitly` | The sheet names the right identifier |
+| A-13 | `system_profiler`'s provisioning UDID | `preflight.thisMacListed` | Recorded as unknown |
+| A-14 | Custom DerivedData applies to the window's actions, and the `.xctestrun` lands there | `attach-build` finds it | The command line for that destination |
+| A-15 | A test run installs the product it tested | `selfCheck.fingerprintMatches` after launch | Reinstall the product (§9.2 step 9) |
+| A-16 | `.keepAlways` keeps the three attachments on a passing test | `smoke.runs[].attachments.present` on a passed run | S6 reports "attachments missing on a passing run" |
+| A-17 | macOS's `/bin/bash` 3.2 runs `x1-start-try.sh` as Linux's bash 5.2 does | The script completes on the Mac | It stops with `FAILED`, and the step is corrected |
+| A-18 | A failed window build's export ends with "Build failed …" | B12 on real output | That export is refused as unrecognized; `x1-cli` records failures instead |
 
-`x1.assumptions` reports each one as held, not held or not reached, from the field named above.
+### 13.2 The sheet's five assumptions (`Harness/docs/SETUP-APPLE.md` §6)
 
-**The representative Xcode-window fixture** (B5) is revision 4's §12.2 excerpt, unchanged. It is modelled on attempt 2's real exports: line 2 for the filter, task lines with their transcripts, and the last line for the result. It adds a `PhaseScriptExecution` task with the identity line, and LisaProof's `SwiftCompile` tasks. **Still to confirm on the Mac:** A-2, A-3 and A-14.
+| # | Assumption | Disposition from |
+|---|---|---|
+| S-1 | An accepted connection survives the listener's replacement every 15 minutes (Design A) | A Design A session report spanning a listener replacement; otherwise `assumption` |
+| S-2 | The TLS 1.2 PSK exporter is available | Design A's `exporter-bound-hello` checks |
+| S-3 | Unlisted suite values pass through `tls_ciphersuite_t(rawValue:)` | A session report with an unlisted raw suite; otherwise `assumption` |
+| S-4 | The `dnssd` module name | Each device's build: the two `dnssd` files compiled |
+| S-5 | XcodeGen's `supportedDestinations` | The Mac and iOS builds of one generated project |
+
+**Each disposition is "held", "not held" or "not reached",** with its evidence field (`x1.sheetAssumptions`).
+
+**The representative window fixture** (B5) is revision 4's excerpt, unchanged. A-2, A-3, A-14 and A-18 decide whether the judge needs a correction.
 
 ## 14. Commands and labels, checked against the source
 
 | Command, option or label | Today | In this plan |
 |---|---|---|
-| `lisa-verify run --mode device --session X1` | Exists (`RunCommand.swift:13-16`) | Step 45: the X1 checks, the local xcconfig, `--dry-run` |
-| `lisa-verify pair-session <case> --devices … --condition … --run …` | Exists (`PairSessionCommand.swift:14-18`) | Step 31: `--design A\|B`, and the fields to enter |
-| `lisa-verify preflight apple [--app …] [--push-environment …] [--topic …] [--device …]` | Exists (`PreflightCommand.swift:15-20`) | Step 40: `--run`, `--case`; bare and generic paths as today |
-| `lisa-verify attach-build …` | New | Step 37 |
-| `lisa-verify read-xcresult …` | New | Step 42 |
-| `lisa-verify import-diagnostics <run-id> <file>` | Exists | Unchanged |
-| `lisa-verify report <run-id>` | Exists | Step 49 |
-| `lisa-verify export <run-id> --redacted <file> [--canaries <file>]`, refusing an existing file | Exists (`ExportCommand.swift:11-13`) | Step 53: `--device`; version 2 |
-| `lisa-verify quickstart`, `guide <case>`, `cases [--session …] [--area …] [--markdown]` | Exist | Unchanged; the guide's text comes from step 54 |
-| `xcodebuild build-for-testing`, `test-without-building`, `-testPlan`, `-derivedDataPath`, `-resultBundlePath`, `-showTestPlans`, `-showdestinations` | Apple's tool | Used as Apple documents them |
-| `xcrun xcresulttool get test-results summary` and `tests`, `export attachments` | Apple's tool, Xcode 16 and later | A-7 |
-| `xcrun devicectl device install app --device … <app>` | Apple's tool | §9.2 step 9 |
-| `git worktree add --detach`, `rev-parse`, `status --porcelain` | git | §9.1, and `export` |
-| Results tab: "Run ID (run-…)", "Case ID (OV-…)", "Role", "Devices (mac,iphone …)", "Condition (shared-wifi …)", "Session nonce shown by the harness" | Exist (`ResultsView.swift:14-21`) | Locked while a measurement runs (step 18) |
-| "Run the portable-module check and write its record"; "Export results.jsonl" | Exist (`ResultsView.swift`) | The outcome line is new (step 18) |
-| Nearby tab: "Design", "Suites", "Fault", "Harness role", "Next reconnection trigger", "Start (foreground only)", "Stop", "Finish cell: write the result record" | Exist (`NearbyProofView.swift:14-46`) | The first four lock while running (step 19) |
-| Fetch tab: "Run <subcase>"; "Finish case: write the result record" | Exist | Unchanged |
-| "This build" section | New | Step 18 |
+| `run --mode device --session X1` (also `--case`, `--area`) | Exists (`RunCommand.swift:13-32`) | Step 49: X1 setup for every X1 selection; `--dry-run` |
+| `pair-session <case> --devices … --condition … [--run …]` | Exists; creates a run without `--run` (`PairSessionCommand.swift:24-31`) | Step 30: X1 needs `--design` and `--run`, and never creates a run |
+| `preflight apple [--app] [--push-environment] [--topic] [--device]` | Exists | Step 42: `--run`, `--case`; bare, generic and push unchanged |
+| `quickstart` | Exists; prints a `pair-session` line without `--design` or `--run` (`QuickstartCommand.swift:42-44`) | Step 51: prints `x1-start-try.sh`, then `pair-session … --design A --run <run-id>` |
+| `attach-build`, `read-xcresult`, `attempt`, `record-generation`, `assumption`, `x1-cli` | New | Steps 39, 44, 32, 45, 46, 50 |
+| `Harness/scripts/x1-start-try.sh <n> <commit>` | New | Step 61 |
+| `import-diagnostics`, `report` | Exist | `report`: step 55 |
+| `export <run-id> --redacted <file> [--canaries]`, refusing an existing file | Exists (`ExportCommand.swift:11-13`) | Step 59: `--device`; version 2 |
+| `guide`, `cases` | Exist | Text from step 60 |
+| Apple's `xcodebuild`, `xcresulttool`, `devicectl`, `system_profiler`; `xcodegen`; git | Apple's and others' tools | As documented. `xcresulttool` (A-7) |
+| The Results, Nearby and Fetch tabs' labels | Exist (`ResultsView.swift:14-38`, `NearbyProofView.swift:14-46`) | Locks (steps 17, 18); "This build" (step 17) |
 
-C2.2 fails if the sheet uses a command or option that isn't in this table.
+C2.2 fails on any command or option missing here.
 
 ## 15. Contingency, decided by the Mac's evidence (unchanged)
 
-- **The tab was unique, hittable and clicked, but stayed unselected:** the keyboard-shortcut fix follows, with its own decision.
-- **The tab was selected, but the header or the fields weren't found:** the identifiers move to where the hierarchy shows them.
+- **The tab was unique, hittable and clicked, but stayed unselected:** the keyboard-shortcut fix, with its own decision.
+- **The tab was selected, but the header or fields weren't found:** the identifiers move to where the hierarchy shows them.
 - **The tab wasn't found, or wasn't unique:** the platform query follows the hierarchy (A-11).
 
-## 16. The review of revision 4: each finding, its sections and its acceptance check
+## 16. The review of revision 5: each finding, its sections and its acceptance check
 
 | Finding | Changed sections | Acceptance check |
 |---|---|---|
-| F1. A valid Mac path | §3 I-22; D-78 item 4; §7 steps 35, 37, 38, 40, 41; §9.2; §10.1; §13 A-2, A-13 | T1; B8; P8; S4 |
-| F2. A delayed observation across a run or nonce change | §3 I-23; D-79 item 1; §7 steps 8, 12, 14, 17–19; §9.3; §10.2 | O6; O7; T2; C1.8's evaluation controls |
-| F3. Matching metadata, disjoint sessions | §3 I-24; D-79 item 3; §7 steps 10, 13, 27, 47; §10.3; §12.4 | N7; N8; T3; C1.8's binding control |
-| F4. A rebuild after partial success | §3 I-25; D-78 item 3; D-79 item 4; §9.0, §9.2; §10.4; §12.1–§12.3 | Q1–Q3; R5; R7; T4; C1.8's qualification control |
-| F5. The commands against the source | §3 I-26; §7 steps 31, 45, 54; §9.3; §14 | C2.2's inventory check; C1.6 |
-| F6. An executable Linux gate | §3 I-27; §7 step 2 (CH); §8 (the environment, C1.4, C1.6, C4) | C1.6 against HEAD's binary; C1.4's mapped `uuidgen`; C4's dry run on a clean tree |
-| F7. A control that reaches the aggregation | §3 I-28; §7 steps 4, 5, 9–11, 15, 16; §8 C1.3, C1.8 | O1, O2, O6 and O7 against the mutated evaluations; C1.8a's source check on `nearbyRecord` |
-| F8. Named fields for sign-off | §3 I-29; §7 steps 47, 51–53; §11 | X4; C1.8's return control |
+| G1. The first Mac smoke run | I-30; §7 steps 24, 43, 44, 53; §9.2 steps 7–11; §10.1; §12.2; §13 A-16 | S4 and T1 in the real order; S6; C1.9c (`.keepAlways`) |
+| G2. Signing and destination rules | I-31; D-78 items 7–8; §7 steps 37, 40, 42; §13 A-2, A-5 | P9–P14; B9; B10 |
+| G3. Genuine failures | I-32; D-78 items 4–5; §7 steps 34, 37–39, 43, 44, 50; §10.5; §12.1–§12.2 | B11–B13; Q4; S5; T5 |
+| G4. One rebuild procedure | I-33; D-78 item 3; §7 steps 39, 50, 61; §9 (the rule, §9.1); §10.4 | R5; T4; C1.7's stop and intact-evidence cases |
+| G5. The public entry points | I-34; D-78 item 9; §7 steps 30, 47, 49, 51; §14 | C1.6's quickstart lines; C1.7's executed owner sequence in a disposable clean checkout |
+| G6. Provenance at the source | I-35; D-79 item 1; §7 steps 6, 10, 13, 16 | O6–O9 through `ProofObservationRecorder`, with both sinks inspected; C1.9a |
+| G7. Conflicts and coverage | I-36; D-79 items 2, 3, 6; §7 steps 12, 26, 31, 32, 53; §10.6; §12.4–§12.6; §18.2 | N9–N11; E2–E4; X6; T6 |
+| G8. A complete, redacted return | I-37; D-79 item 7; §7 steps 36, 45, 46, 57–59; §9.4; §11; §13.2 | X5 (four full exports, scoped, aliased); W1; W2; A1 |
+| G9. Commit gates | I-38; §6 (no move); §7 E (versions); §8 CR, C3, C4 | CR's replay and duplicate scan; C3a–C3f; C4's per-version comparison |
 
-Earlier reviews' findings keep their checks: I-7 to I-21 (R1–R7, B1–B7, N1–N6, P1–P7, M1, K1, K2, S1–S3, X1–X3, O1–O5 and E1).
+Earlier reviews' checks stand: R1–R7, B1–B8, Q1–Q3, N1–N8, E1, P1–P8, M1, K1–K3, S1–S3, X1–X4, O1–O5 and T1–T4.
 
-## 17. What changed from revision 4
+## 17. What changed from revision 5
 
-- **The Mac's rules, and the Mac path traced (§10.1):** no device to name; the identity line's device fields optional; the binding through the product's fresh DerivedData, the preflight, the self-check and the app-build attachment.
-- **Origins fixed when a measurement starts:**
-  - late entries keep the start's origin and the start's run store;
-  - the identity fields lock while measuring;
-  - traced in §10.2.
-- **N-1's session binding:**
-  - a shared session code;
-  - the timed session on both sides;
-  - peers naming each other;
-  - the harness role agreeing with the role;
-  - traced in §10.3.
-- **Qualified builds:**
-  - E-2 is PASS from any qualified build, and FAIL only on an observed compile, link or self-check failure;
-  - credit comes only from qualified builds;
-  - Product › Run is forbidden for X1;
-  - traced in §10.4.
-- **The command inventory (§14),** and the sheet's corrections: the case ID, the design and the harness role.
-- **The Linux gate:**
-  - its stated environment;
-  - HEAD's binary kept before any edit;
-  - refusal checks during C1, and the accepted path in C4 by `--dry-run`;
-  - `uuidgen` mapped to the kernel's UUID source.
-- **Executable decisive code:** `ProofCellEvaluation` and `ProofFetchEvaluation`, portable and executed, with controls that mutate them, and a source check that `nearbyRecord` calls the evaluation.
-- **Export version 2,** with the named `x1` fields, and a map from every sign-off fact to its field.
-- **New open judgments:** A-13 to A-15.
+- **The smoke result** is accepted pending qualification, and becomes PASS after the self-check. The three attachments are kept with `.keepAlways`.
+- **The strict preflight:**
+  - each platform's keys;
+  - the signing team checked independently;
+  - wildcard profiles;
+  - the debugging grant and explicit membership on the iPhone and iPad.
+
+  The window path is explicitly blocked when device fields are absent.
+- **Failed builds and crashed smoke runs** are recorded. The `.xctestrun` serves plan resolution only.
+- **One build per device per run.** A rebuild is a new try, made by a script that stops on failure and protects earlier evidence. The signing file is copied before setup.
+- **Every X1 entry point** goes through X1 setup, and the owner's sequence is executed in a disposable clean checkout.
+- **`ProofObservationRecorder`** captures provenance and configuration at the start, with tests on both stores. The fetch observation is scoped by run, build, case and attempt.
+- **Decisive records within an attempt;** E-1 attempts; explicit coverage; independent eligibility.
+- **Generation and test-plan changes** are recorded when they happen. Dispositions cover S-1–S-5 and A-1–A-18. `results[]` is aliased, and `otherTries` is disclosed.
+- **No `ProofDesign` move;** a commit replay; and each record version checked.
 
 ## 18. Criteria
 
 ### 18.1 Ready for the owner to run attempt 3
 
-1. **The commits:** steps 1 and 3–68 are committed, one file each, in order. The tree is clean, `plans/R2.md` is unchanged, and the privacy greps are clean.
-2. **Every check of CH, C1 and C2 passed,** each with its label and log:
-   - **[Linux-stand-in]:** the type-checks;
-   - **[Linux-run]:**
-     - O1–O7, F1–F4, R1–R7, B1–B8, Q1–Q3, N1–N8, E1, P1–P8, M1, K1–K3, S1–S4, X1–X4 and T1–T4;
-     - the CLI checks against HEAD's binary;
-     - the file checks;
-     - every negative control caught;
-     - `swift format lint`;
-     - the debug build, the R1 suite (376/66) and S-24 (9/9);
-     - the document checks.
-3. **C4:** the committed files equal the checked ones, and the accepted dry run writes nothing.
-4. **The sheet and `lisa-verify guide`** give §9, and every command used appears in §14.
+1. **Commits:** steps 1 and 3–75 are committed, one file each, in order. The tree is clean, `plans/R2.md` is unchanged, and privacy is clean.
+2. **Checks:** every check of CH, C1, CR, C2 and C3 passed, each with its label and log. That includes:
+   - O1–O9, F1–F4, R1–R7, B1–B13, Q1–Q4, N1–N11, E1–E4, P1–P14, M1, K1–K3, S1–S6, X1–X6, W1–W2, A1 and T1–T6;
+   - C1.7's owner sequence;
+   - every negative control;
+   - the debug build, the R1 suite and S-24.
+3. **C4:** every committed version equals its checked version.
+4. **The sheet and `guide`** give §9, and every command used appears in §14.
 5. **The records are committed:** M1-8c, D-77, D-78, D-79, M1-8d, the matrix row and the checkpoint.
 6. **The request** names the head commit, and asks only for §11.1's four redacted returns.
-7. **The labels are stated:** nothing above shows Xcode, XCTest, SwiftUI, signing or device behaviour. A-1 to A-15 stay open.
+7. **The labels are stated:** A-1–A-18 and S-1–S-5 stay open. Nothing above shows Xcode, XCTest, SwiftUI, signing or device behaviour.
 
 ### 18.2 X1 verified from the owner's evidence
 
-Each fact is read from its named field (§11.3) in the returned redacted exports:
-1. **The commit:** `commit` is the requested commit, from HEAD, with a clean tree at creation and at export.
-2. **The plans:** `X1-macOS` and `X1-iOS` were listed, each device's `.xctestrun` was accepted with its intended runner and LisaProof as the UI target, and no test plan changed.
-3. **E-2:** `x1.devices.<d>.e2.verdict` is PASS for `mac`, `iphone` and `ipad`, each with a qualified build on that physical device.
-4. **The smoke tests:** `x1.devices.<d>.smoke.verdict` is PASS for all three. Each run is on a physical device, has both tests passed and no system failure, and has `attachments.commitMatches` and `appBuildQualified` true.
-5. **N-1:** each design's nine cells are reported, and its `eligible` value is stated independently. The selection, or none, is recorded as `Handoff.md` §8 says.
-6. **E-1:** every `FETCH` case has credited results from macOS, iOS and iPadOS, judged against the sheet's expectations.
-7. **Assumptions:** `x1.assumptions` reports A-1 to A-15. Any "not held" leads to its row in §13 before X1 is called verified.
-8. **The record:** Claude's record of attempt 3 (M1-8e, the matrix row and the checkpoint) is committed from the redacted returns only, with no owner details.
+From the returned exports' named fields (§11.3):
+1. **The commit:** the requested commit, from HEAD, with a clean checkout at creation, at generation and at export.
+2. **The plans:** `planHashesMatchHead` true, and every test-plan watch record unchanged. Each device's `.xctestrun` was accepted with its intended runner.
+3. **E-2:** PASS for `mac`, `iphone` and `ipad`, each with a qualified build on that physical device.
+4. **The smoke tests:** PASS for all three. No run failed or crashed, and each accepted run has its attachments matching.
+5. **N-1:** each design's nine cells are decided. Each design's `eligible` stands on its own: a design that passed all nine cells stays eligible while the other is open. **X1 stays open** while any cell of either design is waiting or mismatched. The selection follows `Handoff.md` §8.
+6. **E-1:** every `FETCH` case is decided on macOS, iOS and iPadOS.
+7. **Coverage:** `x1.coverage.complete` is true. Any open item keeps X1 open, whatever passed.
+8. **Assumptions:** each of A-1–A-18 and S-1–S-5 is recorded as held, not held or not reached. A "not held" goes through its row in §13 first.
+9. **Other tries:** every other try at the commit is disclosed in `x1.otherTries`.
+10. **The record:** Claude's record of attempt 3 is committed from redacted returns only, with no owner details.
