@@ -1,8 +1,8 @@
-<!-- Fix plan for X1 attempt 2 (R2, session X1), revision 10. A draft for the owner's review: nothing in it has been started. -->
+<!-- Fix plan for X1 attempt 2 (R2, session X1), revision 11. A draft for the owner's review: nothing in it has been started. -->
 # R2m-fix1: fix plan for X1 attempt 2
 
-**Status:** revision 10, a draft for the owner's review. It replaces revision 9 (`8c30222`) and takes in the owner's review of revision 9 (§1.8), checked against the source at `1104a4f`. The owner's request authorizes this plan revision only. **Nothing in it has been started:** no environment or tool rebuild, no code change, no record and no attempt 3. Each needs the owner's separate go-ahead.
-**Written:** 2026-12-01, from 17:35Z, by Claude in the Linux sandbox. The reviews used `feature/distributive` at `1104a4f`. HEAD is `8c30222`, whose commits since `1104a4f` change only this file, so every code reference below holds at both.
+**Status:** revision 11, a draft for the owner's review. It replaces revision 10 (`8cf5cb5`) and takes in the owner's review of revision 10 (§1.9), checked against the source at `1104a4f` and against Apple's Security headers. The owner's request authorizes this plan revision only. **Nothing in it has been started:** no environment or tool rebuild, no code change, no record and no attempt 3. Each needs the owner's separate go-ahead.
+**Written:** 2026-12-01, from 17:35Z, by Claude in the Linux sandbox. The reviews used `feature/distributive` at `1104a4f`. HEAD is `8cf5cb5`, whose commits since `1104a4f` change only this file, so every code reference below holds at both.
 
 **Sources:**
 - the owner's files in `OwnerTests-Results/`, which Git ignores on purpose: three Xcode build-log exports and one macOS `.xcresult`;
@@ -48,11 +48,13 @@
 | Revision 6 | 6 (H1–H6) | I-39–I-44 |
 | Revision 7, Claude's review | 11 (J1–J11) | I-45–I-55 |
 | Revision 8 | 7 (L1–L7) | I-56–I-62 |
+| Revision 9 | 9 (U1–U9) | I-63–I-71 |
 
 ### 1.3 Preserved, as the owner asked
 
-- every fix of H1–H6, J1–J11 and L1–L7, amended only where §1.7's or §1.8's findings say so, and marked there;
+- every fix of H1–H6, J1–J11, L1–L7 and U1–U9, amended only where §1.7's, §1.8's or §1.9's findings say so, and marked there;
 - from revision 9, as the owner asked: the catalogue's pair and condition checked at issuance and at credit, the safe try start, the roster setup, the fingerprint recorded at attachment, and the per-step source snapshots;
+- from revision 10, as the owner asked: the catalogue's pair and nonce checks, the fault attributed per connection, both oversize directions, and the corrected chronology of smoke actions; with the Xcode-window-first workflow, the platform-specific test plans and the four redacted returns;
 - the first-run smoke sequence (accepted pending qualification) and the `.keepAlways` attachments;
 - one build per device per run, a rebuild being a new try;
 - origin capture at the start of a measurement (`ProofObservationRecorder`);
@@ -142,6 +144,20 @@ Nine findings, each checked against the source at `1104a4f` and confirmed (I-63�
 | U7 | Each start invocation must lead to exactly one recoverable run, through replay, concurrency and interruption |
 | U8 | Setup, readiness and export must agree end to end, with every X1 evidence writer guarded and the checks aligned |
 | U9 | The authored snapshots must be kept exactly, replay trees written once per path in fresh places, and shared checks committed before their callers |
+
+### 1.9 The review of revision 10 (2026-12-01)
+
+Seven findings, each checked against the source at `1104a4f`, and the first against Apple's headers too (I-72–I-78, §3):
+
+| # | Finding |
+|---|---|
+| V1 | Design A's unenrolled-identity evidence must rest on an observation Apple documents. With none established, the plan must say what can be verified, what stays open, and how feasibility is shown before nine cells are repeated |
+| V2 | Injected faults and observed peer refusals need distinct eligibility rules, carried end to end. A proven TLS completion on the unenrolled connection decides FAIL, and the verdict outcomes must stay distinct |
+| V3 | The reverse oversize refusal must contribute no timing FAIL, while a genuine short completed exchange still fails, through the production mapping to the exported verdict |
+| V4 | D-79, §12, §18.2 and `Handoff.md` §8 must agree: both directions and corroboration for a pass, a defined decisive failure, and an inconclusive cell kept open |
+| V5 | Build-log ownership, physical destination and failure class must be kept apart, and each test-plan comparison must name its expected value's source and normalization |
+| V6 | One setup-completion predicate must serve the writer guards, export, X8 and the sign-off, with every interruption point disclosed and recovery based on recorded readiness |
+| V7 | C1.3 must be a compilable portable source set; every intermediate commit must have its dependencies; and acceptance must use immutable per-phase manifests, rerunning behavioral checks after a replay correction |
 
 ## 2. What attempt 2 showed (corrected; unchanged from revision 3)
 
@@ -243,6 +259,13 @@ Nine findings, each checked against the source at `1104a4f` and confirmed (I-63�
 | I-69 | **U7: a start invocation could lead to no run, or to two.** See below | 47, 49, 59, 61; D-78 items 9, 16 |
 | I-70 | **U8: setup, readiness and export didn't agree, and some writers were unguarded.** See below | 36, 46a, 46b, 59, 63; §9.5; §8 W4, X7–X10, C1.7, C4; §18.2 |
 | I-71 | **U9: replay trees and retries could reuse files, and shared checks came after their callers.** See below | §5; §6; §7 B; §8 CR, C4 |
+| I-72 | **V1: Design A's identity evidence relied on a client-side callback.** See below | 12f, 12i, 53a, 60; D-79 items 3, 8; §9.3; §13 A-26 |
+| I-73 | **V2: the refusing device's evidence failed the faulting side's eligibility rule.** See below | 5d, 12a, 12c, 12i, 12k, 13, 53; D-79 items 3–4; §8 O21, O27, O28, N17, Z3 |
+| I-74 | **V3: the reverse oversize refusal would have failed the timing check.** See below | 12e, 12k; D-79 item 3; §8 O29, Z1, Z2 |
+| I-75 | **V4: what makes a design fail was undefined.** See below | 53; D-79 item 6; §9.3; §12.5, §12.6; §18.2 |
+| I-76 | **V5: E-2 left the destination implicit, and plan comparisons named no expected values.** See below | 37–39, 43, 50; D-78 items 5, 13, 15; §9.2; §10.5; §11.2; §12.1 |
+| I-77 | **V6: "setup complete" had three readings, and some interruptions none.** See below | 47, 49b, 59, 61; D-78 items 9, 16; §9.1, §9.5; §8 Y5–Y9, C1.7 |
+| I-78 | **V7: C1.3 couldn't compile, some commits lacked their dependencies, and acceptance trusted one manifest.** See below | 5d, 5g, 12k; §5; §7 B; §8 C1.1, C1.3, CR, C4 |
 
 **I-30 in detail (G1):**
 - **The circle:** in revision 5, `read-xcresult` (§9.2 step 8) ran before the self-check (step 10). Its S4 rule rejected an app-build attachment unless that build was already qualified, and qualification needs that very self-check. So the first smoke run could never be accepted.
@@ -432,6 +455,30 @@ CR would have failed at step 5a, while §18.1 required it to pass.
 
 **I-71 in detail (U9):** CR copied every input up to a step "in order", writing a path changed twice twice into one tree. A retry after a fix reused `versions-v1/` and `replay-v1/`, against the write-once rule. And shared checks were committed after their callers: steps 35, 36, 41, 47 and 48 after steps 30, 32, 39, 42, 44 and 46, which use them.
 
+**I-72 in detail (V1):** Apple documents `sec_protocol_pre_shared_key_selection_t` as the "Block to be invoked when the client must choose a PSK identity given a hint from its peer", whose `psk_identity_hint` carries "the peer's (optional) PSK identity hint" (`SecProtocolOptions.h`, in `apple-oss-distributions/Security`). It runs on the dialing side, with the listener's hint, so revision 10's step 12f couldn't observe the identity a listener rejected. `SecProtocolMetadata.h` documents only "the PSKs supported by the local instance", and no accessor for the identity a peer offered, or for an alert or failure reason. No documented listener-side observation of a rejected Design A identity exists, and revision 10 had no fallback.
+
+**I-73 in detail (V2):**
+- **Eligibility:** D-79 item 3 counted only entries from connections that carried the check's fault. The identity and oversize refusals it credited come from the refusing device, whose own connection carries none, so revision 10 would have set aside the very observations it required.
+- **A proven TLS completion** followed by a later event had no rule, and a valid `verdict [1]` had no named outcome.
+- **O21** expected the peer's signature rejection "each time", even in an authenticated control.
+
+**I-74 in detail (V3):** revision 10's step 12e cut the sender's timing short when the receiver answered with the oversize header. The mapping records `100-frames-timed` FAIL for any driver report short of 100 frames (`ProofEvidenceMapping.swift:46-51`), so the reverse direction would have failed the cell's timing check.
+
+**I-75 in detail (V4):** `Handoff.md` §8 adopts a design only if its own proof passes all nine cells, records the selection only from a pass, and sends a redesign to the owner if both designs fail (`Handoff.md:423`). Revision 10 never said what makes a design fail. Any FAIL could be superseded by a new nonce, so a design could be retried until it passed, and §18.2 kept X1 open while any cell of either design was open, without saying when a failed design's other cells could be skipped.
+
+**I-76 in detail (V5):**
+- **The destination:** D-78 item 5 decided E-2 from attribution and class. A mobile window log with this try's paths but no device evidence could be attributed and, holding a compile error, fail a device it never proved it was built for.
+- **The hash:** a log at an `x1-cli` action's path with a different SHA-256 could still fall through to path attribution.
+- **The comparisons:** D-78 item 15 named the plan properties, but not where each expected value comes from or how values are normalized: expanded variables, the tested app's path, and the names of the smoke tests.
+
+**I-77 in detail (V6):** "setup complete" was read three ways: the writers checked the ledger's `ready`, `export` checked registration and setup, and §18.2 checked `x1.setup.complete`. An interruption before the claim's run ID, before `run.json`, or between `env.sh` and `ready` had no defined result. And the sheet's other-window instruction sourced `env.sh` whether or not setup had been recorded as ready.
+
+**I-78 in detail (V7):**
+- **C1.3** listed step 12c's `ProofSessionAuthentication`, whose old `run` still names `ProofTLSSessionFacts` and `ProofDeviceKeys` (Network, CryptoKit), so the portable package couldn't compile.
+- **Order:** step 5d used step 5g's type, and step 5g step 12b's refusal cases, so those commits couldn't compile in order.
+- **The production mapping** reaches Network-bound types (`ProofLocalNetworkState`, the controller's `ReconnectObservation`, and `ProbePlatformFactsReport` through `ProofEvidenceEntry`), so it couldn't execute on Linux.
+- **Acceptance:** C4 compared commits with CR's manifest only, so a replay fix to a final version could be committed without the behavioral checks having run on its bytes.
+
 ## 4. Decisions to record (the next free numbers at the time of writing)
 
 ### D-77: two X1 test plans (the owner's decision of 2026-12-01; unchanged)
@@ -461,19 +508,23 @@ CR would have failed at step 5a, while §18.1 required it to pass.
 4. **A qualified build:** the run's accepted build for the device, with a `ready` strict preflight and a passing self-check of the same build action, both seeing the fingerprint recorded at attachment.
    - **The `.xctestrun`** serves plan resolution only. It must come from the build's own `Build/Products` folder, and it never carries product identity.
    - **Product identity** comes only from the identity file and runtime evidence: the preflight, the smoke run's app-build attachment, and the self-check.
-5. **Failed builds, and one attribution rule (changed, U5).** `attach-build` accepts a failed action's log without an identity line or a `.xctestrun`.
-   - **What it records:** the log, the exit status (xcodebuild) or final status line (a window export), the case and the destination (`--device`, and for xcodebuild the invocation's `id`), and the checkout's HEAD and clean state when attached.
-   - **Attribution, one rule for every log, failed or not.** A log belongs to this try's action for its device in one of two ways, checked in this order:
-     1. **`x1-cli`:** `x1-cli` wrote an action record (run, device, worktree, UDID, the log's new path, the command line) before starting that build, and the log at that path has the SHA-256 it recorded when the build ended. The log's content isn't needed.
-     2. **`log-paths`:** otherwise, the log's own paths tie it. Its build or `CodeSign` paths lie under this device's `--derived-data` folder inside this run's try folder, and its compile or link commands name sources under this run's checkout (A-25). An identity line, if the log has one, must agree with the run (commit and device digest); if it doesn't, the log is refused.
+5. **Failed builds; ownership, destination and class kept apart (U5; changed, V5).** `attach-build` accepts a failed action's log without an identity line or a `.xctestrun`. It records the log, the exit status (xcodebuild) or final status line (a window export), the case, the destination given (`--device`, and for xcodebuild the invocation's `id`), and the checkout's HEAD and clean state when attached. Every log, failed or not, then gets three separate findings, and nothing else decides E-2:
+   - **Ownership (`attribution`): whose action it is,** in this order:
+     1. **an `x1-cli` action record names it.** If any record of this run holds this log's path, or a log with this log's SHA-256, the log is judged by that record alone. The same path with a different SHA-256 is refused, and so is the same SHA-256 under another device's record, before any path fallback is considered (V5). A match is `x1-cli`, whatever the log contains;
+     2. **otherwise, its own paths:** its build or `CodeSign` paths lie under this device's `--derived-data` folder inside this run's try folder, and its compile or link commands name sources under this run's checkout (A-25). That is `log-paths`. An identity line, if the log has one, must agree with the run (commit and device digest), or the log is refused;
+     3. **otherwise** `unresolved`: kept as a diagnostic that never decides E-2.
+   - **Destination: which physical device it was built for,** proven by one of:
+     - **on the iPhone and iPad:** the identity line's `device-sha256` equal to the named device's; the destination `id` that `x1-cli` recorded when it started the build; or a hand-attached xcodebuild log's `Command line invocation:` destination `id` (A-5);
+     - **on the Mac:** a `macosx` build in the Mac's own device folder of this try (item 6); the identity line's device fields may be empty.
 
-     Anything else is `unresolved`: kept as a diagnostic that never decides E-2, saying "an unattributed build log; reproduce it with x1-cli in a new try". Steps 37, 39 and 50, A-25 and §12.1 use this rule and no other.
-   - **Classification is separate.** The log's content gives its class, whatever its attribution:
-     - an `error:` in a LisaProof or package `SwiftCompile`, `CompileC`, `Ld` or `SwiftDriver` task is a **compile or link failure**;
-     - any other failure (package resolution, signing, profile, destination, tool), including one before any compilation, is a **failure outside compiling**.
+     Otherwise the destination is unproven. A successful build is then blocked (item 7), and a failed one is kept as a diagnostic.
+   - **Class: what happened,** from the log's content alone. An `error:` in a LisaProof or package `SwiftCompile`, `CompileC`, `Ld` or `SwiftDriver` task is a **compile or link failure**. Any other failure, including one before any compilation (package resolution, signing, profile, destination, tool), is a **failure outside compiling**. Otherwise it is a **success**.
 
-     E-2 is FAIL only for an attributed compile or link failure. Every other combination waits, with its attribution and class in the cause (§12.1).
-   - **One build per device:** an attributed failure is the device's build. An unresolved diagnostic isn't, but the device can't take another build in that run, since its DerivedData already holds an action the harness can't place.
+   E-2 is FAIL only when all three agree: owned (`x1-cli` or `log-paths`), destination proven for this device, and a compile or link failure. Every other combination waits, with the three findings in the cause (§12.1). Three cases, each a fixture (B19–B21):
+   - **a path-rich Mac log with no identity line:** `log-paths`, the Mac, and its class. A compile failure fails the Mac's E-2. A success is refused as an accepted build, since that needs its identity line (item 13), and E-2 waits;
+   - **an iPhone window log with this try's paths but no destination evidence:** `log-paths`, destination unproven, and whatever class. It is blocked, and E-2 waits; that device needs `x1-cli` in a new try (item 7);
+   - **a failure `x1-cli` recorded:** `x1-cli`, the destination `x1-cli` recorded, and its class. A compile failure fails E-2; any other class waits.
+   - **One build per device:** an owned failure with a proven destination is the device's build. Any other log isn't, but the device can't take another build in that run, since its DerivedData already holds an action the harness can't place.
 6. **The Mac** (as revision 5):
    - no `--device`;
    - the identity line's device fields may be empty;
@@ -510,7 +561,7 @@ CR would have failed at step 5a, while §18.1 required it to pass.
      - `run --mode device` with any X1 case, whether selected by `--session`, `--area` or `--case`, which needs `--try <folder>` from the start script (changed, L6), and claims that try's one run (item 16, U7). The start script passes it after registering the try in its ledger; without it, `run` refuses with "X1 runs start with x1-start-try.sh (§9.1)" and writes nothing, before any evidence exists;
      - `pair-session` for an X1 case, which needs `--run <an initialized X1 run>` and never creates a run;
      - every X1 command, which refuses a run without an `x1` block;
-     - **every X1 evidence writer** (`attach-build`, the strict `preflight`, `read-xcresult`, `x1-cli`, `pair-session`, `attempt`, `assumption`, and, on an X1 run, `import-diagnostics` and `observe`), which also refuses a run whose setup didn't reach `ready` (L6; the last two added, U8). Non-X1 runs keep today's behaviour. Each samples the checkout (step 36).
+     - **every X1 evidence writer** (`attach-build`, the strict `preflight`, `read-xcresult`, `x1-cli`, `pair-session`, `attempt`, `assumption`, and, on an X1 run, `import-diagnostics` and `observe`), which also refuses any run for which `setupComplete` (item 16) doesn't hold (L6, U8; one predicate, V6). Non-X1 runs keep today's behaviour. Each samples the checkout (step 36).
    - **X1 setup refuses:**
      - a `LISA_VERIFY_COMMIT` other than HEAD;
      - a dirty tree;
@@ -525,29 +576,49 @@ CR would have failed at step 5a, while §18.1 required it to pass.
     - **Runs gain:** `x1`.
     - **Each check of a record gains** `decidedBy` (`at`, `status`) and `ignored` (counts by reason), both defaulting to empty so existing callers compile (J1).
     - **Each run gains:** `apple-evidence.jsonl`, holding build (successful, failed, blocked or unresolved), `x1-cli` action, preflight, smoke, generation, test-plan, attempt and assumption records.
-11. **The labelled test seam** `LISA_VERIFY_APPLE_TOOLS` is unchanged. Device and live runs refuse what it produces. Tests that need seam output recorded call the kit directly with a synthetic store, made by the test code itself (`VerifyRunStore(synthetic:)`, marked `synthetic: true` in `run.json`). No CLI command creates one. The `report` and `export` **commands** refuse one, while the kit functions they wrap, which X5 and T1–T8 call, don't check (H6, J10).
+11. **The labelled test seam** `LISA_VERIFY_APPLE_TOOLS` is unchanged. Device and live runs refuse what it produces. Tests that need seam output recorded call the kit directly with a synthetic store, made by the test code itself (`VerifyRunStore(synthetic:)`, marked `synthetic: true` in `run.json`). No CLI command creates one. The `report` and `export` **commands** refuse one, while the kit functions they wrap, which X5 and T1–T9 call, don't check (H6, J10).
 12. **New commands:**
     - `attach-build`, `read-xcresult`, `attempt`, `record-generation`, `assumption` (also for the test-plan repair disposition) and `x1-cli`;
     - the options `run --try`, `run --run-id-file`, `attach-build --derived-data`, `read-xcresult --no-bundle` and `export --try-root`;
     - the owner script `Harness/scripts/x1-start-try.sh`.
-13. **Accepted builds (L3; changed, U5).** An accepted build needs item 5's attribution and an identity line that agrees with the run (build action, commit and device digest). Its `--derived-data` lies in the device's own folder inside this run's try folder.
+13. **Accepted builds (L3, U5; changed, V5).** An accepted build needs item 5's ownership and proven destination, and an identity line that agrees with the run (build action, commit and device digest). Its `--derived-data` lies in the device's own folder inside this run's try folder.
 14. **The products layout (spelled out, L3).** Under the build's DerivedData, directly or in Xcode's per-project folder (A-14):
     - `Build/Products/` holds the `.xctestrun` files, one per test plan and destination (`LisaProof_<plan>_<sdk>-<arch>.xctestrun`, A-8);
     - its configuration folders hold the product: `Build/Products/Debug/LisaProof.app` on the Mac, and `Build/Products/Debug-iphoneos/LisaProof.app` on the iPhone and iPad.
 
     The `.app` comes from the log's `CodeSign` path, and the `.xctestrun` from its configuration folder's parent.
-15. **What the artifacts establish about a test plan (new, U6).** Each action's artifact is compared with HEAD's plan file on these properties only:
-    - **a build's `.xctestrun`:** the plan's name; its test targets; each target's environment variables and launch arguments, which include `LISA_PROOF_EXPANSION_TARGET` and `LISA_PROOF_COMMIT`; and the UI target's app path (A-8);
-    - **a smoke run's result bundle:** the plan's name, the configuration it ran, its test targets and the tests it ran (A-20).
+15. **What the artifacts establish about a test plan, and against what (U6; changed, V5).** Each action's artifact is compared with expected values taken from the run's commit, each normalized as stated:
+
+    | Property | Artifact | Expected value, from | Normalization |
+    |---|---|---|---|
+    | Plan name | `.xctestrun`; bundle | the plan file's name at HEAD: `X1-macOS` or `X1-iOS` | exact text |
+    | Configuration | bundle | the plan file's `configurations[].name` at HEAD | exact text |
+    | Test targets | `.xctestrun`; bundle | the plan file's `testTargets[].target.name` at HEAD | a set of names |
+    | Environment variables | `.xctestrun` | the plan file's `defaultOptions.environmentVariableEntries` at HEAD. `$(PRODUCT_NAME)` is expanded to `LisaProof`, the plan's variable-expansion target, and `$(LISA_PROOF_COMMIT)` to the run's commit | the plan's keys only. Each value equals its expanded form, or else its literal `$(…)` form, which is recorded as "expanded at run time" and checked by the smoke run's attachments instead (A-6) |
+    | Launch arguments | `.xctestrun` | the plan file's `commandLineArgumentEntries` at HEAD (none) | the enabled arguments, in order |
+    | Tested app | `.xctestrun` | the product `attach-build` found: `Build/Products/<configuration>/LisaProof.app` | `UITargetAppPath` with `__TESTROOT__` replaced by the `.xctestrun`'s folder; both then resolved to absolute paths |
+    | Tests run | bundle | the test methods `ProofSmokeUITests.swift` declares at HEAD, as `ProofSmokeUITests/<method>`, under the device's runner target | a set, any trailing `()` removed. Every expected method ran, and nothing else did |
 
     Every other plan option is established only by the test-plan samples taken at each X1 command (step 36) and by the owner's repair declaration (step 46). That covers execution order, timeouts, repetition, parallel testing, localization, and coverage wherever neither artifact records it. The export and §18.2 claim exactly this.
-16. **One run per start invocation (new, U7).** `run --try` creates at most one run for a start invocation, and every run it creates can be found and exported:
+16. **One run per start invocation, and one test of setup (U7; changed, V6).** `run --try` creates at most one run for a start invocation, and every run it creates can be found and exported.
     - **Claim first:** it claims the try by creating `<try folder>/run.claim/` with an atomic `mkdir`, and writes the chosen run ID into it. Only then does it create the run, write `--run-id-file`, and append the ledger's `run` entry itself.
-    - **Replay:** a second `run --try` for the same folder finds the claim and is refused, naming the claimed run. So is one for an invocation the ledger already shows `ready` or failed.
-    - **Concurrency:** of two at once, only the one whose `mkdir` succeeds goes on.
-    - **Interruption:** stopped after the claim but before the run exists, the try has no run, and the claim says so. Stopped after the run exists but before the ledger's `run` entry, the run holds its invocation, and the claim names it.
-    - **Registration** is read from the run itself: its invocation, and that invocation's `start` entry in the ledger beside its try folder. The ledger's `run` entry isn't needed; its absence is reported (`ledgerRunEntry: missing`).
-    - **Export:** every run with an `x1` block exports, at least as a diagnostic return (step 59).
+    - **Replay and concurrency:** a second `run --try` for the same folder finds the claim and is refused, naming the claimed run if there is one. So is one for an invocation the ledger shows as ended. Of two at once, only the one whose `mkdir` succeeds goes on.
+    - **Setup is complete** when, and only when, all three of these hold, as one predicate, `X1RunSetup.setupComplete` (step 47):
+      - the run's `run.json` has an `x1` block naming its invocation and try folder;
+      - that folder's claim names this run;
+      - the ledger beside the folder holds that invocation's `ready` entry for this run.
+
+      The writer guards (item 9), `export` (step 59), X8 and §18.2 all use this predicate, and no other test.
+    - **Each interruption leaves a state the next try discloses** in `x1.tryLedger`, and none blocks a later try:
+      - **before the claim's run ID is written:** a claim with no ID, and no run;
+      - **after the ID, before `run.json` exists:** a claim naming a run that doesn't exist;
+      - **after `run.json`, before the ledger's `run` entry:** a run whose registration is read from the run itself (its invocation's `start` entry), with `ledgerRunEntry: missing`;
+      - **after a failed step:** a run, the failure entry, and `FAILED` in the try folder;
+      - **after `env.sh.pending` is written, before `ready`:** a run, setup incomplete, and no `env.sh`;
+      - **after `ready`, before `env.sh.pending` is renamed to `env.sh`:** setup complete, and `x1-status` writes the missing `env.sh` from the recorded state (step 49b).
+
+      So `env.sh` exists only for a try whose setup is recorded complete, and the owner's recovery reads that record, never the file's presence alone.
+    - **Export:** every run with an `x1` block exports: complete if `setupComplete` holds, otherwise as a diagnostic return (step 59).
 
 ### D-79: provenance, attempts, decisive records, coverage and the returns
 
@@ -579,59 +650,99 @@ CR would have failed at step 5a, while §18.1 required it to pass.
    **Eligible entries (H1; completed, J4):**
    - **A cell's own checks:** an entry counts only when its origin names this cell's case, condition, role and design, the platform the pair assigns to that role (its first device is the sender), the current nonce and this build. Any other entry is set aside as "wrong endpoint", "other nonce" or "other build".
    - **Device-level checks** (`local-network-prompt-recorded`, `local-network-denial-recorded`) are recorded once per device under `device-local-network`. They count by run, build and device, in every cell of that device (as O3).
-   - **Its own kind (J4; changed, U1):** a refusal check counts only entries from connections that carried its fault, by the report's `appliedFault` (below), never the device's configured fault. Any other is set aside as "wrong kind".
+   - **Injected faults and observed refusals (changed, V2; was "its own kind", J4, U1).** Two kinds of entry serve the refusal checks, each with its own rule:
+     - **an injected-fault entry,** from the faulting device, counts only from a connection whose `appliedFault` is the check's fault (see "The fault a connection carried", below);
+     - **an observed-refusal entry,** from the refusing or receiving device, counts only from a connection whose local `appliedFault` is `none`, so that the device's own fault can't confound it, and only for the refusal it observed: an identity outside its roster (Design B's verify block; for Design A, an inbound TLS failure, which counts only with the probe's listener status, item 8), or an oversize header refused before allocating. It carries its corroboration key, the refused identity's digest, the session code or Design A's raw status, through Finish, the device's export, `import-diagnostics`, the harness's pairing and the return (§11.2).
+
+     Any other entry is set aside as "wrong kind".
    - **E-1:** an entry counts when its origin names this case, the current attempt and this build.
 
-   **Interrupted is not failed (new, J5).** A receiver's echo that ends before 100 frames because the peer closed or the link failed is recorded as interrupted (`NOT_RUN_ENVIRONMENT`, "interrupted: <how>"). It is listed, and never decides. An echo that ends "done" with fewer frames, or with a protocol error (`harness-role-conflict`), stays FAIL. The sender's side is unchanged: an interrupted drive records no timing.
+   **Interrupted is not failed (J5).** A receiver's echo that ends before 100 frames because the peer closed or the link failed is recorded as interrupted (`NOT_RUN_ENVIRONMENT`, "interrupted: <how>"). It is listed, and never decides. An echo that ends "done" with fewer frames, or with a protocol error (`harness-role-conflict`), stays FAIL. An interrupted drive records no timing.
+
+   **Timing comes only from a completed exchange (new, V3).** `100-frames-timed` is recorded from a drive that finished its timed frames, whatever it sent after them (`done`, or the oversize header when it carries that fault), or from an echo that ended "done". 100 frames give PASS; fewer give FAIL, which is a genuine short completed exchange. A drive that ended by refusing the peer's oversize header records no timing entry at all, only its refusal, so the expected short report of the reverse direction (below) can't fail the cell. Nor can the faulting receiver's echo, which sent the header in place of its first reply, nor an echo that refused the sender's header, which records only that refusal, whatever it echoed before (`ProofTimedExchange.swift`: the faulting sender sends the header in place of `done`). So the receiver's timing comes only from a session in which neither side carries the oversize fault.
 
    **The refusal checks (H1; L2).** `unenrolled-identity-refused`, `unenrolled-operation-key-refused` and `oversize-header-refused` are separate required checks, each served by its own fault. Omitting any keeps that check open. `frames-within-1-mib-budget` stays informational, for the full 1 MiB frame only.
 
-   **The fault a connection carried (new, U1).** A configured unenrolled identity or operation key replaces the keys only of the connections this device dials; a connection it accepts uses its enrolled keys. The wrong exporter binding and the oversize header apply to both. Each report records the fault its connection actually carried (`appliedFault`, from `ProofConnectionFault`, step 5f) and its network role: `initiator` if this device dialed, `responder` if it accepted. The network role is unrelated to the cell's harness roles, `sender` and `receiver`, which name the records. A healthy session carries no fault and decides nothing about a refusal check, whether it arrives before or after the faulted one.
+   **The fault a connection carried (U1).** A configured unenrolled identity or operation key replaces the keys only of the connections this device dials; a connection it accepts uses its enrolled keys. The wrong exporter binding and the oversize header apply to both. Each report records the fault its connection actually carried (`appliedFault`, from `ProofConnectionFault`, step 5f) and its network role: `initiator` if this device dialed, `responder` if it accepted. The network role is unrelated to the cell's harness roles, `sender` and `receiver`, which name the records. A healthy session carries no fault and decides nothing about a refusal check, whether it arrives before or after the faulted one.
 
-   **Evidence of each refusal, from the code that produces it (changed, U2):**
-   - **`wrong-binding-refused` and `unenrolled-operation-key-refused`,** on the faulting device's record:
-     - **PASS** only on the peer's explicit negative verdict, a `verdict` frame holding exactly `0`, reported as `peer-verdict-negative` (step 12c);
-     - **FAIL** when that connection authenticated;
-     - **nothing decided** for a malformed verdict, any other frame in its place, or a receive that ended first. Each is reported as such (`malformed-verdict`, `unexpected-frame-<kind>`, `receive-interrupted`).
+   **The session layer's verdict outcomes (changed, V2).** Each side's report names how the peer's verdict ended the exchange, as one of five distinct outcomes:
+   - `peer-verdict-positive`: a `verdict` frame holding exactly `1`;
+   - `peer-verdict-negative`: exactly `0`;
+   - `malformed-verdict`: a `verdict` frame holding anything else;
+   - `unexpected-frame-<kind>`: another frame in its place;
+   - `receive-interrupted`: the receive ended first.
 
-     The refusing device's `transcript-signature-invalid` for the same attempt code is listed beside it. The attempt code is the session code both sides compute from the exporter and both hellos, before the verdicts.
-   - **`unenrolled-identity-refused`,** on the refusing device's record, because the faulting device's TLS error can't tell a refused enrollment from an unrelated TLS failure:
-     - **PASS** on the refusing device's own refusal, during the handshake, of an identity outside its roster: Design B's verify block refusing a pin no roster entry holds, or Design A's PSK selection given an identity no entry holds (steps 12f, 12g; A-24). It counts only when the faulting device's record shows it presented that identity (the same digest) under the same nonce;
-     - **FAIL** when the refusing device completed TLS with an identity outside its roster, and refused only at the session layer (`unknown-peer` after the handshake).
+   **Evidence of each refusal, from the code that produces it (U2; changed, V1, V2):**
+   - **`wrong-binding-refused` and `unenrolled-operation-key-refused`,** decided on the faulting device's record, from its injected-fault entry:
+     - **PASS** on `peer-verdict-negative`;
+     - **FAIL** when that connection authenticated: the peer's `peer-verdict-positive`, with this side's own check of the peer's signature passing;
+     - **nothing decided** for `malformed-verdict`, `unexpected-frame-<kind>` or `receive-interrupted`.
 
-     The faulting device's own TLS error is listed, and decides nothing.
-   - **`oversize-header-refused`,** on each receiving device's record. **PASS** on that device's own refusal of an oversize header before allocating, reported by the code that read the header (`ProofFrameReader`, step 5h): the receiver's echo ending `oversize-header-refused-before-allocation`, or the sender's drive ending the same way (step 12e). It counts only when the peer's record shows the header sent in the same session (the same session code). **FAIL** when the peer's record shows, in that session, a frame received back after the header: the receiving device read past it. A sending device's "connection ended after sending" is a receive interruption, not a refusal, and decides nothing.
+     The refusing device's `transcript-signature-invalid` for the same attempt code is listed beside a PASS. It isn't expected when the session authenticated, nor in an unfaulted control, where both sides authenticate.
+   - **`unenrolled-identity-refused`,** per direction, from the faulting device's injected-fault entry and the refusing device's evidence under the same nonce:
+     - **FAIL,** first and whatever follows, when the faulting device's report proves that TLS completed on the connection that carried `unenrolled-identity` (its TLS facts were read: `tlsCompleted`). A later session-layer refusal, an interruption, or a correct refusal later under the same nonce doesn't undo it (V2).
+     - **Design B: PASS** on the refusing device's observed-refusal entry, its verify block refusing a pin no roster entry holds (step 12g; A-24), corroborated by the faulting device's record of having presented that pin's digest under the same nonce. The check sits on the refusing device's record.
+     - **Design A** has no documented observation of the identity a listener rejected (V1): its PSK selection block runs on the dialing side with the listener's hint, and the metadata API exposes only the local PSKs. Its PASS therefore rests on the feasibility probe (item 8). Only if the probe establishes a signature, a TLS status on each end that an unenrolled identity produces and an unrelated handshake failure doesn't, can a cell pass. Then both ends must show it under the cell's nonce: the faulting device's injected-fault entry, failed before TLS completed with the dialer's status, and the listening device's observed inbound failure with the listener's status. Until then, and for good if the probe doesn't establish it, Design A's check is inconclusive.
+     - **A generic TLS failure, or a transport failure,** on either device, decides nothing (V1).
+   - **`oversize-header-refused`,** on each receiving device's record, from its observed-refusal entry:
+     - **PASS** on that device's own refusal of an oversize header before allocating, reported by the code that read the header (`ProofFrameReader`, step 5h), when the peer's record shows the header sent in the same session (the same session code);
+     - **FAIL** when the peer's record shows, in that session, a frame received back after the header;
+     - **nothing decided** by a sending device's "connection ended after sending".
 
-   **The oversize header in both directions (changed, U3).** In every cell and design, each device of the pair sends the header once, so each receiving device refuses one. The catalogue's pair and the harness roles stay as they are:
+   **The oversize header in both directions (U3).** In every cell and design, each device of the pair sends the header once, so each receiving device refuses one. The catalogue's pair and the harness roles stay as they are:
    - a sender carrying the fault sends the header after its timed exchange, as today;
-   - a receiver carrying it answers the sender's first echo request with the header, and the sender's drive refuses it before allocating, which ends that session's timing.
+   - a receiver carrying it answers the sender's first echo request with the header, and the sender's drive refuses it before allocating, which ends that session without timing (above).
 
    Each record needs its own refusal. A missing direction keeps the cell open.
 
    Interrupted entries are listed and never decide, as in J5.
 4. **N-1 matching.**
    - **The cell (new, L1):** the pair session's devices, in order, and its condition are the ones the catalogue fixes for the case (`NearbyPair`, `NearbyCondition`), and so are each record's `devices` and `condition`. This is checked when the nonce is issued (step 30) and again before crediting (step 53). A record that doesn't match is "not credited: not this cell's pair" or "… condition", and never decides.
-   - **Corroborated checks (new, U2, U3):** `unenrolled-identity-refused` and `oversize-header-refused` count on a device's record only with the matching entry in the peer device's record of the same nonce: the presented identity's digest, or the session code of the header that was sent. Without it the check is open, "uncorroborated".
+   - **Corroborated checks (U2, U3; changed, V1, V2):** an observed refusal counts only with the matching injected-fault entry in the peer device's record of the same cell and nonce: Design B's presented pin digest, or the session code of the header sent; for Design A, item 8's probe-established statuses on both sides. Evidence from another session, another nonce or another cell never corroborates. Without a match the check is open, "uncorroborated", and a matching refusal later under the same nonce can still pass it, unless a FAIL was proven first.
    - **The endpoint (new, J4):** a record's case, condition and design are the cell's; its platform is the one the pair session assigns to its role; and its harness role is its role. A record whose endpoint doesn't match is "not credited: wrong endpoint", and never decides, PASS or FAIL.
    - **For a PASS** (as revision 5), also: distinct devices, and a shared authenticated session.
    - **A FAIL needs only the cell and the endpoint.** A genuine failure on one device counts even when no shared session was established.
 5. **Crediting:** a record counts only from the run's qualified build for its platform, at the run's commit, in a current attempt, and, for N-1, with the cell's pair and condition and a matching endpoint (item 4).
-6. **Coverage (new).** X1 is complete only when each of these is decided, as PASS or FAIL:
-   - every E-2 case;
-   - every smoke row;
-   - every E-1 case on every platform;
-   - every N-1 cell of each design.
+6. **Coverage, decisive failures and the selection (changed, V4).** X1 is complete only when each of these is decided:
+   - every E-2 case and smoke row, PASS or FAIL;
+   - every E-1 case on every platform, PASS or FAIL;
+   - each design, as below.
 
-   Every other state keeps it open: waiting, evidence mismatch, pending qualification, unread test action, and tooling failure (J8). A design whose nine cells all pass keeps its eligibility, whatever the other design shows and however long the other stays open.
+   Every other state keeps X1 open: waiting, evidence mismatch, pending qualification, unread test action, tooling failure (J8), uncorroborated, and inconclusive.
+
+   - **A cell** passes for a design only when both roles' records pass, with every corroborated check corroborated and both oversize directions present (item 4, §12.5). It fails on any credited, matched FAIL. Otherwise it stays open, and an open cell is never turned into a pass or a failure.
+   - **A decisive failure** is a credited, cell-bound, endpoint-matched FAIL of a security check: a refusal check (the peer accepted a faulted session; TLS completed on an unenrolled-identity connection; an oversize header was read past), or Design A's forward-secret suite. No later nonce supersedes it. It decides its design as failed at once, so that design's remaining cells needn't be exercised; later records of that design are listed and change nothing. Every other FAIL (timing, reconnection, deduplication, permission, rejoin) can be superseded by a new nonce, as before, and fails its cell only if it still stands at closeout.
+   - **A design** is decided when it has passed all nine cells (eligible), when it has a decisive failure, or, at closeout, when one of its cells still fails. Any open cell otherwise keeps it undecided.
+   - **The selection follows `Handoff.md` §8:** a design is adopted only from a pass of all nine of its own cells, whatever the other design shows.
+     - **One eligible, the other failed:** the eligible one is adopted.
+     - **Both failed:** nothing is adopted, and a redesign goes to the owner as a plan revision.
+     - **Both eligible:** the choice between them is the owner's, recorded as a decision.
+     - **Either undecided:** N-1 isn't concluded, and nothing is adopted yet, even beside an eligible design. Going on without that design's decision, as when Design A's probe isn't established, is the owner's decision, as a plan revision (A-26).
+
+     N-1 is concluded when each design is decided.
 7. **Returns (changed).**
    - **Version 2:**
      - adds the named `x1` fields (§11);
      - aliases `results[].pairSession.{deviceID, peerDeviceIDs, sessionCodes, timedSessionCode, harnessNonce}` and `results[].attempt` per export;
      - records generation and test-plan changes when they happen;
-     - gives dispositions for the sheet's five assumptions (S-1–S-5) and for A-1–A-25, with a bounded, redacted observation for any recorded by hand;
+     - gives dispositions for the sheet's five assumptions (S-1–S-5) and for A-1–A-26, with a bounded, redacted observation for any recorded by hand;
      - records the owner's per-try test-plan repair disposition, and each action's own plan state (§11.2);
      - summarizes the initialized X1 runs at the same commit in the current harness home, and the try ledger kept by the start script (§11.2).
    - **Diagnostics** beyond the four exports are shared at the owner's discretion only.
+8. **The Design A feasibility probe (new, V1).** Before any Design A cell is exercised, the Mac and the iPhone, on shared Wi-Fi with Design A selected, run three probe cases, each under its own nonce. Each case fixes the configuration both devices carry, so that every connection in it, dialed or accepted, on either device, is of one kind:
+   - **`OV-NEAR-PROBE-A1`, the unenrolled identity:** both devices carry `unenrolled-identity`, with forward-secret suites. Every dial then offers an identity the listener doesn't hold;
+   - **`OV-NEAR-PROBE-A2`, an unrelated TLS failure:** no fault; the Mac's suite policy is diagnostic plain PSK and the iPhone's forward-secret only. The two lists share no suite (`DesignAPSKSuites.swift`), so every handshake fails on the cipher suite;
+   - **`OV-NEAR-PROBE-A3`, healthy:** no fault, and forward-secret suites on both.
+
+   Each device records each connection's network role, ending, layer, raw TLS status and `tlsCompleted` (step 12i), and each dial under `unenrolled-identity` the digest of the PSK identity it configured. A record whose configuration snapshot isn't its case's is set aside, "not this probe's configuration". Each case needs at least three dials from each device; `guide` says how to get them. The probe records' own checks decide nothing: step 53a reads their entries.
+   - **The signature is established** only if all of these hold:
+     - every A1 dial failed at the TLS layer, before TLS completed, with one and the same status: the dialer's status;
+     - every A1 inbound connection that either device recorded failed at the TLS layer with one and the same status, at least three on each device: the listener's status;
+     - neither status occurs among A2's dialed or inbound statuses;
+     - every A3 dial authenticated, so the pair, the roster and the network work.
+   - **Established,** the signature decides Design A's identity check in the cells (item 3). Its limit stays recorded (A-26): it shows that the refusal can be told apart from an unrelated handshake failure on both ends, not what the listener decided internally, and it corroborates by nonce, since no documented observation ties a listener's failure to one dial.
+   - **An A1 dial that completed TLS** is reported as such, and the signature isn't established. That isn't a cell's FAIL, so the sheet goes on to Design A's first cell, where the same event is a decisive failure (items 3, 6).
+   - **Otherwise not established,** Design A's identity check is inconclusive in every cell. The sheet stops before Design A's nine cells, and the question goes to the owner as a plan revision, since R2's requirement can't then be evidenced with the platform's documented API (A-26). Design A stays undecided, so N-1 isn't concluded and X1 stays open until that decision. Design B's cells don't depend on the probe.
 
 ## 5. Gate and order
 
@@ -650,7 +761,7 @@ Revision 7's request for a Git exception is withdrawn: no owner decision is need
 **Rules throughout** (`CONSTRICTION.md`, `Handoff.md` §4):
 - **Commits:** one file-level operation per commit, with code, documents and records in separate commits, using the message form `add:`, `change:`, `remove:` or `record:`, then the path in backticks, then ` — what changed (M1 X1, D-nn)`.
 - **No rewriting:** never amend, squash or rewrite a commit.
-- **Every committed version is checked before its commit,** and C4 compares each with what was checked. Each authored version is saved, write-once, as `x1/versions/step-<n>/v<j>/<path>`, and a corrected one as the next `v<j>`. Each CR attempt names the version it uses for every step, with its SHA-256, in a new manifest. CR builds from those bytes, and each commit copies them into place, checks their SHA-256 and stages exactly them (L7; changed, U9).
+- **Every committed version is checked before its commit,** and C4 compares each with what was checked. Each authored version is saved, write-once, as `x1/versions/step-<n>/v<j>/<path>`, and a corrected one as the next `v<j>`. Each CR attempt names the version it uses for every step, with its SHA-256, in a new manifest. CR builds from those bytes, and each commit copies them into place, checks their SHA-256 and stages exactly them (L7; changed, U9). Every phase that checks files, C1, CR, C2 and C3, writes its own write-once manifest of the exact bytes it checked, and C4 accepts a commit only for bytes that the phase which checked them lists (V7).
 - **Temporary files** go only under `.tmp/r2/<run>/`. They are never edited in place, overwritten or removed.
 - **Labels:** every check carries one.
 - **The UI test change:** `ProofSmokeUITests.swift` is an R2 file, so P-07 doesn't apply. Its assertions stay, and assertions and attachments are only added.
@@ -683,11 +794,12 @@ Revision 7's request for a Git exception is withdrawn: no owner decision is need
 | 12c | `Apps/Proof/Nearby/ProofSessionAuthentication.swift` | change |
 | 12d | `Apps/Proof/Keys/ProofDeviceKeys.swift` | change |
 | 12e | `Apps/Proof/Nearby/ProofTimedExchange.swift` | change |
-| 12f | `Apps/Proof/DesignA/DesignAParameters.swift` | change |
+| 12f | — | withdrawn (V1): `DesignAParameters.swift` stays unchanged |
 | 12g | `Apps/Proof/DesignB/DesignBParameters.swift` | change |
 | 12h | `Apps/Proof/Nearby/ProofSessionRunner.swift` | change |
 | 12i | `Apps/Proof/Nearby/ProofNearbyController.swift` | change |
 | 12j | `Apps/Proof/Nearby/NWConnectionFrameChannel.swift` | change |
+| 12k | `Apps/Proof/Results/ProofSessionEvidence.swift` | add |
 | 13 | `Apps/Proof/Results/ProofEvidenceMapping.swift` | change |
 | 14 | `Apps/Proof/Results/ProofCellAggregator.swift` | change |
 | 15 | `Apps/Proof/Results/ProofFetchCaseEvaluator.swift` | change |
@@ -731,10 +843,12 @@ Revision 7's request for a Git exception is withdrawn: no owner decision is need
 | 48 | `Harness/Sources/lisa-verify/HarnessInfo.swift` | change |
 | 49 | `Harness/Sources/lisa-verify/RunCommand.swift` | change |
 | 49a | `Harness/Sources/LisaVerifyKit/X1CLIPipeline.swift` | add |
+| 49b | `Harness/Sources/lisa-verify/X1StatusCommand.swift` | add |
 | 50 | `Harness/Sources/lisa-verify/X1CLICommand.swift` | add |
 | 51 | `Harness/Sources/lisa-verify/QuickstartCommand.swift` | change |
 | 52 | `Harness/Sources/lisa-verify/LisaVerifyCommand.swift` | change |
 | 53 | `Harness/Sources/LisaVerifyKit/VerifyX1Credit.swift` | add |
+| 53a | `Harness/Sources/LisaVerifyKit/X1DesignAProbe.swift` | add |
 | 54 | `Harness/Sources/LisaVerifyKit/VerifyReport.swift` | change |
 | 55 | `Harness/Sources/lisa-verify/ReportCommand.swift` | change |
 | 56 | `Harness/Sources/LisaVerifyKit/VerifyRedactor.swift` | change |
@@ -760,7 +874,7 @@ Revision 7's request for a Git exception is withdrawn: no owner decision is need
 
 **One deliberate duplication:** the fingerprint, in steps 4 and 33. C1.3's F4 executes both.
 
-**Step numbers** are revision 6's, so earlier cross-references hold. New steps are lettered (5a–5h, 12a–12j, 16a–16e, 28a, 43a, 46a, 46b, 49a), each committed right after its numbered neighbour. Steps 35, 36, 41, 47 and 48 keep their numbers and their places in the text, but are committed right after step 27, before their first callers (U9).
+**Step numbers** are revision 6's, so earlier cross-references hold. New steps are lettered (5a–5h, 12a–12k, 16a–16e, 28a, 43a, 46a, 46b, 49a, 49b, 53a), each committed right after its numbered neighbour; within 5a–5h, in the order 5a, 5b, 5c, 5e, 5f, 5g, 5d, 5h, each after what it uses (V7). Step 12f is withdrawn (V1). Steps 35, 36, 41, 47 and 48 keep their numbers and their places in the text, but are committed right after step 27, before their first callers (U9).
 
 ## 7. Steps
 
@@ -777,6 +891,8 @@ CR (§8) builds every intermediate tree of this order before the first commit.
 
 **Each version is kept (L7; changed, U9).** Every version a step commits is saved, write-once, as `x1/versions/step-<n>/v<j>/<path>` the moment it is authored. A corrected version is saved as the next `v<j>`, and nothing saved is ever edited. A file changed by two steps has a saved version for each: steps 13–15 and 12c hold both the old and the new functions, and steps 16a–16d don't hold the old ones; 12b and 16e likewise. The working tree ends with the later version. Each CR attempt `k` writes a new manifest, `x1/versions/manifest-<k>.tsv`, naming the version every step uses, with its SHA-256; the commits use the manifest of the CR attempt that passed. Each commit copies its step's version into the working tree, checks its SHA-256, and stages exactly that file.
 
+**Manifests per phase (new, V7).** Every phase that checks files writes, once and never again, a manifest of the exact bytes it checked, with each file's SHA-256 and the checks it ran on them: C1's of the final versions (`x1/manifests/C1-<k>.tsv`), CR's of each step's version (`x1/versions/manifest-<k>.tsv`), C2's of the documents, and C3's of each record version. A rerun writes the next `k`. C4 accepts a commit only for bytes that the phase which checked them lists, and a final version also needs C1's newest manifest to list it. If a CR correction changes a final version, the C1 checks that exercise that file run again on the new bytes and write C1's next manifest before any commit (CR item 6).
+
 **Shared checks before their callers (new, U9).** A step that adds a check or helper is committed before the first step that calls it. Steps 35, 36, 41, 47 and 48 are therefore committed right after step 27, ahead of steps 30, 32, 39, 42, 44 and 46, which call them; their text stays in place below. Two later integrations are concrete steps: step 60's catalogue fills the pairing that step 29 checks (until then `pair-session` refuses X1 cells for want of one), and step 52 registers every new command at once.
 
 **The app and the project**
@@ -785,14 +901,14 @@ CR (§8) builds every intermediate tree of this order before the first commit.
 4. `add: Apps/Proof/Results/ProofBundleFingerprint.swift`: D-78 item 2. It is portable.
 5. `add: Apps/Proof/Results/ProofBuildIdentity.swift`: the identity file and the fingerprint, each read once.
 
-**Steps 5a–5h,** committed after step 5 and before step 6:
+**Steps 5a–5h,** committed after step 5 and before step 6, in the order 5a, 5b, 5c, 5e, 5f, 5g, 5d, 5h, so that each comes after what it uses (changed, V7):
 - **5a.** `change: Apps/Proof/Results/ProofCellCheck.swift` (H1; changed, J1): a new case `unenrolledOperationKeyRefused` (`unenrolled-operation-key-refused`), in `required(for:)` for each design. `unenrolledRefused` keeps its name and its raw value `unenrolled-identity-refused`, now for the unenrolled identity only, so `ProofFaultInjection.swift` still compiles. A second new case, `oversizeHeaderRefused` (`oversize-header-refused`), is required for each design too (L2).
 - **5b.** `change: Apps/Proof/Nearby/ProofFaultInjection.swift` (H1): `check` maps `unenrolledOperationKey` to `unenrolledOperationKeyRefused`; `unenrolledIdentity` keeps `unenrolledRefused`; and `oversizeFrameHeader` maps to `oversizeHeaderRefused` instead of `framesWithinBudget` (L2). It still has no imports.
 - **5c.** `add: Apps/Proof/Nearby/ProofEchoOutcome.swift` (new, J5): a portable function, with no imports, that classifies a receiver's echo by its frame count and `endedBy`, given the role-conflict code: PASS, FAIL or interrupted (D-79 item 3).
-- **5d.** `add: Apps/Proof/Nearby/ProofRefusalEvidence.swift` (L2; changed, U1–U3): a portable function, with no imports, that decides a refusal check from a report's facts: the fault its connection carried, whether that connection authenticated or completed TLS, how it ended (step 5g), and the identity digests and session codes used for corroboration. It returns PASS, FAIL, nothing decided, or awaiting the peer's corroboration, by D-79 item 3's rules.
+- **5d.** `add: Apps/Proof/Nearby/ProofRefusalEvidence.swift` (L2, U1–U3; changed, V2): a portable function, with no imports, that decides a refusal check from a report's facts. Those are: the kind of entry (injected fault or observed refusal); the fault its connection carried; whether that connection authenticated or completed TLS; its verdict outcome and ending (step 5g, committed before it); and the corroboration keys. It returns PASS, FAIL, nothing decided, or awaiting the peer's corroboration, by D-79 item 3's rules.
 - **5e.** `add: Apps/Proof/Nearby/ProofSessionIdentity.swift` (new, U2): a portable protocol for what the session layer needs of this device, its device ID and operation signer, so that `ProofSessionAuthentication` runs on Linux with a software signer.
 - **5f.** `add: Apps/Proof/Nearby/ProofConnectionFault.swift` (new, U1): a portable function giving the fault a connection carries, from the configured fault and whether this device dialed the connection (D-79 item 3).
-- **5g.** `add: Apps/Proof/Nearby/ProofSessionEnding.swift` (new, U2): a portable mapping from how a session ended to the report's fields. It covers the session layer's thrown refusals (an explicit negative verdict, a malformed verdict, an unexpected frame), a receive that ended first, the timed exchange's ending, and the transport's failure, as `tls` with its status or `transport`. The runner and the controller use it (steps 12h, 12i).
+- **5g.** `add: Apps/Proof/Nearby/ProofSessionEnding.swift` (U2; changed, V2, V7): a portable mapping from how a session ended to the report's fields. It names D-79 item 3's five verdict outcomes, the timed exchange's endings, and the transport's failure, as `tls` with its raw status or `transport`. It reads a session-layer refusal by its code text, so it needs nothing from step 12b. The runner and the controller use it (steps 12h, 12i).
 - **5h.** `add: Apps/Proof/Nearby/ProofFrameReader.swift` (new, U2): the header-first receive, over a closure that reads exactly `n` bytes. It parses the header with `NearbyFrameHeader.parse`, refusing an oversize or unknown header before reading any payload, then reads exactly the payload the header announced. `NWConnectionFrameChannel` uses it (step 12j), and so does C1.3's in-memory channel, so the refusal before allocation is the same code on both.
 
 6. `add: Apps/Proof/Results/ProofEvidenceOrigin.swift`: D-79 item 1's origin, including the configuration snapshot and the attempt. It is portable.
@@ -813,16 +929,22 @@ CR (§8) builds every intermediate tree of this order before the first commit.
     - **`Check`:** `decidedBy` and `ignored` (D-78 item 10).
     - **`pairSession`:** `deviceID`, `peerDeviceIDs` and `timedSessionCode`.
 
-**Steps 12a–12j,** committed after step 12 and before step 13, in this order (L2; extended, U1–U3):
-- **12a.** `change: Apps/Proof/Nearby/ProofSessionReport.swift`: optional fields, defaulting to `nil`: `appliedFault`; `attemptCode`; `ending` (step 5g); `failureLayer` (`tls` or `transport`) and `tlsStatus`; `presentedIdentityDigest`, on a dialed connection under the unenrolled identity; and the timed exchange's oversize facts: sent, refused before allocation, or ended after sending.
+**Steps 12a–12k,** committed after step 12 and before step 13, in this order (L2; extended, U1–U3, V1–V3):
+- **12a.** `change: Apps/Proof/Nearby/ProofSessionReport.swift`: optional fields, defaulting to `nil`:
+  - `appliedFault`, `attemptCode`, `verdictOutcome` (D-79 item 3's five) and `tlsCompleted`;
+  - `ending` (step 5g), `failureLayer` (`tls` or `transport`) and the raw `tlsStatus`;
+  - `presentedIdentityDigest`, on a dialed connection under the unenrolled identity: the configured PSK identity's (Design A) or the presented certificate's pin (Design B);
+  - `observedRefusal`: the kind and key of a refusal this side observed with no fault of its own;
+  - the timed exchange's endings: completed, refused the peer's oversize header, sent the header, or ended after sending.
 - **12b.** `change: Apps/Proof/Nearby/ProofSessionRefusal.swift`: the cases `peerVerdictNegative` (`peer-verdict-negative`), `malformedVerdict` (`malformed-verdict`) and `receiveInterrupted` (`receive-interrupted`). `refusedByPeer` stays until step 16e.
-- **12c.** `change: Apps/Proof/Nearby/ProofSessionAuthentication.swift`: a portable `run(on:role:exporter:identity:tlsPeer:appliedFault:)` beside the old one, which stays until step 16d. It takes the exporter's bytes instead of `ProofTLSSessionFacts`, and a `ProofSessionIdentity` instead of `ProofDeviceKeys`. It computes the attempt code before the verdicts, and returns it with any refusal. It throws `peerVerdictNegative` for `verdict [0]`, `malformedVerdict` for a verdict frame holding anything else, `unexpectedFrame` for another frame, and `receiveInterrupted` when the receive ends first.
+- **12c.** `change: Apps/Proof/Nearby/ProofSessionAuthentication.swift`: a portable `run(on:role:exporter:identity:tlsPeer:appliedFault:)` beside the old one, which stays until step 16d. It takes the exporter's bytes instead of `ProofTLSSessionFacts`, and a `ProofSessionIdentity` instead of `ProofDeviceKeys`. It computes the attempt code before the verdicts, and returns it with any refusal. It throws `peerVerdictNegative` for `verdict [0]`, `malformedVerdict` for a verdict frame holding anything else, `unexpectedFrame` for another frame, and `receiveInterrupted` when the receive ends first; an exchange that authenticates reports `peer-verdict-positive` (V2).
 - **12d.** `change: Apps/Proof/Keys/ProofDeviceKeys.swift`: conforms to `ProofSessionIdentity`.
 - **12e.** `change: Apps/Proof/Nearby/ProofTimedExchange.swift` (U2, U3):
   - `echo` takes `sendOversizeHeader`, defaulting to `false`: a receiver carrying the fault answers the first echo request with the oversize header, then waits for the connection to end;
-  - `drive` refuses an oversize header it receives before allocating, through the channel's header check, and returns its report, timing cut short, with `refusedOversizeHeaderBeforeAllocation`, instead of throwing;
-  - after sending the header itself, `drive` reports "ended after sending", never a refusal by the peer.
-- **12f.** `change: Apps/Proof/DesignA/DesignAParameters.swift`: the PSK selection probe also reports whether the offered identity matches an entry, with the identity's SHA-256 digest (A-24).
+  - `drive` refuses an oversize header it receives before allocating, through the channel's header check, and returns its report, with `refusedOversizeHeaderBeforeAllocation`, instead of throwing. That report ends "refused the peer's oversize header", so it records no timing (D-79 item 3; changed, V3);
+  - after sending the header itself, `drive` reports "ended after sending", never a refusal by the peer;
+  - each report names its ending (completed, refused the peer's oversize header, sent the header, or ended after sending), which D-79 item 3's timing rule reads (V3).
+- **12f.** Withdrawn (V1). Apple documents the PSK selection block as run by the client, with the server's hint (`SecProtocolOptions.h`), so it can't observe the identity a listener rejects. `DesignAParameters.swift` stays unchanged, and Design A's evidence comes from the probe (D-79 item 8).
 - **12g.** `change: Apps/Proof/DesignB/DesignBParameters.swift`: the verify block reports a refusal with the presented leaf's pin digest (A-24).
 - **12h.** `change: Apps/Proof/Nearby/ProofSessionRunner.swift`:
   - it takes the connection's applied fault (step 5f), defaulting to the configured fault so that step 12i compiles;
@@ -831,14 +953,15 @@ CR (§8) builds every intermediate tree of this order before the first commit.
   - it passes the oversize fault to `echo` as well as to `drive`.
 - **12i.** `change: Apps/Proof/Nearby/ProofNearbyController.swift` (L2; changed, U1, U2):
   - it computes each connection's applied fault with `ProofConnectionFault`, and passes it to the runner and into its `.failed` reports;
-  - its `.failed` path (`:317-326`) records the ending through step 5g, `tls` with its status or `transport`;
-  - a dial under the unenrolled identity records `presentedIdentityDigest`;
-  - the PSK and verify-block observations (steps 12f, 12g) reach a new optional callback, `onIdentityRefused`, which `ProofModel` wires in step 16.
+  - its `.failed` path (`:317-326`) records the ending through step 5g, `tls` with its raw status or `transport`, for accepted and dialed connections alike, which the Design A probe compares (D-79 item 8);
+  - a dial under the unenrolled identity records `presentedIdentityDigest`: the PSK identity it configured (Design A) or the pin of the certificate it presented (Design B);
+  - the verify-block observation (step 12g) reaches a new optional callback, `onIdentityRefused`, with the connection's local `appliedFault`, which `ProofModel` wires in step 16. Design A has no such observation (V1).
 - **12j.** `change: Apps/Proof/Nearby/NWConnectionFrameChannel.swift`: `receive()` uses `ProofFrameReader` (step 5h), keeping its idle timer.
+- **12k.** `add: Apps/Proof/Results/ProofSessionEvidence.swift` (new, V3, V7): the portable core of the session mapping. From a session report, its applied fault and the configuration snapshot, it produces evidence drafts: the check, its status, the observed text, the kind of entry (injected fault or observed refusal) and the corroboration key. It applies `ProofRefusalEvidence`, `ProofEchoOutcome` and D-79 item 3's timing rule, and comes after step 12a, whose report fields it reads. Step 13's mapping wraps each draft in a `ProofEvidenceEntry` with its origin, and C1.3 executes this file on Linux.
 
 13. `change: Apps/Proof/Results/ProofEvidenceMapping.swift`: a new function beside each existing one, taking the origin and configuration snapshot it is given and reading no live context. The old functions stay until step 16a (J1).
-    - **The receiver's echo** goes through `ProofEchoOutcome` (step 5c), so an interrupted exchange is recorded as interrupted (J5).
-    - **Refusals** go through `ProofRefusalEvidence` (step 5d), reading each report's `appliedFault` and `ending` (U1, U2). A new function turns `onIdentityRefused` observations into this device's `unenrolled-identity-refused` entries, carrying the refused digest. The oversize check comes from this device's own refusal, and a "sent" entry is recorded for the peer's corroboration (U3). `frames-within-1-mib-budget` keeps only the full 1 MiB frame.
+    - **Session reports** go through `ProofSessionEvidence` (step 12k), the same code C1.3 executes. The echo (J5), the refusals (U1–U3, V2) and the timing rule (V3) are decided there; this file only wraps each draft with its origin.
+    - **`onIdentityRefused` observations** become this device's observed-refusal entries for `unenrolled-identity-refused`, carrying the refused digest and the local `appliedFault` (V2). The oversize check comes from this device's own refusal, and a "sent" entry is recorded for the peer's corroboration (U3). `frames-within-1-mib-budget` keeps only the full 1 MiB frame.
 14. `change: Apps/Proof/Results/ProofCellAggregator.swift`: a new `nearbyRecord` taking the origin calls `ProofCellEvaluation`, and its record carries the new fields, including each check's `decidedBy` and `ignored`. The old `nearbyRecord`, with its `matching.last?.status` (`:24`), stays until step 16b.
 15. `change: Apps/Proof/Results/ProofFetchCaseEvaluator.swift`: a new `record` taking the origin calls `ProofFetchEvaluation`. The old one, with its `matching.last?.status` (`:39`), stays until step 16c.
 16. `change: Apps/Proof/App/ProofModel.swift`
@@ -882,6 +1005,7 @@ CR (§8) builds every intermediate tree of this order before the first commit.
     - **`--design A|B`** is required for an X1 case.
     - **`--run`** is required for an X1 case, and the run must have an `x1` block. Without them the command refuses, with "X1 needs `--run <run-id>` from the start script (§9.1)", and creates nothing.
     - **The pair and condition (new, L1)** come from the catalogue's case. For an X1 cell, `--devices` and `--condition` may be left out; if given, they must equal the cell's. The printed roles follow the catalogue's order, the first device sending.
+    - **The probe cases (new, V1):** `OV-NEAR-PROBE-A1`–`A3` take `--design A` only, and print the configuration each device must carry (D-79 item 8).
     - **Other paired cases** behave as today.
 31. `add: Harness/Sources/LisaVerifyKit/VerifyAttempt.swift`: E-1's attempt nonces (`attempts.jsonl`, append-only).
 32. `add: Harness/Sources/lisa-verify/AttemptCommand.swift`: `attempt <run-id> <case> --device <mac|iphone|ipad>`, for E-1 cases. It prints a fresh nonce to enter in the Results tab's nonce field.
@@ -903,15 +1027,15 @@ CR (§8) builds every intermediate tree of this order before the first commit.
 37. `add: Harness/Sources/LisaVerifyKit/VerifyBuildLog.swift`: judges a log, as revision 5, plus:
     - **Failed logs (D-78 item 5):** an xcodebuild log with a non-zero exit status or `** … FAILED **`, or a window export whose last line starts "Build failed", is classified as a compile or link failure or a failure outside compiling. The first errors are kept as repository-relative `file:line`.
     - **The destination fallback (D-78 item 7):** for an iPhone or iPad xcodebuild log with empty device fields, the invocation's `id` binds. For a window export with empty device fields, the log is recorded as blocked.
-    - **Attribution and class (D-78 item 5; changed, U5):** item 5's one rule, `x1-cli`, then `log-paths`, else `unresolved`, applied to every log; the class (compile or link failure, failure outside compiling, or success) is read separately from the log's content.
+    - **Ownership, destination and class (D-78 item 5; U5, changed, V5):** item 5's three findings, each separately. Ownership is checked against every `x1-cli` action record first, by path and SHA-256, and a mismatch is refused before any path fallback; then `log-paths`, else `unresolved`. The destination comes from the identity line, `x1-cli`'s record or the invocation, or, on the Mac, from a `macosx` build in the Mac's folder. The class comes from the content alone.
 38. `add: Harness/Sources/LisaVerifyKit/VerifyTestRunFile.swift`
     - **The plan check:** as before.
     - **The folder (changed, L3):** the file must sit in `Build/Products/`, the parent of the configuration folder that holds the log's `CodeSign …/LisaProof.app`, under the build's `--derived-data` folder (D-78 item 14).
     - **Its reach:** it is used for plan resolution only.
-    - **The action's plan evidence (H5; changed, U6):** the properties D-78 item 15 lists for a `.xctestrun`, each compared with HEAD's plan file and recorded as `matches`, `differs` or `unavailable`. A plan edited in one of them before the build, and restored later, shows here; an edit to any other option doesn't.
+    - **The action's plan evidence (H5, U6; changed, V5):** the properties D-78 item 15 lists for a `.xctestrun`, each compared with the expected value that item names, after its normalization, and recorded as `matches`, `differs` or `unavailable`. A plan edited in one of them before the build, and restored later, shows here; an edit to any other option doesn't.
 39. `add: Harness/Sources/lisa-verify/AttachBuildCommand.swift`: `attach-build <run-id> <case> --log <file> --derived-data <dir> [--exit-status <n>] [--device <UDID>]` (changed, J7).
     - **Finding the products (changed, L3):** the harness takes the product from the log's `CodeSign …/LisaProof.app` path, which must lie under `--derived-data`, wherever Xcode nested it (A-14). It looks for the `.xctestrun` in `Build/Products/`, the parent of the product's configuration folder (D-78 item 14), and needs exactly one there for the case's plan; none or several is a refusal that lists them. The owner types no glob.
-    - **This try (L3; changed, U5):** `--derived-data` must lie in the device's own folder inside this run's try folder. The log is attributed by D-78 item 5's rule alone, and an accepted build also needs its identity line (item 13).
+    - **This try (L3, U5; changed, V5):** `--derived-data` must lie in the device's own folder inside this run's try folder. The log gets D-78 item 5's three findings alone, and an accepted build also needs its identity line (item 13).
     - **The fingerprint at attachment (new, L3):** for an accepted build it computes the product's fingerprint (D-78 item 2) and stores it in the build record.
     - **A failed build** needs no product and no `.xctestrun`.
     - **One build per device per run:** a second is refused.
@@ -933,7 +1057,7 @@ CR (§8) builds every intermediate tree of this order before the first commit.
 
     **Which action a bundle belongs to** is step 43a's job.
 
-    **The plan evidence (H5; changed, U6):** the properties D-78 item 15 lists for a bundle, each compared with HEAD's plan.
+    **The plan evidence (H5, U6; changed, V5):** the properties D-78 item 15 lists for a bundle, the tests run included, each compared with the expected value that item names, after its normalization.
 
     **The start time (new, U4):** the bundle's own record of when its test action started (A-20), kept as `startedAt`.
 
@@ -960,7 +1084,7 @@ CR (§8) builds every intermediate tree of this order before the first commit.
 - **46a.** `change: Harness/Sources/lisa-verify/ImportDiagnosticsCommand.swift`: on an X1 run, it refuses a run whose setup didn't reach `ready`, refuses a file whose records name another run, and samples the checkout (step 36). Imports into other runs behave as today.
 - **46b.** `change: Harness/Sources/lisa-verify/ObserveCommand.swift`: on an X1 run, the same `ready` check and sample. An observation of an X1 case is kept as a note that decides nothing (R1). Other runs behave as today.
 
-47. `add: Harness/Sources/LisaVerifyKit/X1RunSetup.swift`, committed right after step 41 (U9): D-78 item 9's checks, as pure functions. They include the try registration and the claim that `run` makes (D-78 item 16, U7), the `ready` check every X1 evidence writer makes (L6, U8), and the reading of the ledger that registration and export share.
+47. `add: Harness/Sources/LisaVerifyKit/X1RunSetup.swift`, committed right after step 41 (U9): D-78 item 9's checks, as pure functions. They include the try registration and the claim that `run` makes (D-78 item 16, U7); `setupComplete`, the one predicate the writer guards, `export`, X8 and the sign-off use (L6, U8, V6); and the reading of the ledger, the claims and the interruption states that registration, `x1-status` and export share.
 48. `change: Harness/Sources/lisa-verify/HarnessInfo.swift`, committed right after step 47 (U9): `lisa-verify 2 (R2 M1, D-78, D-79)`, `headCommit()`, and the `git status` and `git rev-parse` reader the X1 commands share.
 49. `change: Harness/Sources/lisa-verify/RunCommand.swift`
     - **X1 setup** applies whenever a device run's selection holds any X1 case, whatever selected it: `--session`, `--area` or `--case`.
@@ -969,8 +1093,9 @@ CR (§8) builds every intermediate tree of this order before the first commit.
     - **`--dry-run`** makes the same checks, `--try` and registration included, claims nothing and writes nothing.
     - **`--run-id-file <file>` (new, J7)** writes the new run's ID to a new file, refusing an existing one, for the start script.
 
-**Step 49a,** committed after step 49 and before step 50:
+**Steps 49a and 49b,** committed after step 49 and before step 50:
 - **49a.** `add: Harness/Sources/LisaVerifyKit/X1CLIPipeline.swift` (new, J10): `x1-cli`'s sequence and its failure handling, over an `X1Tools` protocol (build, test and read a bundle) and a run store. Step 50 adapts the real tools to it. The kit tests S10, S11 and B11 drive it with fakes and a synthetic store.
+- **49b.** `add: Harness/Sources/lisa-verify/X1StatusCommand.swift` (new, V6): `x1-status --try <folder>` reports a try's recorded state from the ledger, the claim and the run: complete; or which interruption state of D-78 item 16 it is in, with its run if one exists. For a complete setup whose `env.sh` is missing, it writes it from the recorded state. For an incomplete one with a run, it prints §9.5's diagnostic export command. It writes nothing else, and it is the owner's recovery tool (§9.1).
 
 50. `add: Harness/Sources/lisa-verify/X1CLICommand.swift` (new): `x1-cli <run-id> <mac|iphone|ipad> --try <dir> [--udid <UDID>] [--tests-only]`, the command-line path in one command, through step 49a's pipeline. `--tests-only` runs steps 4–5 again against the run's accepted build for the device, whether built in the window or by `x1-cli`. It writes a new bundle and log as `<dir>/<device>/results/test-<k>.*`, with the next unused `k`, and changes nothing already there. It is refused without an accepted build and a ready preflight.
     - **The folder:** without `--tests-only`, it creates `<dir>/<device>`, and refuses if it exists.
@@ -980,7 +1105,7 @@ CR (§8) builds every intermediate tree of this order before the first commit.
       3. `preflight`;
       4. `xcodebuild test-without-building`, with `-resultBundlePath <dir>/<device>/results/test-1.xcresult`;
       5. `read-xcresult`.
-    - **The action record:** before step 1 it writes the action record of D-78 item 5, and after the build the log's SHA-256, so that its log is attributed `x1-cli` whatever it contains (H4, U5).
+    - **The action record:** before step 1 it writes the action record of D-78 item 5, holding the destination it passes (`id=<UDID>`, or `platform=macOS`), and after the build the log's SHA-256. Its log is therefore owned by `x1-cli` whatever it contains, and its destination is the one recorded (H4, U5, V5).
     - **A failed test action (changed, H4):** when step 4 exits non-zero, `x1-cli` still runs step 5 on the bundle path it named, if a readable bundle is there, and records the run as `failed` or `crashed`. Only then does it stop.
     - **No readable bundle:** it records a smoke record with `outcome: unresolved-tooling`, `attribution: x1-cli`, plan state `unavailable`, the command line, the exit status and the bundle path's state (absent or unreadable). That differs from `failed`, which is an observed test failure. An unreadable bundle at that path is recorded as step 43a records one, so a rescan doesn't list it as unread (L4). The record's reference time is the invocation's end (U4).
     - **On the first failure,** it records the failure, writes `<dir>/<device>/FAILED` with the step and status, stops, and exits non-zero.
@@ -989,7 +1114,11 @@ CR (§8) builds every intermediate tree of this order before the first commit.
     - §9.1's checked line, with this checkout's HEAD in place of `<commit>` (L5);
     - then `swift run lisa-verify pair-session OV-NEAR-MI-01 --devices mac,iphone --condition shared-wifi --design A --run <run-id>`.
 52. `change: Harness/Sources/lisa-verify/LisaVerifyCommand.swift`: registers the new commands.
-53. `add: Harness/Sources/LisaVerifyKit/VerifyX1Credit.swift`: §12's rules, including the cell's pair and condition (§12.3, L1), the N-1 endpoint (§12.3, J4), the corroborated checks and both oversize directions (D-79 items 3–4, U2, U3), the smoke row's unread bundles (§12.2, J8), and the resolution of unresolved runs by time (§12.2, L4, U4); §13's dispositions; coverage; and other tries. It reads the records' entries from the imported evidence files, since corroboration pairs entries across the two devices. It receives the catalogue's cases from its caller, since the kit can't import the catalogue.
+53. `add: Harness/Sources/LisaVerifyKit/VerifyX1Credit.swift`: §12's rules, including the cell's pair and condition (§12.3, L1), the N-1 endpoint (§12.3, J4), the corroborated checks and both oversize directions (D-79 items 3–4, U2, U3), the smoke row's unread bundles (§12.2, J8), and the resolution of unresolved runs by time (§12.2, L4, U4); the injected and observed entries' rules (D-79 item 3, V2); decisive failures and each design's decision (D-79 item 6, V4); §13's dispositions; coverage; and other tries. It reads the records' entries from the imported evidence files, since corroboration pairs entries across the two devices. It receives the catalogue's cases from its caller, since the kit can't import the catalogue.
+
+**Step 53a,** committed after step 53 and before step 54:
+- **53a.** `add: Harness/Sources/LisaVerifyKit/X1DesignAProbe.swift` (new, V1): evaluates the probe cases `OV-NEAR-PROBE-A1`–`A3` by D-79 item 8, from the entries of their imported evidence files. It sets aside an entry whose configuration snapshot isn't its case's, classifies each connection by its case and network role, and gives the probe's verdict: established, not established, or TLS completed under an unenrolled identity, with the dialer's and the listener's statuses and the counts behind them. Step 53 uses an established signature in Design A's identity check.
+
 54. `change: Harness/Sources/LisaVerifyKit/VerifyReport.swift`: X1 owner cases through `VerifyX1Credit`, rescanning each device's folders for unread bundles (step 43a). Every other case as today.
 55. `change: Harness/Sources/lisa-verify/ReportCommand.swift`.
 56. `change: Harness/Sources/LisaVerifyKit/VerifyRedactor.swift`: paths, device identifiers, other 40-hexadecimal strings, signing identities, and the run's sensitive register.
@@ -1001,13 +1130,13 @@ CR (§8) builds every intermediate tree of this order before the first commit.
     - **`--device`** scopes the export.
     - **The checkout** is sampled at export (step 36).
     - **Every initialized run exports (changed, L6, U7, U8).** A run with an `x1` block always exports. Its registration is read from the run itself: its invocation's `start` entry in the ledger beside its recorded try folder (D-78 item 16). `--try-root` is needed only if that folder has moved.
-      - **A complete return:** a run that is registered and `ready`.
+      - **A complete return:** a run for which `setupComplete` holds (D-78 item 16, V6).
       - **A diagnostic return:** any other run. It carries `x1.setup.complete`, false for an unfinished setup, with its failed step; its registration (`registered` or `unverified`) and `ledgerRunEntry` (`present` or `missing`); and every fact it lacks as `unavailable`. It never supports the sign-off.
     - **The repair disposition** is required for a complete return (W4). A diagnostic return without it records `unavailable` (U8).
     - **`x1.tryLedger`** lists every invocation in the try root's ledger, whatever its commit, aliasing the other commits (root-wide history, H5, U8). **`x1.otherTries`** lists the other initialized X1 runs at the same commit in the current harness home.
     - **Unread bundles** are rescanned at export (step 43a).
     - **A synthetic store** is refused (D-78 item 11).
-60. `change: Harness/Sources/LisaVerifyCases/X1Catalogue.swift`: E-2's steps and evidence; each nearby cell's `pairing`, from `NearbyPair.devices` and `NearbyCondition` (L1); the nearby steps with `--design` and `--run`, the two unenrolled refusals named as separate checks, with the unenrolled faults applying to the sessions the faulting device starts (U1), and the oversize exercise as its own check, in both directions (L2, U3); E-1's steps with `attempt`.
+60. `change: Harness/Sources/LisaVerifyCases/X1Catalogue.swift`: E-2's steps and evidence; each nearby cell's `pairing`, from `NearbyPair.devices` and `NearbyCondition` (L1); the nearby steps with `--design` and `--run`, the two unenrolled refusals named as separate checks, with the unenrolled faults applying to the sessions the faulting device starts (U1), and the oversize exercise as its own check, in both directions (L2, U3); the Design A probe cases `OV-NEAR-PROBE-A1`–`A3` (pair `mac,iphone`, shared Wi-Fi, Design A only), each with the fault and suite policy both devices carry, and steps that obtain three dials from each device (V1); E-1's steps with `attempt`.
 61. `add: Harness/scripts/x1-start-try.sh` (new): §9.1's one-command try setup. It begins with `set -euo pipefail`, and traps `ERR`. Once its try folder exists, **each step** is logged to a new file in it; the first failure stops the script (`FAILED`, below).
     - **How it is run (H3; changed, L5):** from the owner's main checkout, from the named commit itself, never from the main checkout's working tree, with each part checked before the next (§9.1): `SCRIPT="$(git show <commit>:Harness/scripts/x1-start-try.sh)" && ENV_FILE="$(bash -c "$SCRIPT" x1-start-try <n> <commit>)" && [ -n "$ENV_FILE" ] && source "$ENV_FILE"`. It doesn't rely on its own path.
     - **Its output (new, L5):** everything goes to standard error and the step logs, except one line on standard output at the very end, after `env.sh` and the `ready` entry are written: the absolute path of that `env.sh`. A failure prints nothing on standard output, so the owner's line sources nothing.
@@ -1023,7 +1152,7 @@ CR (§8) builds every intermediate tree of this order before the first commit.
       5. `swift run lisa-verify run --mode device --session X1 --try <try folder> --run-id-file <try folder>/run-id`, which claims the try's one run and appends the ledger's `run` entry itself (D-78 item 16; J7, L6, U7); the script reads the ID from that file;
       6. `(cd Apps && xcodegen generate --spec project.yml)`;
       7. `swift run lisa-verify record-generation <run>`.
-    - **At the end (H3, J7; changed, L5)** it writes `<try folder>/env.sh`, holding exactly three lines, each value in POSIX single quotes (a `'` written as `'\''`), so that bash, zsh and dash read it alike: `cd '<worktree>'`, `RUN='<run-id>'` and `TRY='<try folder>'`. It appends `{invocation, step: "ready", run}` to the ledger, and only then prints the `env.sh` path on standard output.
+    - **At the end (H3, J7, L5; changed, V6)** it writes `<try folder>/env.sh.pending`, holding exactly three lines, each value in POSIX single quotes (a `'` written as `'\''`), so that bash, zsh and dash read it alike: `cd '<worktree>'`, `RUN='<run-id>'` and `TRY='<try folder>'`. It appends `{invocation, step: "ready", run}` to the ledger, renames `env.sh.pending` to `env.sh`, and only then prints the `env.sh` path on standard output. So `env.sh` exists only once setup is recorded complete (D-78 item 16).
     - **It uses only bash 3.2 features** (A-17).
 
 ### C1 and CR
@@ -1032,7 +1161,7 @@ CR (§8) builds every intermediate tree of this order before the first commit.
 
 ### D. Documents (after B's commits)
 
-63. `change: Harness/docs/SETUP-APPLE.md`: §9's sheet replaces §2's build-and-install steps, §4's session steps and §7's return. §3's proof roster, once per installation and with the Design B identity, stays word for word, as §9.3's first part (L5). §9.5's diagnostic export of a try whose setup failed is new (U8). §1, §5 and §6 stay.
+63. `change: Harness/docs/SETUP-APPLE.md`: §9's sheet replaces §2's build-and-install steps, §4's session steps and §7's return. §3's proof roster, once per installation and with the Design B identity, stays word for word, as §9.3's first part (L5). §9.5's diagnostic export of a try whose setup failed is new (U8), and so are §9.3's Design A probe (V1) and §9.1's recovery through `x1-status` (V6). §1, §5 and §6 stay.
 64. `change: Harness/docs/RESULTS.md`: the fields, the records, §11's return and §12's rules, the new checks `unenrolled-operation-key-refused` and `oversize-header-refused` (L2), and each check's `decidedBy` and `ignored`.
 65. `change: Harness/docs/PAIRED-SESSIONS.md`: a nonce per design pass, `--run` required, roles and platforms, the session binding, and the decisive records.
 66. `change: Harness/README.md`: the command table (§14).
@@ -1086,12 +1215,29 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
 1. **[Linux-stand-in] The `Handoff.md` §7.3 type-check,** over every `Apps/Proof` file, now 83 (69, plus steps 3–10 and 5c–5h).
    - **Expected:** 0 errors and 0 warnings in the ios and macos passes on both toolchains. The baseline gives exactly attempt 1's error.
    - **The stand-in:** the SwiftUI stand-in gains `accessibilityIdentifier(_:)`, `Section(content:header:)` and `disabled(_:)`.
-   - **What is type-checked only:** `ProofModel`'s wiring, `ProofEvidenceEntry`'s conformance, and the Network-bound changes of steps 12d and 12f–12j: the controller's error classification, against a `Network` stand-in whose `NWError` has `.tls`, `.posix` and `.dns`, and the PSK and verify-block observations, against the `Security` stand-in (L2, U2).
+   - **What is type-checked only (changed, V7):** the Apple compatibility wrappers in C1.3's table. They are `ProofModel`'s wiring and callbacks; `ProofEvidenceEntry`; `ProofDeviceKeys` (12d); `DesignBParameters`' verify-block observation (12g), against the `Security` stand-in; the runner (12h); the controller (12i), against a `Network` stand-in whose `NWError` has `.tls`, `.posix` and `.dns`; `NWConnectionFrameChannel` (12j); and the shells of the mapping, the aggregator and the fetch evaluator (13–16c).
 2. **[Linux-stand-in] The UI test file:** both variants of the XCTest stand-in, and both passes. The XCTest stand-in models `XCTAttachment.lifetime`, with the default `.deleteOnSuccess`.
-3. **[Linux-run] The app's portable code, executed.** A temporary package, `x1/app-portable-v1/`, compiles byte-identical copies (checked by SHA-256) of these files, against `LisaCrypto`, `LisaSyncProtocol` and `LisaTrust`:
-   - `ProofNearbyConfiguration.swift`, `DesignAPSKSuites.swift` and `ProofStatus.swift`, unchanged, and `ProofFaultInjection.swift` and `ProofCellCheck.swift`, as edited; all with no imports;
-   - `ProofEchoOutcome.swift`, `ProofRefusalEvidence.swift`, `ProofSessionIdentity.swift`, `ProofConnectionFault.swift`, `ProofSessionEnding.swift`, `ProofFrameReader.swift`, `ProofEvidenceOrigin.swift`, `ProofEvidenceItem.swift`, `ProofCellEvaluation.swift`, `ProofFetchEvaluation.swift`, `ProofObservationRecorder.swift` and `ProofBundleFingerprint.swift`;
-   - **the code that produces the reports (new, U2):** `ProofSessionAuthentication.swift` (step 12c's version, and step 16d's), `ProofTimedExchange.swift`, `ProofFrame.swift`, `ProofFrameChannel.swift`, `ProofSessionRefusal.swift`, `ProofClockOffset.swift`, `ProofMonotonicClock.swift` and `ProofRoster.swift`. A test-only, in-memory channel pair joins two ends: its `receive` is `ProofFrameReader` over a byte queue, and its identities use `P256RawSigner`. A test-only wrapper can replace or drop one frame, or close the channel at a chosen point.
+3. **[Linux-run] The app's portable code, executed (changed, V7).** A temporary package, `x1/app-portable-v1/`, compiles a closed, compilable source set: byte-identical copies, checked against C1's manifest, of the final version of each file listed here. Its modules are `LisaCrypto`, `LisaSyncProtocol` and `LisaTrust` from the repository, with swift-crypto beneath `LisaCrypto`; nothing in it imports an Apple-only module.
+   - **Unchanged since HEAD:** `ProofNearbyConfiguration.swift`, `DesignAPSKSuites.swift`, `ProofStatus.swift`, `ProofFrame.swift`, `ProofFrameChannel.swift`, `ProofClockOffset.swift`, `ProofMonotonicClock.swift` (which imports only `Dispatch`), `ProofRoster.swift`, `ProofSetupText.swift`, `ProofDeviceCard.swift` and `ProofRunContext.swift`;
+   - **as edited:** `ProofCellCheck.swift` (5a), `ProofFaultInjection.swift` (5b), `ProofResultRecord.swift` (12), `ProofSessionReport.swift` (12a), `ProofTimedExchange.swift` (12e), and the final `ProofSessionAuthentication.swift` (16d) and `ProofSessionRefusal.swift` (16e);
+   - **new:** `ProofBundleFingerprint.swift`, `ProofEchoOutcome.swift`, `ProofRefusalEvidence.swift`, `ProofSessionIdentity.swift`, `ProofConnectionFault.swift`, `ProofSessionEnding.swift`, `ProofFrameReader.swift`, `ProofEvidenceOrigin.swift`, `ProofEvidenceItem.swift`, `ProofCellEvaluation.swift`, `ProofFetchEvaluation.swift`, `ProofObservationRecorder.swift` and `ProofSessionEvidence.swift`;
+   - **test-only:** an in-memory channel pair, whose `receive` is `ProofFrameReader` over a byte queue; a wrapper that can replace or drop one frame, or close the channel at a chosen point; `P256RawSigner` identities; and a writer that encodes records and entries as the app's exports do.
+
+   **Where each part runs (V7).** Each Apple compatibility wrapper is type-checked in C1.1 against the stand-ins, and the portable code it calls executes here:
+
+   | Wrapper, type-checked in C1.1 | Portable code, executed here |
+   |---|---|
+   | `ProofSessionRunner` (12h); the controller's `.failed` path (12i) | `ProofSessionAuthentication` (final), `ProofTimedExchange`, `ProofSessionEnding`, `ProofConnectionFault` |
+   | `NWConnectionFrameChannel` (12j) | `ProofFrameReader` |
+   | `ProofEvidenceMapping`'s shell (13, 16a) | `ProofSessionEvidence`, `ProofRefusalEvidence`, `ProofEchoOutcome` |
+   | `ProofCellAggregator`, `ProofFetchCaseEvaluator` (14–16c) | `ProofCellEvaluation`, `ProofFetchEvaluation` |
+   | `ProofModel`'s callbacks (16) | `ProofObservationRecorder` |
+   | `ProofDeviceKeys` (12d) | `ProofSessionIdentity`, with `P256RawSigner` |
+   | `DesignBParameters`' verify block (12g) | none: its observation enters as an `onIdentityRefused` call (O27) |
+
+   Step 12c's intermediate `ProofSessionAuthentication`, whose old `run` still names `ProofTLSSessionFacts` and `ProofDeviceKeys`, isn't in this set; CR type-checks it at steps 12c–16c (CR item 5).
+
+   **The set is closed (V7).** At HEAD, the unchanged and edited files above name no type outside the set and the three modules, apart from the old `run` that step 16d removes. A new or edited file that names one fails this package's compile. The fix moves that reference into a wrapper, or adds a portable file to the list, and is checked again; a stand-in never fills the gap here.
 
    The cases:
    - **O1–O4** (as revision 5): a build change, a nonce change, device-level reuse, entries without an origin.
@@ -1114,16 +1260,15 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
      - **O18, the fault mapping:** `ProofFaultInjection.allCases`' `check` values are distinct where not `nil`, and both unenrolled checks are in `required(for:)` for A and B.
      - **O19, interrupted is not failed (new, J5),** through `ProofEchoOutcome` and the evaluator: under one nonce, an echo that ended "peer-closed" after 40 frames, then one that ended "done" after 100, give `100-frames-timed` PASS, with one interrupted entry listed. An echo that ended "done" after 40, or with `error: harness-role-conflict`, gives FAIL. A transport error after 40 frames is interrupted.
      - **O20, its own kind (new, J4):** an `unenrolled-operation-key-refused` entry captured under the `unenrolled-identity` fault is set aside as "wrong kind", and the check stays open.
-     - **O21, a dropped link with the fault carried (L2; changed, U2),** through the real `ProofSessionAuthentication` over the in-memory pair. Under `wrong-exporter-binding`:
-       - the channel closing before the peer's verdict gives `receive-interrupted`, which decides nothing;
-       - the peer's real `verdict [0]` gives `peer-verdict-negative`, and PASS;
-       - a session that authenticated gives FAIL.
-
-       The same holds under `unenrolled-operation-key`. Each time, the peer's report shows `transcript-signature-invalid` with the same attempt code.
+     - **O21, the verdict outcomes, with the fault carried (L2, U2; corrected, V2),** through the real `ProofSessionAuthentication` over the in-memory pair, under `wrong-exporter-binding` and again under `unenrolled-operation-key`:
+       - **the peer's real refusal:** `verdict [0]`, `peer-verdict-negative`, and PASS. The peer's report shows `transcript-signature-invalid` with the same attempt code;
+       - **the channel closing before the peer's verdict:** `receive-interrupted`, deciding nothing. The peer's report may show its rejection, which corroborates nothing on its own;
+       - **a peer that accepts the faulted signature** (a test-only wrapper that verifies nothing): `verdict [1]` both ways, `peer-verdict-positive`, the session authenticated, and FAIL. The peer's report shows no rejection;
+       - **an unfaulted control:** both sides `peer-verdict-positive` and authenticated, and no rejection anywhere.
      - **O22, malformed verdicts (new, U2):** the wrapper replaces the peer's verdict with `verdict [2]`, with `verdict []`, or with a `hello` frame. The result is `malformed-verdict` or `unexpected-frame-<kind>`, and each decides nothing.
      - **O23, the oversize header both ways (changed, U3),** through the real `ProofTimedExchange` and `ProofFrameReader`:
        - a sender carrying the fault sends the header after its timed exchange, and the receiver's echo ends `oversize-header-refused-before-allocation`;
-       - a receiver carrying it answers the first echo request with the header, and the sender's drive ends the same way, its timing cut short;
+       - a receiver carrying it answers the first echo request with the header, and the sender's drive ends the same way, recording no timing (O29, V3);
        - each receiving device's record is PASS once the peer's "sent" entry shares the session code;
        - with one direction only, the other record stays open, and so does the cell; ordinary timing alone leaves both open;
        - a receiving end that answers a frame after the header (the wrapper strips the header's refusal) gives that record FAIL, from the sender's report of a frame received back.
@@ -1133,10 +1278,14 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
        - The check is PASS from the dialed session only; the healthy one decides nothing about it.
        - With only the healthy session, the check stays open, not FAIL.
        - The device is the cell's receiver and the faulted connection's initiator; nothing reads one role for the other.
-     - **O26, the unenrolled identity, in the app (changed, U2):**
-       - the refusing device's observation (step 12f or 12g) gives its record an `unenrolled-identity-refused` entry awaiting corroboration, carrying the refused digest;
-       - the faulting device's `.failed` report gives a listed entry with the presented digest, deciding nothing, whether its error is `tls` or `transport`;
-       - a refusing device that completed TLS with that identity, and refused `unknown-peer` afterwards, gives FAIL.
+     - **O26, the unenrolled identity, in the app (U2; changed, V1, V2):**
+       - in Design B, the refusing device's verify-block observation (step 12g) gives its record an observed-refusal entry awaiting corroboration, carrying the refused pin's digest (O27);
+       - the faulting device's `.failed` report gives a listed injected-fault entry with the presented digest, deciding nothing in the app, whether its error is `tls` or `transport`;
+       - a faulting device whose unenrolled-identity connection completed TLS, and was refused `unknown-peer` afterwards, gives FAIL (O28).
+     - **O27, an observed refusal, carried through Finish (new, V2):** a refusing device whose own connection carries `appliedFault: none` gets an `onIdentityRefused` call for pin digest `d1`. Its record's `unenrolled-identity-refused` reads "awaiting corroboration" with `d1`, through Finish and into its encoded export. The same call on a connection where that device itself carries a fault is set aside as "wrong kind". A healthy accepted session, authenticated, gives no observed refusal and decides nothing.
+     - **O28, a proven TLS completion (new, V2):** a dialed connection carrying `unenrolled-identity` whose TLS facts were read (`tlsCompleted`) gives FAIL, whether the session layer then refuses `unknown-peer`, the link drops, or a correct refusal follows under the same nonce.
+     - **O29, timing only from a completed exchange (new, V3),** through `ProofSessionEvidence` on the real `ProofTimedExchange`'s reports. A drive that ended by refusing the peer's oversize header gives no `100-frames-timed` entry, only its refusal, and the faulting receiver's echo gives none either. A completed drive gives PASS, and so does a drive that sent the header after its 100 frames; the echo that refused that header gives no timing entry. An echo that ended "done" after 40 frames (a test-only wrapper sends `done` early) gives FAIL.
+     - **O30, Design A's identity attempt in the app (new, V1):** a dial carrying `unenrolled-identity` that fails at the TLS layer gives a listed injected-fault entry, with its raw status and the configured identity's digest, awaiting the probe's signature. A transport failure gives one with a transport ending. On the listening device, an inbound connection that failed at the TLS layer, its own `appliedFault` `none`, gives an observed entry with its raw status. None of them decides in the app, and no entry claims the listener rejected that identity.
    - **F1–F4** (as revision 5): both layouts, the debug dylib, and the cross-check.
 4. **[Linux-run] The identity script,** an adapted copy, with `uuidgen` mapped to the kernel's UUID source.
 5. **[Linux-run] The harness regression tests,** in `x1/harness-v1/`, built from byte-identical copies of `LisaVerifyKit`.
@@ -1163,6 +1312,10 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
        - By hand: `unresolved`, a compile failure, and E-2 waiting.
 
        The class is the same both ways; only the attribution differs.
+     - **B19, a path-rich Mac log with no identity line (new, V5):** owned `log-paths`, destination the Mac, and its class from the content. With a compile error, the Mac's E-2 is FAIL. As a success, it is refused as an accepted build, and E-2 waits, with "no build identity".
+     - **B20, an iPhone window log with no destination evidence (new, V5):** owned `log-paths`, destination unproven. It is blocked whatever its class, E-2 waits, and the iPhone takes no other build in the run.
+     - **B21, a failure `x1-cli` recorded (new, V5):** owned `x1-cli`, destination the `id` it recorded, and its class from the content. A compile error gives E-2 FAIL; a signing failure waits.
+     - **B22, a hash mismatch, checked first (new, V5):** a log at an `x1-cli` action record's path, whose own paths would tie it to this try, but whose SHA-256 differs from the recorded one, is refused without `log-paths` being tried. The recorded bytes attached under another device's case are refused too.
      - **Q1, replaced (H6):** revision 5's "records stay credited after a rebuild" can't arise. Now: a record finished on a build that isn't the run's (§10.4's `b2e5`) is "not credited: not this run's build", the run's qualified build keeps its PASS, and the device's second build is refused.
      - **Q2, Q3:** as revision 5, with one build per device.
      - **Q4, a stale `.xctestrun`:** one from another folder, with the same plan, is refused. One from the same folder can't belong to another accepted build, because R5 refuses a second build. And no qualification ever comes from the `.xctestrun`: removing every runtime record of a build leaves it unqualified.
@@ -1199,8 +1352,19 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
      - **N14, a local FAIL without a shared session (new, J4):** the sender's credited, endpoint-matching FAIL, with no receiver record, or with one sharing no session code: the cell is FAIL.
      - **N15, another cell's pair (new, L1):** `pair-session OV-NEAR-MI-01 --devices mac,ipad`, a valid pair that belongs to the `MP` cells, is refused, and nothing is issued. Records for `MI-01` that both say `mac,ipad`, matching each other and a pair-session entry written by hand, are "not credited: not this cell's pair"; the cell stays waiting, and coverage stays open.
      - **N16, another cell's condition (new, L1):** `pair-session OV-NEAR-MI-01 --condition no-internet`, a valid condition that belongs to `MI-02`, is refused. Records for `MI-01` that say `no-internet` are "not credited: not this cell's condition", and decide nothing.
-     - **N17, a corroborated identity refusal (new, U2):** in `MI-01` (A), the iPhone's record holds an `unenrolled-identity-refused` entry for digest `d1`, and the Mac's record shows `d1` presented under the same nonce: the iPhone's check is PASS. With `d2` presented instead, with no presented entry, or under another nonce, it is open, "uncorroborated". A Mac TLS error with no refusing entry on the iPhone decides nothing.
+     - **N17, a corroborated identity refusal (U2; changed, V2):** in `MI-01` (B), the iPhone's observed-refusal entry for pin digest `d1`, with the Mac's injected-fault entry presenting `d1` under the same nonce: the iPhone's check is PASS.
+       - With `d2` presented, no presented entry, or the presenting entry from another session, nonce or cell, it is open, "uncorroborated". After such an open attempt, a later correct, matching refusal under the same nonce passes it.
+       - After a proven TLS completion on the Mac's unenrolled connection, the check is FAIL, and stays so whatever refusal follows.
+       - A Mac TLS error with no refusing entry on the iPhone decides nothing.
      - **N18, both oversize directions (new, U3):** each record's `oversize-header-refused` is PASS from its own refusal, corroborated by the peer's "sent" entry in the same session. If the iPhone never sent the header, the Mac's record is open and the cell `waiting`. A refusal in a session where the peer's record shows nothing sent is "uncorroborated".
+     - **N19, one design passes, the other fails decisively (new, V4):** Design A passes all nine cells; in Design B, `MI-02` has a credited, matched `wrong-binding-refused` FAIL, the peer having accepted. Design A is eligible and adoptable; Design B is failed, its unexercised cells needed for nothing; N-1 is concluded.
+     - **N20, both designs fail (new, V4):** a decisive failure in each. Nothing is adopted, N-1 is concluded, and the return says a redesign goes to the owner (`Handoff.md` §8).
+     - **N21, an inconclusive cell (new, V4):** Design A passes eight cells, and `IP-03` is uncorroborated. That cell stays open, Design A undecided, N-1 not concluded, and X1 open; nothing turns the cell into a pass or a failure.
+     - **N22, decisive or supersedable (new, V4):** a `100-frames-timed` FAIL under `N1`, then a pass under `N2`: superseded, and the cell passes. A decisive `oversize-header-refused` FAIL under `N1`, then a pass under `N2`: the design stays failed.
+     - **N23, Design A's probe and identity check (new, V1):**
+       - **The probe:** synthetic A1–A3 entries with one dialer status, one listener status (three on each device) and A2 statuses unlike both, and every A3 dial authenticated: established. Each of these then fails to establish it: two A1 dialer statuses; an A1 listener status that also occurs in A2; two A1 inbound failures on one device; an A3 dial that failed; an A1 entry whose snapshot carries no fault, which is set aside, leaving two dials. An A1 dial with `tlsCompleted` gives "TLS completed under an unenrolled identity".
+       - **A cell, with the signature established:** the faulting device's dial failing before TLS completed with the dialer's status, and the listening device's inbound failure with the listener's status under the same nonce: PASS. A different status on either end, no listener failure, or the listener's failure under another nonce: open. A dial with `tlsCompleted`: FAIL, decisive.
+       - **A cell, with the probe not established:** the identity check is inconclusive, whatever the statuses; a dial with `tlsCompleted` is still FAIL.
    - **E-1 (G7):**
      - **E1, two platforms only:** waiting.
      - **E2, PASS then FAIL** within one attempt: FAIL.
@@ -1233,7 +1397,7 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
        - none contains a raw device ID, peer ID, session code, nonce or attempt, an account path, the team, a signing identity or a bundle ID;
        - `results[].pairSession` holds aliases that match within each export;
        - each device-scoped export holds only its own device's builds, records, roles and platform.
-     - **X6, coverage:** one E-1 platform waiting keeps `x1.coverage.complete` false. Design A with nine PASS cells is `eligible`, while B has open cells and X1 is open.
+     - **X6, coverage:** one E-1 platform waiting keeps `x1.coverage.complete` false. Design A with nine PASS cells is `eligible`, while B has open cells and X1 is open; `x1.n1.selection.outcome` is `open`, and nothing is adopted (V4).
      - **W1, a test plan changed** between `attach-build` and `read-xcresult`, then restored before export: the watch records show the change, even though `cleanAtExport` is true.
      - **W2, a generation from a dirty tree** is recorded as such.
      - **W3, edit, use, restore (H5, J11; changed, U6),** in three variants:
@@ -1243,6 +1407,9 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
 
        In the first two, §18.2 item 2 fails. In the third, it rests on the samples and the owner's declaration, as §18.2 says.
      - **W4 (changed, U8):** a complete return without a repair disposition is refused; with `repaired`, `x1.testPlans.repairDisposition` says so and §18.2 item 2 fails. A diagnostic return proceeds without one, recording `unavailable`.
+     - **W5, expanded variables (new, V5):** a `.xctestrun` whose `LISA_PROOF_COMMIT` holds the run's commit, or the literal `$(LISA_PROOF_COMMIT)`: `matches`, the second recorded as "expanded at run time". Another commit: `differs`. A key the plan doesn't name is ignored.
+     - **W6, the tested app (new, V5):** `UITargetAppPath` `__TESTROOT__/Debug-iphoneos/LisaProof.app`, resolved against the `.xctestrun`'s folder, equals the attached product: `matches`. Pointing at another folder's product: `differs`.
+     - **W7, the expected smoke methods (new, V5):** a bundle that ran exactly the methods `ProofSmokeUITests.swift` declares at HEAD, written with or without a trailing `()`: `matches`. One missing, or one extra: `differs`.
      - **A1, the sheet's assumptions:** S-1–S-5 each get a disposition, derived where the evidence allows, otherwise from `assumption`, otherwise "not reached".
      - **A2, a manual "not held" (H5):** S-3 recorded with a 600-character `--observed` is refused; with 450 characters holding a path, a device ID and a 40-hexadecimal string, the export's `observation` is at most 280 characters, `truncated: true`, and holds none of the three.
      - **A3, disagreeing dispositions (new, J11):** S-3 derived as held, and recorded by hand as not held: "not held", with both shown.
@@ -1254,7 +1421,7 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
        - try 4, the current run.
 
        `x1.tryLedger` lists all five, root-wide, with try 3's commit aliased: try 1 with its failed step and its run, try 2 with its failed step and no run, and the refused invocation apart from try 1's. `x1.otherTries` lists try 1's run only, the one other initialized run at this commit, with no builds.
-     - **X8, registration read from the run (J7, L6; changed, U7):** `export` finds the ledger from the run's recorded try folder, without `--try-root`.
+     - **X8, registration read from the run (J7, L6, U7; changed, V6):** `export` finds the ledger from the run's recorded try folder, without `--try-root`. `x1.setup.complete` is exactly `setupComplete`: with any one of its three facts taken away (the run's `x1` block, the claim naming the run, the ledger's `ready`), the return is diagnostic and every X1 evidence writer refuses the run; with all three, both treat it as complete.
        - A run whose invocation that ledger doesn't hold, or whose ledger is gone, exports as a diagnostic return with `registration: unverified`.
        - One whose ledger lacks its `run` entry exports with `ledgerRunEntry: missing`.
 
@@ -1269,8 +1436,24 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
      - **Y2, concurrency:** two `run --try` at once, on an open invocation, make one run; the other is refused; the ledger holds one `run` entry.
      - **Y3, interrupted before the run:** a claim with a run ID and no run, which is the state an interruption leaves, built directly. A further `run --try` is refused, and the next run's `x1.tryLedger` shows that invocation as `unfinished`, its claim naming a run that doesn't exist.
      - **Y4, interrupted before the ledger entry:** a run holding its invocation, a claim naming it, and no `run` entry. It exports as a diagnostic return with `ledgerRunEntry: missing`.
-   - **The traces:** **T1–T8** execute §10.1–§10.8. T4 also checks branch (a)'s condition: after a rebuild into the same DerivedData, `preflight` on `$APP` stops, so only branch (b) remains (J7).
-   - **The synthetic store (H6; changed, J10):** every test above that needs seam output recorded calls the kit with `VerifyRunStore(synthetic:)`; X5 and T1–T8 call the kit's report and export functions on it.
+     - **Y5, interrupted before the claim's ID (new, V6):** a claim with no ID and no run. `x1-status` reports it, `run --try` is refused, and the next try's `x1.tryLedger` shows it.
+     - **Y6, interrupted before `run.json` (new, V6):** a claim naming a run that doesn't exist: the same.
+     - **Y7, interrupted between `env.sh.pending` and `ready` (new, V6):** a run, setup incomplete, and no `env.sh`. The writers refuse, `export` gives a diagnostic return, and `x1-status` prints the diagnostic export command and writes no `env.sh`.
+     - **Y8, interrupted between `ready` and the rename (new, V6):** setup complete, and no `env.sh`. `x1-status` writes `env.sh` from the recorded state, and the writers and `export` treat the run as complete.
+     - **Y9, after every interruption (new, V6):** with Y3–Y8's states all present under one try root, a further try starts, runs and exports a complete return normally, and its `x1.tryLedger` discloses each earlier invocation's state.
+   - **End to end, from the real code to the exported verdict (new, V2, V3).** C1.3's package runs both devices' real exchanges, and writes each device's records and evidence entries with the app's encoding. C1.5 imports those files through `import-diagnostics`' kit path, and the kit's credit and return give the exported cell verdict.
+     - **Z1, both oversize directions and a full timing run under one nonce, in both orders (V3).** The sessions are session 1, the sender carrying the fault; session 2, the receiver carrying it; and session 3, no fault. Run in the order 2, 1, 3, and again in 1, 3, 2:
+       - both records' `oversize-header-refused` are PASS, corroborated by session code: the receiver's from session 1, the sender's from session 2;
+       - `100-frames-timed` is PASS on both: the sender's from its drives in sessions 1 and 3, the receiver's from session 3's echo;
+       - session 2's short drive and faulting echo, and session 1's refusing echo, give no timing entry;
+       - the exported cell's other checks are as the fixture sets them.
+     - **Z2, a genuine short completed exchange (V3):** session 3 replaced by one whose echo ended "done" after 40 frames gives `100-frames-timed` FAIL on the receiver's record, and the exported cell FAIL.
+     - **Z3, an observed identity refusal carried through (V2).** In Design B, the iPhone refuses the Mac's unenrolled pin, with its own `appliedFault: none`:
+       - Finish, export, import and pairing give the iPhone's check PASS, `corroborated: yes` in the return;
+       - with the Mac's presenting entry under another nonce, it is `uncorroborated`;
+       - after a proven TLS completion on the Mac's unenrolled connection, the exported cell is FAIL, even with a correct refusal later under the same nonce.
+   - **The traces:** **T1–T9** execute §10.1–§10.9. T4 also checks branch (a)'s condition: after a rebuild into the same DerivedData, `preflight` on `$APP` stops, so only branch (b) remains (J7).
+   - **The synthetic store (H6; changed, J10):** every test above that needs seam output recorded calls the kit with `VerifyRunStore(synthetic:)`; X5 and T1–T9 call the kit's report and export functions on it.
      - **K4:** the same seam output offered to a real device run through the CLI is refused, and the run's files are byte-identical before and after.
      - **K5 (new, J10):** the `report` and `export` commands refuse a synthetic store.
 6. **[Linux-run] The CLI entry points,** as revision 5: the builds and suites (debug 0 warnings and 0 errors, R1 376/66, S-24 9/9), the comparisons with HEAD's binary, the seam, and run creation refused on the dirty tree.
@@ -1304,6 +1487,9 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
      - a stub `xcodegen` that exits 1 stops the script at that step, with `FAILED` naming it in the folder this invocation created; no `record-generation` runs; the ledger records the failure with the run ID already created (X7); and nothing is sourced;
      - **an unfinished try (L6; changed, U8):** in that try, `attach-build`, `import-diagnostics` and `observe` are refused ("setup didn't finish"). §9.5's diagnostic line, run without `env.sh`, writes a diagnostic return (X10);
      - **reuse of a finished try (new, U7):** after try 1 succeeded, `run --try <try 1>` is refused, naming its run. After try 2 failed at `xcodegen`, §9.1's line with `2` again and `run --try <try 2>` are both refused, try 2's files stay byte-identical, and its run still exports by §9.5's diagnostic line;
+     - **recovery without `env.sh` (new, V6):** this uses C1.7's roots (`LISA_X1_TRY_ROOT`, `LISA_X1_WORKTREE_ROOT`, `LISA_VERIFY_HOME`) and the CLI binary, in a fresh shell that has sourced nothing:
+       - `x1-status` on try 2 reports "failed at `xcodegen`", with its run, and the diagnostic export command it prints, run as printed, writes the return;
+       - on a try left between `ready` and the rename (built under C1.7's roots as Y8 builds it), `x1-status` writes `env.sh`, and sourcing it gives the worktree, `RUN` and `TRY`;
      - **the blocked window fallback (H3):** in try 1, a blocked iPhone window log is attached (a fixture file, not seam output). The harness records it as a blocked diagnostic and says to start a new try. Try 2 is then started; try 1's files are byte-identical before and after, and its run still holds the blocked diagnostic.
    - **No seam output in these runs (H6).** The device runs here receive only fixture files the sheet would attach. `x1-cli`'s failure paths are tested in C1.5 (S10, S11, B11) through the kit pipeline and a synthetic store.
 8. **[Linux-run] The file checks:**
@@ -1389,6 +1575,20 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
    | `run --try` creating a second run for one invocation | Y1, Y2 |
    | Registration read from the ledger's `run` entry | Y4, X8 |
    | `import-diagnostics` writing into an unfinished X1 run | X10 |
+   | Observed refusals required to carry the check's fault | O27, Z3 |
+   | A later refusal undoing a proven TLS completion | O28, N17, Z3 |
+   | `peer-verdict-positive` read as a refusal, or `[0]` as malformed | O21 |
+   | The reverse direction's short drive recorded as a timing FAIL | O29, Z1 |
+   | A genuine short completed exchange passing | O29, Z2 |
+   | Design A passing on a generic TLS failure | O30, N23 |
+   | A decisive failure superseded by a later nonce | N22 |
+   | An open cell counted as a pass or a failure | N21 |
+   | Path fallback tried after a hash mismatch | B22 |
+   | E-2 decided without a proven destination | B20 |
+   | A comparison without its normalization (literal `$(…)`, `__TESTROOT__`, a trailing `()`) | W5, W6, W7 |
+   | `setupComplete` read from anything but its three facts | X8, Y5–Y8 |
+   | `env.sh` appearing before `ready` | Y7 |
+   | A final version committed without C1's newest manifest listing it | C4 |
 
    A control whose mutation didn't apply is void.
 10. **[Linux-run] `swift format lint`.**
@@ -1404,13 +1604,15 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
    - **a `Harness/Sources` file:** `swift build --package-path x1/replay-<k>/step-<n> --scratch-path .build/r2-replay --only-use-versions-from-resolved-file --target lisa-verify`. The one scratch path is reused across the trees (J2): it is SwiftPM's own output, which `CONSTRICTION.md` doesn't count as temporary files, and a build folder per step wouldn't fit. The resolved-file option keeps SwiftPM from rewriting the tree's `Package.resolved`, and CR hashes each tree before and after its build to show it unchanged;
    - **a plan, `project.yml`, `.gitignore` or the xcconfig:** the file checks;
    - **the script:** C1.8's lint.
-4. **Every step must pass.** C4 compares each commit with the SHA-256 that the passing attempt's manifest names.
-5. **The intermediate versions (L7; extended, U2):** at steps 13–15 the tree holds the old `ProofModel` with both the old and the new functions, and must type-check; at step 16, the new `ProofModel`; at steps 16a–16c, the versions without the old functions, which must type-check after the migration. The same holds for step 12c's authentication beside the old `run`, until 16d removes it, and for 12b's refusal cases, until 16e. Four premature-removal controls must fail:
+4. **Every step must pass.** C4 compares each commit with the SHA-256 that the passing attempt's manifest names, and a final version also with C1's newest manifest (V7).
+5. **The intermediate versions (L7; extended, U2):** at steps 13–15 the tree holds the old `ProofModel` with both the old and the new functions, and must type-check; at step 16, the new `ProofModel`; at steps 16a–16c, the versions without the old functions, which must type-check after the migration. The same holds for step 12c's authentication beside the old `run`, until 16d removes it, and for 12b's refusal cases, until 16e. The 5-group replays in its commit order, 5a, 5b, 5c, 5e, 5f, 5g, 5d, 5h, and step 12k after step 12a (V7). Four premature-removal controls and two premature-order controls must fail:
    - step 13's version with the old functions already removed fails at step 13, where the old `ProofModel` still calls them;
    - step 16a's version applied before step 16 fails there;
    - step 16d's version applied before step 12h fails there, the runner still calling the old `run`;
-   - step 16e's version applied before step 16d fails there.
-6. **A retry (new, U9):** a failing step's fix is saved as a new version, a new manifest `k+1` is written, and CR runs again from the start into `x1/replay-<k+1>/`. Nothing from attempt `k` is reused or overwritten; the scratch path alone is shared (J2).
+   - step 16e's version applied before step 16d fails there;
+   - step 5d's version applied before step 5g fails there, since it uses 5g's endings (new, V7);
+   - step 12k's version applied before step 12a fails there, since it reads 12a's report fields (new, V7).
+6. **A retry (new, U9):** a failing step's fix is saved as a new version, a new manifest `k+1` is written, and CR runs again from the start into `x1/replay-<k+1>/`. Nothing from attempt `k` is reused or overwritten; the scratch path alone is shared (J2). If the fix changes a final version, the C1 checks that exercise that file (its C1.3, C1.5 or C1.7 cases, and C1.9's controls on it) run again on the corrected bytes, and C1 writes its next manifest. CR's attempt passes only when C1's newest manifest lists every final version it replayed (V7).
 
 **Two more checks:**
 - the last step's tree equals the working tree, which holds the final authored versions, file by file;
@@ -1440,7 +1642,7 @@ Each check needs nothing else. While C1 and CR run, B's edits are uncommitted; C
 
 ### C4. After the last commit
 
-- **[Linux-run] The versions:** for every commit of §7 that adds or changes a file (steps 1, 3–61 with the lettered steps, 63–68 and 70–75), `git show <commit>:<path>` equals the SHA-256 that the passing CR attempt's manifest names for that step (L7, U9), which C0, CR, C2 or C3 checked. Steps that change one file twice (13 and 16a, 14 and 16b, 15 and 16c, 12c and 16d, 12b and 16e) each match their own version.
+- **[Linux-run] The versions:** for every commit of §7 that adds or changes a file (steps 1, 3–61 with the lettered steps, 63–68 and 70–75), `git show <commit>:<path>` equals the SHA-256 that the manifest of the phase which checked it names (L7, U9; changed, V7): CR's passing attempt for B's steps, and, for a final version, C1's newest manifest as well; C2's for D's documents; and C0's and C3's for the records. Steps that change one file twice (13 and 16a, 14 and 16b, 15 and 16c, 12c and 16d, 12b and 16e) each match their own version.
 - **[Linux-run] The removal (H6):** for step 25's commit, `git show --name-status --format= <commit>` lists exactly `D Apps/OwnerVerification/TestPlans/X1.xctestplan`; `git show <commit>:Apps/OwnerVerification/TestPlans/X1.xctestplan` fails; and the path is absent from the working tree and from `git show HEAD:Apps/OwnerVerification/TestPlans/`.
 - **[Linux-run] The state:** the tree is clean, and `plans/R2.md` is unchanged.
 - **[Linux-run] Dry runs, registered and not (changed, U8):** with a test harness home and try root under `.tmp`, `run --mode device --session X1 --dry-run` gives "refused: X1 runs start with x1-start-try.sh" without `--try`, and "accepted" with a registered, open `--try`. Neither claims the try or writes anything. C1.7 already covered the real writes.
@@ -1470,9 +1672,18 @@ SCRIPT="$(git show <commit>:Harness/scripts/x1-start-try.sh)" && ENV_FILE="$(bas
 
 Put the commit, in both places, and `<n>`, the next unused try number, into the third line, and keep it one line: each part runs only if the one before it succeeded. A commit without the script, a refused try number or a failed step sources nothing, so your shell never picks up an older try.
 
-- **What it does:** it notes the try in `~/LisaVerify/x1a3/tries.jsonl`, creates `~/LisaVerify/x1a3/try-<n>/` and `~/lisa-x1a3-try<n>/`, both refused if they exist, checks the commit and the clean tree, copies your signing file, creates the X1 run, generates the project, records the generation, and writes `env.sh`.
+- **What it does:** it notes the try in `~/LisaVerify/x1a3/tries.jsonl`, creates `~/LisaVerify/x1a3/try-<n>/` and `~/lisa-x1a3-try<n>/`, both refused if they exist, checks the commit and the clean tree, copies your signing file, creates the X1 run, generates the project, records the generation, records the setup as complete, and only then writes `env.sh`.
 - **On a failure,** it stops at the failing step and notes it in the ledger, writing `FAILED` only into a try folder it created itself. Nothing is sourced. Start the next try number after fixing the cause.
-- **On success,** the line sources the new try's `env.sh`, which sets `RUN` and `TRY` and moves to the worktree. In another terminal window for the same try, run `source ~/LisaVerify/x1a3/try-<n>/env.sh` with that try's number.
+- **On success,** the line sources the new try's `env.sh`, which sets `RUN` and `TRY` and moves to the worktree.
+- **In another terminal window for the same try, or after an interruption,** ask the harness for the try's recorded state before sourcing anything, with that try's number:
+
+  ```sh
+  cd ~/lisa-x1a3-try<n> && swift run lisa-verify x1-status --try ~/LisaVerify/x1a3/try-<n>
+  ```
+
+  - **`complete`:** it names the try's `env.sh`, writing it first if an interruption left it missing. Run `source ~/LisaVerify/x1a3/try-<n>/env.sh`.
+  - **Anything else:** it names the state the try stopped in, and, if the try has a run, prints that run's diagnostic export command (§9.5). Never source a file from such a try; start the next try number.
+  - **If `cd` fails,** the try stopped before its worktree existed, and so before any run: start the next try number. Its return lists this one.
 
 ### 9.2 Each destination: My Mac, then the iPhone, then the iPad
 
@@ -1493,7 +1704,7 @@ D=ipad;   CASE=OV-APPLE-X1-03; PLAN=X1-iOS; UDID='<iPad UDID>'
    - **My Mac:** `swift run lisa-verify attach-build "$RUN" $CASE --log "$TRY/$D/build.txt" --derived-data "$TRY/$D/dd"`
    - **iPhone or iPad:** the same, with `--device "$UDID"` added.
    - **Accepted:** it writes `$TRY/$D/paths.sh`. Run `. "$TRY/$D/paths.sh"`, which sets `APP` to the product.
-   - **A build that failed:** attach its log the same way. With an identity line and this try's paths it is bound to its action (§12.1); otherwise it is kept as a diagnostic that can't decide E-2. Either way this device takes no other build in this try. For a decisive record of a failure without an identity line, start a new try and build this device with `x1-cli`.
+   - **A build that failed:** attach its log the same way. It decides E-2 only when the harness owns it, proves its destination and finds a compile or link failure (D-78 item 5, §12.1). On the Mac, a log whose own paths tie it to this try does all three. On the iPhone or iPad, a window log also needs its identity line naming that device, which it has only if the identity script ran. Otherwise it is kept as a diagnostic, and E-2 waits, with the three findings in its cause. Either way this device takes no other build in this try. For a decisive record of a failure the window log can't give, start a new try and build this device with `x1-cli`.
    - **Blocked or refused** ("start a new try and use x1-cli for this device", or any other refusal): this try can't continue. Run the §9.1 commands with the next `<n>`. In the new try, **every destination is done again**, since a run holds one build per device and N-1 and E-1 need all three in one run: the Mac by the window if you like, and a blocked device (and the other iPhone or iPad, if it also lacks device fields) with `x1-cli`. The old try stays untouched and is disclosed (§11.2).
 6. **Preflight:**
    - **My Mac:** `swift run lisa-verify preflight apple --app "$APP" --run "$RUN" --case $CASE`
@@ -1536,13 +1747,25 @@ Then `. "$TRY/$D/paths.sh"`, and steps 9–11.
   4. For Design B: "Provision Design B identity" on each device. The card then carries the TLS key's pin, so re-share the updated cards.
 
   If a device's Roster tab is empty when a later try starts, do these steps again on it.
+- **Design A's probe, once in the run, before any Design A cell (D-79 item 8),** on the Mac and the iPhone, on shared Wi-Fi, with Design A selected. For each of `OV-NEAR-PROBE-A1`, `OV-NEAR-PROBE-A2` and `OV-NEAR-PROBE-A3` in turn:
+  1. Run `swift run lisa-verify pair-session <probe case> --design A --run "$RUN"`. It prints each device's role, and the fault and suite policy each device must carry.
+  2. On both devices, enter the run ID, probe case, role, pair, condition and nonce as for a cell, and set the printed fault and suites.
+  3. Start both, and follow `lisa-verify guide <probe case>` until each device has made three dials. Stop.
+  4. Finish, export and import, as for a cell.
+
+  Then `swift run lisa-verify report "$RUN"` gives the probe's verdict:
+  - **established:** go on to Design A's cells;
+  - **TLS completed under an unenrolled identity:** go on to Design A's first cell only. The same event there decides Design A as failed;
+  - **not established:** skip Design A's cells. Design A's identity check can't be evidenced with what Apple documents, and the owner decides how to go on, as a plan revision (A-26). Design B's cells go ahead.
 - **N-1, for each cell and design:**
   1. Run `swift run lisa-verify pair-session <cell> --design A|B --run "$RUN"`. It takes the cell's pair and condition from the catalogue and prints them, with each device's role (the first device sends); `--devices` and `--condition`, if you give them, must match.
   2. On both devices, enter the run ID, case ID, role, pair, condition and nonce in the Results tab. In the Nearby tab, choose the design and set the harness role.
   3. Start, which locks the context; follow `lisa-verify guide <cell>`; Stop. Let each session's timed exchange finish, a few seconds after the session code appears, before you force-quit an app or turn Wi-Fi off. An exchange you interrupt is recorded as interrupted, which neither passes nor fails.
   4. "Finish cell: write the result record", then export and import.
 
-  **A retry of a cell's design** is a new `pair-session`. A failure within one nonce stays a failure until a new nonce supersedes it, and the new nonce starts that cell's design again: every check of it is measured again.
+  **A retry of a cell's design** is a new `pair-session`. The new nonce starts that cell's design again: every check of it is measured again. A failure within one nonce stays a failure until a new nonce supersedes it.
+
+  **A decisive failure is never superseded (D-79 item 6):** the peer accepting a faulted session, TLS completing under an unenrolled identity, an oversize header read past, or a Design A session without a forward-secret suite. One of those decides its design as failed, and `report` says so. That design's remaining cells needn't be run; go on with the other design. A timing, reconnection, deduplication, permission or rejoin failure isn't decisive, and a new nonce can supersede it.
 - **E-1, for each `FETCH` case on each device:**
   1. Run `swift run lisa-verify attempt $RUN <case> --device <d>`, and enter its nonce in the Results tab's nonce field.
   2. Run the subcases, and set the owner observation.
@@ -1552,9 +1775,9 @@ Then `. "$TRY/$D/paths.sh"`, and steps 9–11.
 - **The refusals,** one pass each from each device as the faulting side: wrong exporter binding, unenrolled identity, **and** unenrolled operation key (separate checks; leaving one out keeps it open).
   - The two unenrolled faults change only the sessions the faulting device starts itself. A session the other device starts still uses enrolled keys and doesn't count, so keep both apps running for a few seconds after choosing the fault, until the faulting device has dialed.
   - Each passes only on evidence of that refusal. A dropped link, a garbled reply or an unrelated failure is recorded as such and decides nothing, so try again under the same nonce.
-  - The unenrolled identity is checked on the device that refused it, and needs the faulting device's record of the identity it presented.
-- **The oversize frame header, in both directions,** in every cell and design: once with the fault on the pair's first device, once on the second. Whichever device carries it sends the header, and the other must refuse it before allocating; each device's record needs its own refusal. When the receiver carries the fault, that session's timing is cut short; timing is measured in the other sessions. A missing direction keeps the cell open.
-- **A refusal check that failed** stays FAIL within that nonce, even if a later pass succeeds; only a new `pair-session` clears it.
+  - The unenrolled identity is checked on the device that refused it, and needs the faulting device's record under the same nonce: in Design B, of the pin it presented; in Design A, of its dial's failure, read through the probe's signature on both devices.
+- **The oversize frame header, in both directions,** in every cell and design: once with the fault on the pair's first device, once on the second. Whichever device carries it sends the header, and the other must refuse it before allocating; each device's record needs its own refusal. When the receiver carries the fault, that session records no timing, and that isn't a timing failure. Timing comes from completed exchanges: the sender's from any full drive, the receiver's only from a session in which neither device carries the oversize fault. A missing direction keeps the cell open.
+- **A refusal check that failed** is a decisive failure: no later pass, under that nonce or a new one, clears it.
 - **Assumptions S-1 and S-3,** when you observe them: `swift run lisa-verify assumption "$RUN" S-1 --status held|not-held --observed "…"`. For `not-held`, say briefly what you saw (at most 500 characters; the return carries a redacted 280-character excerpt). Leave out names, paths and identifiers.
 
 ### 9.4 If a plan's target needs re-adding
@@ -1581,17 +1804,17 @@ swift run lisa-verify export $RUN --redacted "$TRY/return-run.json"
 
 `export` refuses an existing file, and samples the checkout.
 
-**If setup failed after its run existed** (the try folder holds `run-id`, or `run.claim/run-id`, but no `env.sh`), export that run as a diagnostic return, from the try's worktree:
+**If the try's setup isn't recorded complete,** don't go by which files exist: run §9.1's `x1-status` line for that try. If the try has a run, it prints that run's diagnostic export command, of this form; run it as printed:
 
 ```sh
-cd ~/lisa-x1a3-try<n> && swift run lisa-verify export "$(cat ~/LisaVerify/x1a3/try-<n>/run-id 2>/dev/null || cat ~/LisaVerify/x1a3/try-<n>/run.claim/run-id)" --redacted ~/LisaVerify/x1a3/try-<n>/return-run.json
+cd ~/lisa-x1a3-try<n> && swift run lisa-verify export <run-id> --redacted ~/LisaVerify/x1a3/try-<n>/return-run.json
 ```
 
-It needs no `env.sh` and no repair declaration; facts the try never reached read `unavailable`. A try that failed before its run existed has nothing to export; the next try's return lists it from the ledger.
+It needs no `env.sh` and no repair declaration; facts the try never reached read `unavailable`. A try without a run has nothing to export; the next try's return lists it from the ledger, with the state it stopped in.
 
 ## 10. Worked examples, traced to the reviewer's verdict
 
-The values are synthetic: run `R`, commit `C` (40 hexadecimal characters). Every step that needs a real Apple run carries its assumption (§13). T1–T8 execute these traces on synthetic evidence.
+The values are synthetic: run `R`, commit `C` (40 hexadecimal characters). Every step that needs a real Apple run carries its assumption (§13). T1–T9 execute these traces on synthetic evidence.
 
 ### 10.1 The Mac path, in its real order (G1)
 
@@ -1684,11 +1907,11 @@ Before step 10, the same fields read `smoke.verdict = "pending qualification"`.
 
 The reviewer sees:
 - `x1.devices.ipad.e2.verdict = "FAIL"`;
-- `….builds[0].failure = {class: "compile", attribution: "x1-cli", firstErrors: ["Proof/Fetch/ProbeDialer.swift:<line>"]}`;
+- `….builds[0].build = {attribution: "x1-cli", destination: "proven", destinationSource: "x1-cli", failure: {class: "compile", firstErrors: ["Proof/Fetch/ProbeDialer.swift:<line>"]}}` (V5);
 - the iPad's smoke row is "waiting";
 - coverage is open.
 
-**The same failure from the window:** the exported log is kept with `attribution: "unresolved"`; `x1.devices.ipad.e2.verdict = "waiting"`, cause "an unattributed failed build". It doesn't decide. A window log whose own paths tie it to this try is `log-paths`, and decides as `x1-cli`'s does (J9, U5).
+**The same failure from the window (changed, V5):** a log whose own paths don't tie it to this try is `attribution: "unresolved"`. One whose paths do is `log-paths`, but on the iPad its destination is proven only by an identity line naming the iPad. Without one, `x1.devices.ipad.e2.verdict = "waiting"`, cause "owned (log-paths), destination unproven, compile failure", and a decisive record needs `x1-cli` in a new try. On the Mac, the same log owned by its paths decides, since the Mac's own folder proves its destination (B19).
 
 The fix is a new commit, and so a new try.
 
@@ -1724,6 +1947,12 @@ The earlier PASS doesn't hide it.
 | The same, with the faulted dial first (U1) | The same |
 | `MI-03` (A), the oversize header from the Mac only (U3) | The iPhone's record PASS, the Mac's open; the cell `waiting` |
 | `MI-03` (B), the Mac presenting an unenrolled identity: its TLS error, and the iPhone's verify block refusing that pin (U2) | The iPhone's `unenrolled-identity-refused` PASS, corroborated by the digest on the Mac's record |
+| The same, with the Mac's record showing that pin presented under `N2`, not `N3` (V2) | Open, "uncorroborated"; a later matching refusal under `N3` passes it |
+| `MI-03` (B), the Mac's unenrolled connection completing TLS, then the iPhone refusing it `unknown-peer` (V2) | `unenrolled-identity-refused` FAIL, decisive: `x1.n1.designs.B.decision = "failed"`, and a pass under a new nonce changes nothing |
+| `MI-03` (A), under `N3`: the iPhone, as receiver, carrying the oversize fault, so the Mac's drive refuses its header and ends short; then the Mac carrying it, after a full exchange; then a session with no fault (V3) | Both records' `oversize-header-refused` PASS; `100-frames-timed` PASS, the Mac's from its full drives, the iPhone's from the no-fault session's echo; the short drive records no timing |
+| `MI-03` (A), the receiver's echo ending "done" after 40 frames (V3) | `100-frames-timed` FAIL on the receiver's record, which a new nonce can supersede |
+| Design A: all nine cells PASS; Design B: the decisive FAIL above (V4) | `x1.n1.designs.A.decision = "eligible"`, `B.decision = "failed"`; `x1.n1.selection = {concluded: true, outcome: "one eligible"}` |
+| Design A: eight cells PASS, and `IP-03` uncorroborated (V4) | `IP-03` stays open; `A.decision = "undecided"`; `x1.n1.selection.concluded = false`; X1 open |
 
 ### 10.7 A blocked window build, then a new try (H3)
 
@@ -1745,6 +1974,20 @@ The reviewer sees, in `R2`'s `return-run.json`:
 4. At 10:10 a third test action passes (`<bundle-2>`, started 10:10). Read at 10:12, it resolves the report.
 
 The reviewer sees `x1.devices.iphone.smoke.runs = [{index: 0, outcome: passed, referenceTime: 10:00}, {index: 1, outcome: unresolved-tooling, attribution: owner-observed, referenceKind: reportedAt, referenceTime: 10:06, resolvedBy: {index: 2, startedAt: 10:10}}, {index: 2, outcome: passed, referenceTime: 10:10}]`, and the row PASS once the build is qualified.
+
+### 10.9 Design A's probe, then a cell (new, V1)
+
+1. In run `R`, `pair-session OV-NEAR-PROBE-A1 --design A --run R` issues `P1`. Both devices carry `unenrolled-identity`, with forward-secret suites, and each dials three times. Every dial fails at the TLS layer before TLS completes, the Mac's and the iPhone's with status `s1`; every inbound connection fails with `s2`.
+2. `OV-NEAR-PROBE-A2` (`P2`): no fault, the Mac on diagnostic plain PSK, the iPhone on forward-secret suites. Dials fail with `s3`, inbound connections with `s4`.
+3. `OV-NEAR-PROBE-A3` (`P3`): every dial authenticates.
+4. `report R`: "Design A probe: established (dialer `s1`, listener `s2`)".
+5. Cell `MI-01` (A), nonce `N1`. The Mac carries the unenrolled identity, and its dial fails with `s1` before TLS completes; the iPhone, carrying no fault, records an inbound failure with `s2` under `N1`. The iPhone's `unenrolled-identity-refused` is PASS, corroborated on both ends.
+
+**The reviewer sees:**
+- `x1.n1.probeA = {verdict: "established", dialerStatus: s1, listenerStatus: s2}`, with each case's counts;
+- `x1.n1.designs.A.cells["OV-NEAR-MI-01"].receiver.corroborated = "yes"`.
+
+**Had A2's dials also failed with `s1`,** `report` would print "Design A probe: not established (`s1` also occurs in A2)". The sheet then stops before Design A's cells; `x1.n1.designs.A.decision = "undecided"`, any Design A cell's identity check reads `inconclusive`, and Design B's cells go ahead (A-26).
 
 ## 11. The redacted return
 
@@ -1770,41 +2013,43 @@ The reviewer sees `x1.devices.iphone.smoke.runs = [{index: 0, outcome: passed, r
 | Field | Meaning |
 |---|---|
 | `x1.scope` | `run`, or `device:<d>` |
-| `x1.setup` | `complete`; for an unfinished try, its `failedStep`; `registration` (`registered` or `unverified`) and `ledgerRunEntry` (`present` or `missing`) (U7). A return without `complete` is diagnostic only (L6) |
+| `x1.setup` | `complete`, which is exactly `setupComplete` (D-78 item 16: the run's `x1` block, its try's claim and the ledger's `ready`; V6); for an incomplete setup, its `state` (one of item 16's interruption states) and `failedStep`; `registration` (`registered` or `unverified`) and `ledgerRunEntry` (`present` or `missing`) (U7). A return without `complete` is diagnostic only (L6) |
 | `x1.coverage` | `complete`, and `open[]`: each undecided E-2 case, smoke row, E-1 case and platform, and N-1 cell and design, with its state |
 | `x1.checkout.commitSource`, `.cleanAtRunCreation` | `head`; true |
 | `x1.checkout.generation` | `at`, `clean`, `planHashesMatchHead`, `xcodegenVersion` |
 | `x1.checkout.testPlanWatch[]` | `at`, `command`, `changed` and `clean`, one per X1 command, at the commands step 36 lists (U8). It samples only then |
 | `x1.testPlans.repairDisposition` | `not-repaired` or `repaired`, and for `repaired` its redacted `observation`, as the owner recorded it |
-| `x1.testPlans.actions[]` | Per build and smoke run: `source` (`xctestrun`, `bundle` or `none`), and each property D-78 item 15 lists for that source, as `matches`, `differs` or `unavailable`; and `optionsEstablishedBy: "samples and declaration"`, since no artifact carries the plan's other options (U6) |
+| `x1.testPlans.actions[]` | Per build and smoke run: `source` (`xctestrun`, `bundle` or `none`), and each property D-78 item 15 lists for that source, as `matches`, `differs` or `unavailable`, with `expectedFrom`, the source item 15 names, and `expandedAtRunTime: true` for an environment value left unexpanded (V5); and `optionsEstablishedBy: "samples and declaration"`, since no artifact carries the plan's other options (U6) |
 | `x1.checkout.headAtExport`, `.cleanAtExport` | At export |
 | `x1.xcode.version`; `x1.testPlans.listed` | From the preflight; from `attach-build` |
-| `x1.devices.<d>.builds[]` | Each with `buildAction`, `fingerprint` (recorded at attachment, L3) and `qualified`, plus `build`, `xctestrun`, `preflight` and `selfCheck`, as revision 5. `build` adds `destinationSource` (`identity` or `invocation`), `attribution` (`x1-cli`, `log-paths` or `unresolved`, by D-78 item 5's one rule, U5) and, for a failed build, `failure` (`class`, `errorCount`, `firstErrors[]` as repository-relative `file:line`, `exitStatus` or `finalStatus`). `preflight` adds `fingerprintMatchesAttachment` (L3), `signingTeamMatches`, `profileTeamMatches`, `appIDPrefixIsTeam`, `appIDAuthorizedBy` (`exact` or `wildcard`), `teamEntitlement` (`matches` or `absent`), `debugGrant` (iPhone and iPad: `app` and `profile`), `strictVerify`, `developmentAuthority`, `deviceListedExplicitly` and `thisMacListed` |
+| `x1.devices.<d>.builds[]` | Each with `buildAction`, `fingerprint` (recorded at attachment, L3) and `qualified`, plus `build`, `xctestrun`, `preflight` and `selfCheck`, as revision 5. `build` adds D-78 item 5's three findings (V5): `attribution`, its ownership (`x1-cli`, `log-paths` or `unresolved`, U5); `destination` (`proven` or `unproven`), with `destinationSource` (`identity`, `invocation`, `x1-cli` or `mac-folder`); and, for a failed build, `failure` (`class`, `errorCount`, `firstErrors[]` as repository-relative `file:line`, `exitStatus` or `finalStatus`). `preflight` adds `fingerprintMatchesAttachment` (L3), `signingTeamMatches`, `profileTeamMatches`, `appIDPrefixIsTeam`, `appIDAuthorizedBy` (`exact` or `wildcard`), `teamEntitlement` (`matches` or `absent`), `debugGrant` (iPhone and iPad: `app` and `profile`), `strictVerify`, `developmentAuthority`, `deviceListedExplicitly` and `thisMacListed` |
 | `x1.devices.<d>.uncreditedRecords[]` | `case`, `reason` |
-| `x1.devices.<d>.e2` | `verdict`, `cause`, `qualifiedBuild` |
+| `x1.devices.<d>.e2` | `verdict`, `cause` (for a log that leaves it waiting, its three findings, V5), `qualifiedBuild` |
 | `x1.devices.<d>.smoke` | `verdict` (`PASS`, `FAIL`, `evidence mismatch`, `unread test action`, `tooling failure, unresolved`, `pending qualification` or `waiting`), `unreadBundles`, and `runs[]`, each with `outcome` (`passed`, `failed`, `crashed`, `mismatch` or `unresolved-tooling`), `attribution` (`app-build`, `location`, `x1-cli` or `owner-observed`), an `observation` for one the owner recorded (redacted, at most 280 characters), `planEvidence` (by property, as in `x1.testPlans.actions[]`), `index`, `referenceTime` and `referenceKind` (`startedAt` for a bundle, `reportedAt` for an owner's report, `invocationEndedAt` for `x1-cli`, `firstFoundAt` for an unreadable bundle without metadata), `bundle` (aliased), and `resolvedBy`, holding the resolving run's `index` and `startedAt` (L4, U4), `plan`, `runner`, `device` (`platform`, `modelFamily`, `physical`, `digestMatches`), `tests[]`, `systemFailures`, `attachments` (`present`, `commitMatches`, `expansionTarget`, `appBuild`, `appBuildQualified`) and `failureMessages` (redacted) |
-| `x1.n1.designs.<A or B>` | `eligible`, and `cells.<cell>`, each with `status`, `cause`, `currentNonceIssued`, `supersededNonces`, `sharedSessionCodes`, `timedSessionShared`, `peersCrossMatch`, and `sender` and `receiver` (each `credited`, `creditReason`, `cellMatches` (the pair and condition, L1), `endpointMatches`, `platform`, `roleMatches`, `harnessRoleMatches`, `conditionMatches`, `buildQualified`, `status`, `notYetObserved`, `ignoredEvidenceEntries`, and `corroborated` for `unenrolled-identity-refused` and `oversize-header-refused`: `yes`, `no` or `unavailable`, U2, U3) |
+| `x1.n1.designs.<A or B>` | `eligible`; `decision` (`eligible`, `failed` or `undecided`) and `decisiveFailure` (its cell, role, check and nonce) (V4); and `cells.<cell>`, each with `status` (`PASS`, `FAIL`, `evidence mismatch`, `inconclusive` or `waiting`), `cause`, `currentNonceIssued`, `supersededNonces`, `sharedSessionCodes`, `timedSessionShared`, `peersCrossMatch`, and `sender` and `receiver` (each `credited`, `creditReason`, `cellMatches` (the pair and condition, L1), `endpointMatches`, `platform`, `roleMatches`, `harnessRoleMatches`, `conditionMatches`, `buildQualified`, `status`, `notYetObserved`, `ignoredEvidenceEntries`, and `corroborated` for `unenrolled-identity-refused` and `oversize-header-refused`: `yes`, `no` or `unavailable`, U2, U3, with its key: the pin's digest, the session code, or Design A's statuses, V1, V2) |
+| `x1.n1.probeA` | D-79 item 8's verdict (`established`, `not established`, `tls-completed-unenrolled` or `waiting`), `dialerStatus` and `listenerStatus`, and for each of `A1`–`A3` its nonce's state and, per device, its dials, inbound connections, raw statuses and set-aside entries (V1) |
+| `x1.n1.selection` | `concluded`, and `outcome`: `one eligible` (the other failed), `both eligible: the owner's choice`, `both failed: redesign to the owner`, or `open` (either undecided) (D-79 item 6, `Handoff.md` §8; V4) |
 | `x1.e1.cases.<case>` | `status`, `cause`, `platforms.<macOS, iOS or iPadOS>` (`status`, `currentAttempt`, `supersededAttempts`) |
 | `x1.assumptions.<A-n>` | `status` (`held`, `not held` or `not reached`), and `evidence` (a field path) |
 | `x1.sheetAssumptions.<S-n>` | The same, for the sheet's five; a manual entry adds `source: owner`, `observation` (redacted, at most 280 characters) and `truncated` |
 | `x1.otherTries[]` | The other **initialized X1 runs at the same commit in the current harness home**: `run`, `createdAt`, `complete`, and each device's build state (`accepted`, `blocked`, `unresolved` or none), E-2 and smoke verdicts, the N-1 eligibility, the E-1 counts and `uncreditedRecords` (run only) |
-| `x1.tryLedger[]` | Every invocation in the ledger of the run's try root, whatever its commit (U8): `invocation` (aliased), `try`, `commit` (aliased if not this commit); `ready`, or the failed `step` and `status`, or `unfinished` when no end was recorded; and `run` when one was created (aliased). It covers tries started with the script under that root only |
+| `x1.tryLedger[]` | Every invocation in the ledger of the run's try root, whatever its commit (U8): `invocation` (aliased), `try`, `commit` (aliased if not this commit); `ready`, or the failed `step` and `status`, or `unfinished` when no end was recorded, with the `state` it stopped in (D-78 item 16, V6); and `run` when one was created (aliased). It covers tries started with the script under that root only |
 
 ### 11.3 Every sign-off fact (§18.2) and its field
 
 | Fact | Field |
 |---|---|
 | The commit, from HEAD, with the checkout clean each time it was checked: at run creation, at generation, at every X1 command and at export (changed, L6) | `commit`; `x1.checkout.commitSource`; `.cleanAtRunCreation`; `.generation.clean`; every `.testPlanWatch[].clean`; `.headAtExport` equals `commit`; `.cleanAtExport`. An edit made and undone between two checks isn't seen. That each build came from this try's worktree is `builds[].build.attribution` |
-| The plans: generated clean, unchanged at every sample, matching in every action's artifacts on the properties D-78 item 15 lists, and declared not repaired (U6) | `x1.checkout.generation.planHashesMatchHead`; every `x1.checkout.testPlanWatch[].changed` false; every property in `x1.testPlans.actions[]` `matches`, apart from unresolved runs with no artifact, each resolved (L4, U4); `x1.testPlans.repairDisposition = not-repaired`; `x1.testPlans.listed`; each `builds[].xctestrun`. The plan's other options rest on the samples and the declaration alone |
-| E-2 for each device | `x1.devices.<d>.e2`, and its qualified build's `build`, `preflight` and `selfCheck` |
+| The plans: generated clean, unchanged at every sample, matching in every action's artifacts on the properties D-78 item 15 lists, and declared not repaired (U6) | `x1.checkout.generation.planHashesMatchHead`; every `x1.checkout.testPlanWatch[].changed` false; every property in `x1.testPlans.actions[]` `matches`, against item 15's named source after its normalization (V5), apart from unresolved runs with no artifact, each resolved (L4, U4); `x1.testPlans.repairDisposition = not-repaired`; `x1.testPlans.listed`; each `builds[].xctestrun`. The plan's other options rest on the samples and the declaration alone |
+| E-2 for each device | `x1.devices.<d>.e2`, and its qualified build's `build`, `preflight` and `selfCheck`; a FAIL only from a build whose `attribution`, `destination` and `failure.class` agree (D-78 item 5, V5) |
 | The smoke tests | `x1.devices.<d>.smoke.verdict` and `.unreadBundles`, and each run's `outcome`, `attribution`, `planEvidence`, `referenceTime`, `resolvedBy`, `device.physical`, `tests[]`, `systemFailures` and `attachments` |
-| N-1 | `x1.n1.designs.<A or B>.eligible` and `.cells`, with every corroborated check `corroborated: yes` and both oversize directions present (U2, U3) |
+| N-1 | `x1.n1.designs.<A or B>.decision`, `.eligible`, `.decisiveFailure` and `.cells`, with every corroborated check `corroborated: yes` and both oversize directions present (U2, U3); `x1.n1.selection`; `x1.n1.probeA` for Design A's identity check (V1, V4) |
 | E-1 | `x1.e1.cases.<case>.platforms` |
 | Coverage | `x1.coverage.complete` and `.open` |
 | The assumptions | `x1.assumptions`, `x1.sheetAssumptions` |
 | The Xcode and OS versions | `x1.xcode.version`; `builds[].selfCheck.osVersion` |
 | Other tries | `x1.otherTries`; `x1.tryLedger` |
-| A finished, registered setup | `x1.setup.complete`; `x1.setup.registration = registered` (L6, U7) |
+| A finished, registered setup | `x1.setup.complete`, which is `setupComplete` (V6); `x1.setup.registration = registered` (L6, U7) |
 
 X4 and X5 fail if a field is missing, or holds a raw identifier.
 
@@ -1814,10 +2059,10 @@ X4 and X5 fail if a field is missing, or holds a raw identifier.
 
 - **One build per device per run** (D-78 item 3).
 - **E-2's status:**
-  1. **FAIL:** the device's build log was attributed (`x1-cli` or `log-paths`, D-78 item 5) and classified as a compile or link failure, or a self-check of the run's build was FAIL.
+  1. **FAIL:** the device's build log is owned (`x1-cli` or `log-paths`), its destination is proven to be this device, and its class is a compile or link failure, all three by D-78 item 5 (changed, V5); or a self-check of the run's build was FAIL.
   2. **PASS:** the run's build for the device is qualified.
   3. **Evidence mismatch:** a part of the build doesn't match.
-  4. **Waiting:** otherwise: an attributed failure outside compiling, an unattributed log of either class, or a blocked log, each with its attribution and class in the cause (U5).
+  4. **Waiting:** otherwise: an owned failure outside compiling, an owned log whose destination is unproven, an unresolved log of any class, or a blocked log, each with its three findings in the cause (U5, V5).
 
 ### 12.2 Smoke
 
@@ -1853,49 +2098,56 @@ For one role of an N-1 cell and design, or one platform of an E-1 case, within o
 2. **PASS:** otherwise, a credited PASS.
 3. **Waiting:** otherwise.
 
-**A new attempt supersedes** the whole earlier attempt for that cell and design, or that case and device. Its records are listed as superseded.
+**A new attempt supersedes** the whole earlier attempt for that cell and design, or that case and device. Its records are listed as superseded. A decisive failure (D-79 item 6) is the exception: it stays, and decides its design (§12.5, V4).
 
 ### 12.5 N-1 and E-1
 
-- **An N-1 cell** is PASS for a design when both roles are PASS by §12.4, with every corroborated check corroborated and both oversize directions present (D-79 items 3–4; U2, U3), and match by D-79 item 4. It is FAIL when either role is FAIL by §12.4, from a credited record, whose endpoint already matched (§12.3); a failure needs no shared session (J4). Otherwise it is evidence mismatch, then waiting.
-- **Eligibility:** a design is eligible when all nine of its cells are PASS. That stands whatever the other design shows.
+- **An N-1 cell** is PASS for a design when both roles are PASS by §12.4, with every corroborated check corroborated and both oversize directions present (D-79 items 3–4; U2, U3), and match by D-79 item 4. It is FAIL when either role is FAIL by §12.4, from a credited record, whose endpoint already matched (§12.3); a failure needs no shared session (J4). Otherwise it is evidence mismatch, then inconclusive (Design A's identity check without an established probe, V1), then waiting. None of these three is ever turned into a pass or a failure (V4).
+- **A design's decision (new, V4; D-79 item 6):**
+  - **eligible** when all nine of its cells are PASS, whatever the other design shows;
+  - **failed** at once on a decisive failure, which no later nonce supersedes; or at closeout, the try's final `report` and `export` (§9.5), when one of its cells is still FAIL;
+  - **undecided** otherwise.
+- **The selection** follows `Handoff.md` §8 (D-79 item 6): only an eligible design is adopted, and only once the other is decided. Eligible beside failed adopts it; both failed sends a redesign to the owner as a plan revision; both eligible leaves the choice to the owner. While either is undecided, N-1 isn't concluded and nothing is adopted. N-1 is concluded when both designs are decided.
 - **E-1** is PASS when all three platforms are PASS by §12.4, and FAIL when any is FAIL. Otherwise it is waiting.
 
 ### 12.6 Coverage
 
-`x1.coverage.complete` is true only when every E-2 case, smoke row, E-1 case and platform, and N-1 cell and design is PASS or FAIL. Every other case is reported as today.
+`x1.coverage.complete` is true only when every E-2 case, smoke row, and E-1 case and platform is PASS or FAIL, and each design is decided, eligible or failed (§12.5; changed, V4). A failed design's open or unexercised cells are listed and don't keep coverage open; an undecided design's do. Inconclusive and uncorroborated cells are open. Every other case is reported as today.
 
 ## 13. Open judgments and assumptions
 
 ### 13.1 Apple-tool judgments, kept open for the owner
 
-| # | Judgment | Confirmed by | If it doesn't hold |
-|---|---|---|---|
-| A-1 | An install copies the fingerprinted files unchanged | `selfCheck.fingerprintMatches` | Evidence mismatch; revisited, never bypassed |
-| A-2 | `TARGET_DEVICE_*` is set for a connected iPhone or iPad, from the window and from xcodebuild | `build.destinationSource = identity` | xcodebuild binds through the invocation (B9). **The window path is blocked** for that device (B10) |
-| A-3 | An All Messages export: the filter line, the script's output, and the last line | A window build is accepted | The judge is corrected from a shared export |
-| A-4 | Script sandboxing allows the identity script | The identity file exists | The build fails visibly |
-| A-5 | xcodebuild prints `Command line invocation:` with the destination | B9 on real output | A-2's fallback is unavailable too. The device then can't be bound; that is reported, and the try stops there |
-| A-6 | The plans' `$(…)` values expand | `xctestrun.expansionTarget`, or the second test | The second test fails and names it |
-| A-7 | The `xcresulttool` JSON and attachment-export shapes | `read-xcresult` accepts a real bundle | The reader is corrected from real output |
-| A-8 | The `.xctestrun` keys, including those D-78 item 15 compares: the plan's name, test targets, environment variables, launch arguments and app path | `xctestrun.verdict`; `testPlans.actions[]` | The judge, and item 15's list, are corrected |
-| A-9 | A macOS tab's `value`, and iOS's `isSelected` | The selected-tab assertion | §15 |
-| A-10 | Identifiers reach the elements | The header and field assertions | §15 |
-| A-11 | The iPadOS tab bar is exposed as a tab bar | The unique-control assertion | §15 |
-| A-12 | `-showdestinations`' `id:` is the profile's UDID | `preflight.deviceListedExplicitly` | The sheet names the right identifier |
-| A-13 | `system_profiler`'s provisioning UDID | `preflight.thisMacListed` | Recorded as unknown |
-| A-14 | Xcode's per-project Custom DerivedData location applies to the window's actions, and their products, `.xctestrun` and result bundles land under it, directly or in a per-project folder, laid out as D-78 item 14 says | `attach-build` finds the products (B16); `read-xcresult` finds the bundles | A new try, with `x1-cli` for that destination (§9.2 step 5) |
-| A-15 | A test run installs the product it tested | `selfCheck.fingerprintMatches` after launch | Reinstall the product (§9.2 step 9) |
-| A-16 | `.keepAlways` keeps the three attachments on a passing test | `smoke.runs[].attachments.present` on a passed run | S6 reports "attachments missing on a passing run" |
-| A-17 | macOS's `/bin/bash` 3.2 runs `x1-start-try.sh` as Linux's bash 5.2 does | The script completes on the Mac | It stops with `FAILED`, and the step is corrected |
-| A-18 | A failed window build's export ends with "Build failed …" | B12 on real output | That export is refused as unrecognized; `x1-cli` records failures instead |
-| A-19 | A real iOS profile and signature carry a distinct App ID prefix as `ApplicationIdentifierPrefix` and `<prefix>.<bundle ID>` (as the owner's cited Apple documentation describes) | `preflight.appIDPrefixIsTeam` and `ready` on a real build | The rule is corrected from the real profile; never relaxed to skip the profile |
-| A-20 | A bundle records its run destination, its test plan and configuration, the targets and tests it ran, an identifier, and its test action's start on the Mac's clock (A-7) | `smoke.runs[].attribution` and `.referenceTime`, `testPlans.actions[]`, on real output | Attribution falls back to `x1-cli` only, the window smoke path is blocked like A-2's, and a bundle without a start time resolves nothing (U4) |
-| A-21 | The owner's `git` does what C1.7's stub does: `git show <commit>:<path>` prints the script, `git worktree add --detach` refuses an existing path, and `status --porcelain` honours `.gitignore` | `x1.checkout.*` on the first try | The script stops with `FAILED` at that step, and is corrected |
-| A-22 | zsh, macOS's default shell, reads `env.sh` and `paths.sh` (POSIX single quotes) as bash and dash do | `pwd`, `RUN`, `TRY` and `APP` after reading them | The sheet says to run `bash` first |
-| A-23 | A development signature carries `com.apple.developer.team-identifier` | `preflight.teamEntitlement` | Recorded as absent; the team is still checked through the signature and the profile (P9) |
-| A-24 | The refusing device sees an unenrolled identity during the handshake: Design B's verify block is called with the presented leaf, and Design A's PSK selection block with the offered identity, including one no entry holds (changed, U2) | `unenrolled-identity-refused` corroborated on a real refusal | The check stays open, "uncorroborated", never PASS; the observation point is corrected from the real run |
-| A-25 | Build logs attached by hand, from the window's export or from xcodebuild, name the absolute source and DerivedData paths of their commands | `builds[].build.attribution = log-paths` on real logs | Such logs stay `unresolved`: a failed one decides nothing, an accepted build is refused, and that device uses `x1-cli`, whose action records attribute its logs whatever they contain (D-78 item 5, U5) |
+Each judgment rests on Apple's tools or devices, so only the owner's run can settle it. Each row names the observation that settles it, the verdict if it doesn't hold, and the verdict if the observation is unavailable: not reached, or unreadable (changed, V1).
+
+| # | Judgment | Settled by | If it doesn't hold | If the observation is unavailable |
+|---|---|---|---|---|
+| A-1 | An install copies the fingerprinted files unchanged | `selfCheck.fingerprintMatches` | Evidence mismatch; revisited, never bypassed | The build isn't qualified: E-2 waits, and the smoke row stays "pending qualification" |
+| A-2 | `TARGET_DEVICE_*` is set for a connected iPhone or iPad, from the window and from xcodebuild | `build.destinationSource = identity` | xcodebuild binds through the invocation (B9). **The window path is blocked** for that device (B10) | That device's E-2 waits; it is built with `x1-cli` in the next try |
+| A-3 | An All Messages export: the filter line, the script's output, and the last line | A window build is accepted | The judge is corrected from a shared export | No window build is accepted: E-2 waits, and that destination uses `x1-cli` |
+| A-4 | Script sandboxing allows the identity script | The identity file exists | The build fails visibly | No accepted build: E-2 waits |
+| A-5 | xcodebuild prints `Command line invocation:` with the destination | B9 on real output | A-2's fallback is unavailable too. The device then can't be bound; that is reported, and the try stops there | The same, when A-2 doesn't hold either; otherwise nothing depends on it |
+| A-6 | The plans' `$(…)` values expand | `xctestrun.expansionTarget`, or the second test | The second test fails and names it | The environment values read "expanded at run time" and rest on the smoke run's attachments; without them, the smoke row waits |
+| A-7 | The `xcresulttool` JSON and attachment-export shapes | `read-xcresult` accepts a real bundle | The reader is corrected from real output | The bundle stays unread or `unresolved-tooling`: the smoke row is open, never PASS |
+| A-8 | The `.xctestrun` keys, including those D-78 item 15 compares: the plan's name, test targets, environment variables, launch arguments and app path | `xctestrun.verdict`; `testPlans.actions[]` | The judge, and item 15's list, are corrected | The property reads `unavailable`, so §18.2 item 2 isn't met, and X1 stays open |
+| A-9 | A macOS tab's `value`, and iOS's `isSelected` | The selected-tab assertion | §15 | The smoke row waits |
+| A-10 | Identifiers reach the elements | The header and field assertions | §15 | The smoke row waits |
+| A-11 | The iPadOS tab bar is exposed as a tab bar | The unique-control assertion | §15 | The smoke row waits |
+| A-12 | `-showdestinations`' `id:` is the profile's UDID | `preflight.deviceListedExplicitly` | The sheet names the right identifier | The strict preflight can't reach `ready`: E-2 waits |
+| A-13 | `system_profiler`'s provisioning UDID | `preflight.thisMacListed` | Recorded as unknown | Recorded as unknown; no verdict depends on it |
+| A-14 | Xcode's per-project Custom DerivedData location applies to the window's actions, and their products, `.xctestrun` and result bundles land under it, directly or in a per-project folder, laid out as D-78 item 14 says | `attach-build` finds the products (B16); `read-xcresult` finds the bundles | A new try, with `x1-cli` for that destination (§9.2 step 5) | The same |
+| A-15 | A test run installs the product it tested | `selfCheck.fingerprintMatches` after launch | Reinstall the product (§9.2 step 9) | Not qualified: E-2 waits until a launched product matches |
+| A-16 | `.keepAlways` keeps the three attachments on a passing test | `smoke.runs[].attachments.present` on a passed run | S6 reports "attachments missing on a passing run" | With no passed run, the smoke row waits |
+| A-17 | macOS's `/bin/bash` 3.2 runs `x1-start-try.sh` as Linux's bash 5.2 does | The script completes on the Mac | It stops with `FAILED`, and the step is corrected | No try starts: X1 stays open |
+| A-18 | A failed window build's export ends with "Build failed …" | B12 on real output | That export is refused as unrecognized; `x1-cli` records failures instead | Not reached unless a window build fails; nothing depends on it otherwise |
+| A-19 | A real iOS profile and signature carry a distinct App ID prefix as `ApplicationIdentifierPrefix` and `<prefix>.<bundle ID>` (as the owner's cited Apple documentation describes) | `preflight.appIDPrefixIsTeam` and `ready` on a real build | The rule is corrected from the real profile; never relaxed to skip the profile | Not reached when the prefix is the Team ID; nothing depends on it then |
+| A-20 | A bundle records its run destination, its test plan and configuration, the targets and tests it ran, an identifier, and its test action's start on the Mac's clock (A-7) | `smoke.runs[].attribution` and `.referenceTime`, `testPlans.actions[]`, on real output | Attribution falls back to `x1-cli` only, the window smoke path is blocked like A-2's, and a bundle without a start time resolves nothing (U4) | Window smoke runs can't be attributed, so the row stays open; `x1-cli` runs still count |
+| A-21 | The owner's `git` does what C1.7's stub does: `git show <commit>:<path>` prints the script, `git worktree add --detach` refuses an existing path, and `status --porcelain` honours `.gitignore` | `x1.checkout.*` on the first try | The script stops with `FAILED` at that step, and is corrected | No try starts: X1 stays open |
+| A-22 | zsh, macOS's default shell, reads `env.sh` and `paths.sh` (POSIX single quotes) as bash and dash do | `pwd`, `RUN`, `TRY` and `APP` after reading them | The sheet says to run `bash` first | The owner runs `bash` first; nothing depends on it |
+| A-23 | A development signature carries `com.apple.developer.team-identifier` | `preflight.teamEntitlement` | Recorded as absent; the team is still checked through the signature and the profile (P9) | The same |
+| A-24 | Design B: the refusing device's verify block is called with the presented leaf, including one no roster entry holds (changed, U2; Design B only, V1) | `unenrolled-identity-refused` corroborated on a real Design B refusal | The check stays open, "uncorroborated", never PASS; the observation point is corrected from the real run | Design B's identity check stays open: its cells open, Design B undecided and X1 open, unless a decisive failure decides it |
+| A-25 | Build logs attached by hand, from the window's export or from xcodebuild, name the absolute source and DerivedData paths of their commands | `builds[].build.attribution = log-paths` on real logs | Such logs stay `unresolved`: a failed one decides nothing, an accepted build is refused, and that device uses `x1-cli`, whose action records attribute its logs whatever they contain (D-78 item 5, U5) | The same |
+| A-26 | Design A: an unenrolled PSK identity gives, on the dialing and the listening device, TLS statuses that an unrelated handshake failure doesn't, and the listener records its failed inbound connections (new, V1). Apple documents no listener-side observation of the identity offered | `x1.n1.probeA.verdict = established` (D-79 item 8) | Design A's identity check is inconclusive in every cell; its cells aren't run, and the owner decides how to go on, as a plan revision. Design A stays undecided, so X1 stays open | The same |
 
 ### 13.2 The sheet's five assumptions (`Harness/docs/SETUP-APPLE.md` §6)
 
@@ -1916,10 +2168,12 @@ For one role of an N-1 cell and design, or one platform of an E-1 case, within o
 | Command, option or label | Today | In this plan |
 |---|---|---|
 | `run --mode device --session X1` (also `--case`, `--area`) | Exists (`RunCommand.swift:13-32`) | Step 49: X1 setup for every X1 selection, which needs the start script's `--try` (L6) and claims the try's one run (U7); `--dry-run`, registered or not |
-| `pair-session <case> --devices … --condition … [--run …]` | Exists; creates a run without `--run` (`PairSessionCommand.swift:24-31`) | Step 30: X1 needs `--design` and `--run`, and never creates a run; the pair and condition come from the catalogue (L1) |
+| `pair-session <case> --devices … --condition … [--run …]` | Exists; creates a run without `--run` (`PairSessionCommand.swift:24-31`) | Step 30: X1 needs `--design` and `--run`, and never creates a run; the pair and condition come from the catalogue (L1); the probe cases take `--design A` only (V1) |
 | `preflight apple [--app] [--push-environment] [--topic] [--device]` | Exists | Step 42: `--run`, `--case`; bare, generic and push unchanged |
 | `quickstart` | Exists; prints a `pair-session` line without `--design` or `--run` (`QuickstartCommand.swift:42-44`) | Step 51: prints §9.1's checked line with this checkout's HEAD, then `pair-session … --design A --run <run-id>` |
 | `attach-build`, `read-xcresult`, `attempt`, `record-generation`, `assumption`, `x1-cli` | New | Steps 39, 44, 32, 45, 46, 50 |
+| `x1-status --try <folder>` | New | Step 49b: a try's recorded state; the missing `env.sh` of a complete setup; the diagnostic export command of an incomplete one (V6) |
+| The probe cases `OV-NEAR-PROBE-A1`, `-A2` and `-A3` | New | Steps 30, 53a and 60 (V1) |
 | §9.1's checked line: `SCRIPT="$(git show …)" && ENV_FILE="$(bash -c "$SCRIPT" x1-start-try <n> <commit>)" && [ -n "$ENV_FILE" ] && source "$ENV_FILE"` | New | Step 61 |
 | `x1-cli … --tests-only`; `read-xcresult` (no path, `--xcresult <one path>`, `--no-bundle --observed`); `attach-build --derived-data`; `run --try`, `run --run-id-file`; `assumption … test-plans`; `export … --try-root`; `. <dir>/paths.sh` | New | Steps 50, 44, 39, 49, 46, 59 |
 | `LISA_X1_TRY_ROOT`, `LISA_X1_WORKTREE_ROOT`; `LISA_VERIFY_BIN` (tests only) | New | Step 61 |
@@ -1939,7 +2193,19 @@ C2.2 fails on any command or option missing here.
 
 ## 16. The reviews: each finding, its sections and its acceptance check
 
-### 16.1 The review of revision 9 (U1–U9)
+### 16.1 The review of revision 10 (V1–V7)
+
+| Finding | Changed sections | Acceptance check |
+|---|---|---|
+| V1. Design A's identity evidence | I-72; D-79 items 3, 4, 8; §7 steps 12f (withdrawn), 12i, 30, 53a, 60; §9.3; §10.9; §11.2, §11.3; §13 A-24, A-26; §14; §18.2 | N23 (the probe's verdicts, and the cell rule on both ends); O30; T9; C1.9's control |
+| V2. Injected and observed entries | I-73; D-79 items 3–4; §7 steps 5d, 5g, 12a, 12c, 12i, 12k, 13, 53; §9.3; §10.6 | O21 (corrected), O26, O27, O28; N17; Z3; C1.9's controls |
+| V3. Timing and the reverse oversize direction | I-74; D-79 item 3; §7 steps 12e, 12k, 13; §9.3; §10.6 | O29; Z1 (both directions and a full run under one nonce, in both orders, to the exported verdict); Z2 |
+| V4. Decided designs | I-75; D-79 item 6; §7 step 53; §9.3; §10.6; §11.2, §11.3; §12.4–§12.6; §18.2 | N19 (nine passes beside a decisive failure), N20 (both failed), N21 (an inconclusive cell kept open), N22; X6 |
+| V5. Ownership, destination and class; expected values | I-76; D-78 items 5, 13, 15; §7 steps 37–39, 43, 50; §9.2; §10.5; §11.2, §11.3; §12.1 | B19–B21 (the three logs), B22 (a hash mismatch first); W5–W7 |
+| V6. One setup predicate | I-77; D-78 items 9, 16; §7 steps 47, 49b, 59, 61, 63; §9.1, §9.5; §11.2, §11.3; §14; §18.2 | Y5–Y9; X8; C1.7's recovery without `env.sh` |
+| V7. A portable source set, dependencies and manifests | I-78; §5; §6; §7 B, steps 5d, 5g, 12k, 13; §8 C1.1, C1.3, CR, C4; §18.1 | C1.3 compiling its listed set; CR at 5a–5h in their new order and at 12k; CR item 6's rerun; C4 against each phase's manifest |
+
+### 16.2 The review of revision 9 (U1–U9)
 
 | Finding | Changed sections | Acceptance check |
 |---|---|---|
@@ -1953,7 +2219,7 @@ C2.2 fails on any command or option missing here.
 | U8. Setup, readiness and export together | I-70; D-78 item 9; §7 steps 36, 46a, 46b, 59, 63; §9.5; §11.2, §11.3; §14; §18.2 | X7, X10, W4; C1.7's diagnostic export without `env.sh`; C4's registered and unregistered dry runs |
 | U9. Snapshots, trees and order | I-71; §5; §6; §7 B; §8 CR, C4 | CR's trees written once per path, its fresh retry folders and its four premature-removal controls; C4's per-version comparison |
 
-### 16.2 The review of revision 8 (L1–L7)
+### 16.3 The review of revision 8 (L1–L7)
 
 | Finding | Changed sections | Acceptance check |
 |---|---|---|
@@ -1965,7 +2231,7 @@ C2.2 fails on any command or option missing here.
 | L6. Every run exportable; precise closeout | I-61; D-78 item 9; §7 steps 36, 47, 49, 59, 61; §11.2, §11.3; §18.2 | X10 (direct creation, and an unfinished try through export); X7 (failures before and after the run exists); X8; C1.7's unfinished try |
 | L7. The exact intermediate versions | I-62; §5; §7 B; §8 CR, C4 | CR at steps 13–16c from the saved versions, with its two controls; C4 against the passing CR attempt's manifest (as U9 changed it) |
 
-### 16.3 Claude's review of revision 7 (J1–J11)
+### 16.4 Claude's review of revision 7 (J1–J11)
 
 | Finding | Changed sections | Acceptance check |
 |---|---|---|
@@ -1981,7 +2247,7 @@ C2.2 fails on any command or option missing here.
 | J10. Tests reach their code | I-54; D-78 item 11; §7 steps 49a, 50; §8 C1.5 | K5; S10, S11 and B11 through the pipeline; X5 and T1–T7 through the kit |
 | J11. Smaller | I-55; §8 C1.5, C4; §13.2; §18 | A3; W3's two variants; C4's commit list; §12.2 and §18.2 item 4 agreeing; the lists in order |
 
-### 16.4 Revision 6's review (H1–H6)
+### 16.5 Revision 6's review (H1–H6)
 
 | Finding | Changed sections | Acceptance check |
 |---|---|---|
@@ -1992,7 +2258,7 @@ C2.2 fails on any command or option missing here.
 | H5. Closeout claims within what the exports show | I-43; D-79 item 7; §7 steps 36, 38, 43, 46, 59, 61; §9.3, §9.5; §11.2, §11.3; §13.2; §18.2 | W3 (edit, use, restore); W4; A2; X7 |
 | H6. Linux checks within the project's rules | I-44; D-78 item 11; §5; §8 C1.5, C1.7, CR, C4; §18.1 | K4; CR's write-once inputs and fresh trees; C4's removal check; B2 and Q1 replaced; completed by J2, J3 and J10 |
 
-### 16.5 Revision 5's review (G1–G9)
+### 16.6 Revision 5's review (G1–G9)
 
 | Finding | Changed sections | Acceptance check |
 |---|---|---|
@@ -2006,11 +2272,21 @@ C2.2 fails on any command or option missing here.
 | G8. A complete, redacted return | I-37; D-79 item 7; §7 steps 36, 45, 46, 57–59; §9.4; §11; §13.2 | X5 (four full exports, scoped, aliased); W1; W2; A1 |
 | G9. Commit gates | I-38; §6 (no move); §7 E (versions); §8 CR, C3, C4 | CR's replay and duplicate scan; C3a–C3f; C4's per-version comparison |
 
-Earlier reviews' checks stand: R1–R7, B1 and B3–B8, Q2–Q3, N1–N8, E1, M1, K1–K3, S1–S3, X1–X4, O1–O5 and T1–T4. B2 and Q1 are replaced (H6); P1–P8 are restated, with P5 changed (J6); O15 is replaced (J4).
+Earlier reviews' checks stand: R1–R7, B1 and B3–B8, Q2–Q3, N1–N8, E1, M1, K1–K3, S1–S3, X1–X4, O1–O5 and T1–T4. B2 and Q1 are replaced (H6); P1–P8 are restated, with P5 changed (J6); O15 is replaced (J4); O21 and O26 are corrected, and N17 is changed (V2).
 
 ## 17. What changed
 
-### 17.1 From revision 9
+### 17.1 From revision 10
+
+- **Design A's unenrolled identity** rests on a feasibility probe of three cases, observed on both ends, since Apple's PSK selection block runs on the dialing side. Without an established signature, Design A's identity check is inconclusive, and the owner decides before nine cells are repeated. Design B's rests on its verify block (A-24).
+- **Refusal evidence:** injected-fault and observed-refusal entries each have their own eligibility rule, carried from the app to the return. A proven TLS completion under an unenrolled identity is a decisive FAIL, and the five verdict outcomes stay distinct. O21 no longer expects a rejection in an authenticated control.
+- **Timing** comes only from completed exchanges, so the reverse oversize direction can't fail it, while a short completed exchange still does. Both are tested end to end, through the production mapping to the exported verdict.
+- **Designs** are decided: eligible, failed (by a decisive failure, or a FAIL standing at closeout), or undecided. The selection follows `Handoff.md` §8.
+- **Builds:** ownership, destination and class are three findings, and E-2 fails only when all three agree. A hash mismatch is refused before any path fallback. Each plan comparison names its expected value's source and normalization.
+- **Setup:** one predicate, `setupComplete`, serves every guard, the export and the sign-off. Every interruption point is disclosed, and `x1-status` recovers from the record.
+- **Checks:** C1.3 compiles a closed portable source set, with each wrapper type-checked in C1.1. The 5-group is committed in dependency order. Acceptance uses each phase's own manifest, and a replay correction reruns the behavioral checks.
+
+### 17.2 From revision 9
 
 - **Refusals:** each report carries the fault its own connection carried, so a healthy session decides nothing, and the network and harness roles are kept apart. A refusal counts only on the evidence its producing code emits: an explicit negative verdict; a refusing device's identity refusal, corroborated by the presented digest; or a receiving device's refusal before allocation. Malformed frames, unrelated TLS errors and interruptions decide nothing. The session layer and the timed exchange now run on Linux over an in-memory channel.
 - **The oversize header** is exercised in both directions, each receiving device showing its own refusal.
@@ -2020,7 +2296,7 @@ Earlier reviews' checks stand: R1–R7, B1 and B3–B8, Q2–Q3, N1–N8, E1, M1
 - **Runs:** each start invocation claims at most one run, with replay, concurrency and interruption specified. Every initialized run exports, diagnostically if unfinished, including a try whose `xcodegen` failed, without `env.sh`. Every X1 evidence writer is guarded.
 - **Replay:** snapshots are versioned, trees are written once per path in fresh folders, and shared checks are committed before their callers.
 
-### 17.2 From revision 8
+### 17.3 From revision 8
 
 - **N-1 cells:** each session's pair and condition come from the catalogue, checked when the nonce is issued and again before crediting.
 - **Refusals:** each passes only on evidence of that refusal, and a dropped link is interrupted. The oversize exercise has its own required check, in both records.
@@ -2030,7 +2306,7 @@ Earlier reviews' checks stand: R1–R7, B1 and B3–B8, Q2–Q3, N1–N8, E1, M1
 - **Runs:** X1 runs come only from the start script; an unfinished try exports as a diagnostic; cleanliness is claimed only at the times it is checked.
 - **Commit replay:** every committed version is saved as authored, then replayed and committed byte for byte.
 
-### 17.3 From revision 7 (Claude's review)
+### 17.4 From revision 7 (Claude's review)
 
 - **Commits that compile:** no rename in step 5a; new APIs beside the old ones, which steps 16a–16c remove once `ProofModel` has moved; defaults for new fields and parameters.
 - **CR** reuses one SwiftPM scratch path. **C1.7** runs against a stub `git` and creates no repository, so no Git exception is needed.
@@ -2040,7 +2316,7 @@ Earlier reviews' checks stand: R1–R7, B1 and B3–B8, Q2–Q3, N1–N8, E1, M1
 - **Bundles:** every bundle in a device's folders is read, oldest first, and an unread one keeps the row open; a window action without a bundle can be recorded; a failed log with an identity line binds by it.
 - **Tests reach their code:** `x1-cli`'s sequence is a kit pipeline; the commands refuse synthetic stores, while the kit functions the tests call don't.
 
-### 17.4 From revision 6
+### 17.5 From revision 6
 
 - **Inside the app:** each check and subcase is decided by precedence over eligible entries before Finish, names the entry that decided it, and ignores entries from another endpoint. The two unenrolled refusals are separate checks.
 - **Signing:** the App ID prefix comes from the signature and the profile, not the team; `get-task-allow` is required in both the app and the profile on iPhone and iPad; strict verification and the development authority stay.
@@ -2049,7 +2325,7 @@ Earlier reviews' checks stand: R1–R7, B1 and B3–B8, Q2–Q3, N1–N8, E1, M1
 - **Closeout:** a per-try repair disposition and each action's own plan state; bounded redacted observations for manual assumptions; `otherTries` limited to what the harness home holds, plus the try ledger.
 - **Linux checks:** a synthetic store for seam output and a refusal test for device runs; CR without Git, from write-once inputs into fresh trees; C1.7's Git exception spelled out; C4 checks the removal by absence; B2 and Q1 rewritten for one build per device.
 
-### 17.5 From revision 5
+### 17.6 From revision 5
 
 - **The smoke result** is accepted pending qualification, and becomes PASS after the self-check. The three attachments are kept with `.keepAlways`.
 - **The strict preflight:**
@@ -2071,17 +2347,17 @@ Earlier reviews' checks stand: R1–R7, B1 and B3–B8, Q2–Q3, N1–N8, E1, M1
 
 ### 18.1 Ready for the owner to run attempt 3
 
-1. **Commits:** steps 1, 3–61 (with 5a–5h, 12a–12j, 16a–16e, 28a, 43a, 46a, 46b and 49a, and with steps 35, 36, 41, 47 and 48 right after step 27), 63–68 and 70–75 are committed, one file each, in order. The tree is clean, `plans/R2.md` is unchanged, and privacy is clean.
+1. **Commits:** steps 1, 3–61 (with 5a–5h in §7 B's order, 12a–12e and 12g–12k, 16a–16e, 28a, 43a, 46a, 46b, 49a, 49b and 53a, and with steps 35, 36, 41, 47 and 48 right after step 27; step 12f is withdrawn), 63–68 and 70–75 are committed, one file each, in order. The tree is clean, `plans/R2.md` is unchanged, and privacy is clean.
 2. **Checks:** every check of CH, C1, CR, C2 and C3 passed, each with its label and log. That includes:
-   - O1–O26, F1–F4, R1–R7, B1–B18, Q1–Q4, N1–N18, E1–E4, P1–P19, M1, K1–K5, S1–S17, X1–X10, W1–W4, A1–A3, Y1–Y4 and T1–T8;
-   - C1.7's owner sequences, against the stub `git`;
-   - every negative control, CR's four included;
+   - O1–O30, F1–F4, R1–R7, B1–B22, Q1–Q4, N1–N23, E1–E4, P1–P19, M1, K1–K5, S1–S17, X1–X10, W1–W7, A1–A3, Y1–Y9, Z1–Z3 and T1–T9;
+   - C1.7's owner sequences, against the stub `git`, with the recovery without `env.sh`;
+   - every negative control, CR's six included;
    - the debug build, the R1 suite and S-24.
-3. **C4:** every committed version equals its checked version, and step 25's path is absent.
+3. **C4:** every committed version equals the bytes that the phase which checked it lists, each final version is in C1's newest manifest (V7), and step 25's path is absent.
 4. **The sheet and `guide`** give §9, and every command used appears in §14.
 5. **The records are committed:** M1-8c, D-77, D-78, D-79, M1-8d, the matrix row and the checkpoint.
 6. **The request** names the head commit, and asks only for §11.1's four redacted returns.
-7. **The labels are stated:** A-1–A-25 and S-1–S-5 stay open. Nothing above shows Xcode, XCTest, SwiftUI, signing or device behaviour.
+7. **The labels are stated:** A-1–A-26 and S-1–S-5 stay open. Nothing above shows Xcode, XCTest, SwiftUI, signing or device behaviour.
 
 ### 18.2 X1 verified from the owner's evidence
 
@@ -2090,10 +2366,10 @@ From the returned exports' named fields (§11.3):
 2. **The plans:** `planHashesMatchHead` true, every test-plan watch record unchanged, in every action's artifacts, each property D-78 item 15 lists matching HEAD, apart from unresolved runs with no artifact, each resolved (L4, U4); and the owner's declaration `not-repaired`. Each device's `.xctestrun` was accepted with its intended runner. The artifacts establish only item 15's properties. Every other option rests on the samples, which a change restored between two commands escapes, and on the declaration (U6).
 3. **E-2:** PASS for `mac`, `iphone` and `ipad`, each with a qualified build on that physical device.
 4. **The smoke tests:** PASS for all three. No run failed, crashed or mismatched, and no bundle is unread. Every run is attributed: to its own bundle, to an `x1-cli` invocation, or to the owner's report. Every unresolved run is resolved by a passed run read from its own bundle, on the same build and device, with its plan evidence matching, that started after the unresolved run's reference time; the return shows both times (`resolvedBy`; L4, U4). Each accepted run has its attachments matching.
-5. **N-1:** each design's nine cells are decided, with every corroborated check corroborated and both oversize directions present in each cell (U2, U3). Each design's `eligible` stands on its own: a design that passed all nine cells stays eligible while the other is open. **X1 stays open** while any cell of either design is waiting or mismatched. The selection follows `Handoff.md` §8.
+5. **N-1 (changed, V4):** each design is decided by D-79 item 6. It is eligible, with all nine cells PASS, each with every corroborated check corroborated and both oversize directions present (U2, U3); or failed, by a decisive failure or a FAIL standing at closeout. Design A's identity check rests on an established probe (`x1.n1.probeA`, D-79 item 8); without one, Design A stays undecided (A-26). The selection follows `Handoff.md` §8: an eligible design is adopted once the other is decided failed; both failed sends a redesign to the owner; both eligible leaves the choice to the owner. **X1 stays open** while either design is undecided, and nothing is adopted then. An inconclusive, uncorroborated, waiting or mismatched cell of an undecided design is never counted as a pass or a failure.
 6. **E-1:** every `FETCH` case is decided on macOS, iOS and iPadOS.
 7. **Coverage:** `x1.coverage.complete` is true. Any open item keeps X1 open, whatever passed.
-8. **Assumptions:** each of A-1–A-25 and S-1–S-5 is recorded as held, not held or not reached. A "not held" goes through its row in §13 first.
+8. **Assumptions:** each of A-1–A-26 and S-1–S-5 is recorded as held, not held or not reached. A "not held" goes through its row in §13 first.
 9. **Other tries:** every other initialized X1 run at the commit in the current harness home is disclosed in `x1.otherTries`, and every try started with the script under the try root in `x1.tryLedger`. Tries started any other way can't be seen, and the record says so.
-10. **Setup:** `x1.setup.complete` is true and `registration` is `registered`. A diagnostic return, from an unfinished or unverified try, supports nothing (L6, U7, U8).
+10. **Setup:** `x1.setup.complete` is true, which is `setupComplete` (D-78 item 16: the run's `x1` block, its try's claim and the ledger's `ready`), and `registration` is `registered`. A diagnostic return, from a try whose setup isn't complete or is unverified, supports nothing (L6, U7, U8, V6).
 11. **The record:** Claude's record of attempt 3 is committed from redacted returns only, with no owner details.
