@@ -1,7 +1,7 @@
 <!-- Resumable R2 implementation record (R2-DEV-03; plan §14, O-7): branch and baseline, milestone, completed requirements, files, commands and results with evidence, blockers, pending owner sessions, permissions, the last buildable checkpoint, the quota guard and the next steps. -->
 # Lisa R2 — Checkpoint
 
-**Updated:** 2026-11-26T18:44Z by Claude, run `20261124-r2-5462`. **Milestone:** M0 complete; **M1 complete at its boundary** (X1 handed to the owner; **X1's first attempt failed at the Xcode build; attempt 2 requested at `795b4f3`**, §6); **M2 — Replication engine, complete at its boundary** (the clean reconstruction of `815bbbc`; `docs/VERIFICATION-SCENARIOS.md`, "M2 boundary"; `docs/REQUIREMENTS-MATRIX.md`). **M3 in progress:**
+**Updated:** 2026-12-14T19:30Z by Claude, for the handoff of 2026-12-14 (the bullet below, §3's first two items, and the notes in §6, §10 and §11). Everything else stands as written at 2026-11-26T18:44Z in run `20261124-r2-5462`. **Milestone:** M0 complete; **M1 complete at its boundary** (X1 handed to the owner; **X1's first attempt failed at the Xcode build; attempt 2 requested at `795b4f3`**, §6); **M2 — Replication engine, complete at its boundary** (the clean reconstruction of `815bbbc`; `docs/VERIFICATION-SCENARIOS.md`, "M2 boundary"; `docs/REQUIREMENTS-MATRIX.md`). **M3 in progress:**
 - **Done:** M3-0 (frozen fixtures), M3-1 (schema v5 and the Core ledger's intake), M3-2 (full snapshots from Core), M3-3 (receipts verified on a replica), M3-4's first slice (the direct path over loopback HTTP), and M3-D61.
 - **Also done:**
   - M3-5a, enrollment and the roster end to end over loopback HTTP (harness v10, 8/8);
@@ -36,6 +36,14 @@
   - The VM then stopped at about 17:26Z and booted again at 17:32Z. The guard didn't survive the restart.
   - Nothing was lost.
 - **X1, recorded 2026-11-26** (the owner said this was not a resume): **`FAIL` at the first Xcode build of `LisaProof`.** Xcode reported "Failed to produce diagnostic for expression; please submit a bug report" at `Apps/Proof/Nearby/ProofNearbyController.swift:130` (§6). Recorded by session `d53fb9c3-…` under lease `interactive:312`, which didn't consume the pause.
+- **Handoff (2026-12-14): the owner hands development to another agent, for concurrent development in a new, clean environment.**
+  - **The documents:** `Handoff.md`, rewritten and self-contained: its §12 records everything since 2026-11-26 with the owner's instructions quoted, and its appendices carry the temporary scripts still needed. `Handoff-Report.md`, for the owner.
+  - **Since 2026-11-26:**
+    - 2026-11-30: the owner ran X1 attempt 2 (§6's note).
+    - 2026-12-01: the environment was rebuilt and accepted in a new `lisa.lab`, as an environment-only task, not a resume (`Handoff.md` §6). It isn't yet recorded as an environment amendment; that is resume step 3.
+    - 2026-12-01 to 2026-12-02: the fix plan `plans/R2m-fix1.md`, revisions 2–13, each for the owner's review. Revisions 2–12 were committed as each was finished (`81f1697`–`ff9d0eb`). Revision 13 stayed uncommitted, as the owner instructed, until the owner allowed its commit on 2026-12-14 (`9b08186`, before this handoff's commits). **None is approved.**
+  - **Still paused** at the seventh pause: no resume and no code change. Resume only on the owner's explicit go-ahead, following `Handoff.md` §9.
+  - **The run directory** `.tmp/r2/20261124-r2-5462/` stayed in the first `lisa.lab`, so the evidence paths in this record that name it exist only there. Their results are stated here and in `docs/VERIFICATION-SCENARIOS.md`.
 - **Handoff (2026-11-26T18:29Z): the owner is moving development to a new environment.**
   - **The documents:** `Handoff.md`, for the next agent: the state, the rules, the quota and auto-resume policy, the environment setup and the resume steps. `Handoff-Report.md`, for the owner: the state, the runnable owner tests and the decisions waiting.
   - **At the handoff,** the host lacked this sandbox's 106 commits and the handoff's own. The run directory `.tmp/r2/20261124-r2-5462/` exists only in `lisa.lab` (`Handoff-Report.md` §2).
@@ -84,7 +92,11 @@ None is closed yet. M0 owes R2-L01 (first run) and R2-L02 (baseline):
 
 ## 3. Files
 
-- **Uncommitted tracked changes:** none at this update.
+- **Uncommitted tracked changes (2026-12-14):** none. The fix plan's revision 13, uncommitted since 2026-12-02 at the owner's instruction, was committed at the owner's instruction of 2026-12-14 (`Handoff.md` §12.4). There were none at the update of 2026-11-26 either.
+- **Commits since the handoff of 2026-11-26:**
+  - the owner's: the merge `7d20e2a`, bringing `7787ed9`, `39c8d79`, `f0a2d65` and `db89ca1`; then `1d63fb5` and `1104a4f`;
+  - the fix plan's revisions 2–13, `81f1697`–`9b08186`;
+  - this handoff's: `Handoff.md`, `Handoff-Report.md` and this record. Their first version (`4c12ef8`, `9914880`, `60cb9f7`) was rolled back at the owner's instruction (`git reset --mixed ff9d0eb`), so that revision 13 comes first.
 - **Commits in this run:** `9951cbd`, `c40f5d0` (`DEVELOPMENT-ENVIRONMENT-REPORT.md`); `0c037c7` (this file); `ad0338d`, `b079c44` (`docs/VERIFICATION-SCENARIOS.md`); `e0b0302` (`docs/REQUIREMENTS-MATRIX.md`); the swift-crypto span `9e35866` → `fd94a78` with `1a49709` (`docs/SETUP-LINUX.md`), `269a2ca` (`docs/ARCHITECTURE.md`) and `866c98d` (`docs/DECISIONS.md` D-53); the `LisaSyncProtocol` span `8244d48` → `4a8826b`; then this update.
 - **Commits since the 09:45Z pause:** the nearby frame header and hello form `c096983`–`c69586c`; D-54 `27769d1`; `Apps/Config` and `Apps/Proof` `bc11c09`–`559f4bb` (69 files, then `Apps/project.yml`); `docs/SYNC-PROTOCOL.md` `3079aa3`; the harness `8e58552`–`d0a9e53` (`LisaVerifyKit`, `LisaVerifyCases`, `LisaVerifyServers`, `lisa-verify`, `Harness/` documents and configuration example, `Apps/OwnerVerification`, test plan X1, the `LisaProof` scheme, each span ending in `Package.swift` or its last file); `docs/SETUP-APPLE.md` §9; `docs/REQUIREMENTS-MATRIX.md` `260a582`; then `docs/VERIFICATION-SCENARIOS.md` and this file.
 - **Commits since the M1 boundary:** D-55 `ce68f1a`; the WAL guard `c9fed41` (`LisaSQLite`, four files); `28ef7c8`; `LisaMerge` (eight files, then `Package.swift` `72797e1`); `CausalRelease` `386a738`; `6ccfa10`; `docs/CONFLICTS.md` `5b6e0e7`; `d31a943` (this file at the second pause).
@@ -285,6 +297,15 @@ The first outcomes passed, so M0 needed no production fix. Every run directory a
 - **Still unknown:** the real SDK may differ from a stand-in, and Xcode's Swift may be older than 6.4.
 - **If the build fails again,** send the output of `xcodebuild -version` and every error with its file and line (the sheet's §2 now says how), so one fix covers them all.
 
+**X1 attempt 2 ran (the owner, 2026-11-30) and isn't recorded yet** (note of 2026-12-14).
+- **The owner's report (2026-12-01):** the builds succeeded, and the macOS smoke test failed. The raw results were shared in the git-ignored `OwnerTests-Results/`, which hold private data and are never committed.
+- **Claude's review (2026-12-01, analysis only, Linux):** `plans/R2m-fix1.md` §2 and `Handoff.md` §8.1.
+  - The macOS smoke test failed in two separate ways.
+  - The iPhone and iPad builds were iOS Simulator builds. No device build, preflight, in-app E-2 check, N-1 or E-1 came back.
+  - The E-2 cases are open, and none failed.
+- **Waiting for the owner's approval of a fix-plan revision** (`Handoff.md` §8.2): the record (M1-8c, the matrix rows, this section and §10), the fix, and attempt 3's request.
+- **An earlier blocked try** on the owner's Mac (2026-11-25, committed in `7787ed9` and removed in `39c8d79`) is only in the history (`Handoff.md` §8.3).
+
 ## 7. Permissions in force
 
 - **Engine:** the rootful Docker daemon inside `lisa.lab` (owner, 2026-11-24; P-02, P-03, account-free P-09a at their milestones).
@@ -446,9 +467,16 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 
 ## 10. Owner action ledger
 
-No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`.
+No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`. It ran on 2026-11-30 (§6's note of 2026-12-14).
 
 ## 11. Next steps
+
+**At the handoff of 2026-12-14:** resume only on the owner's explicit go-ahead, following `Handoff.md` §9.
+1. Steps 1–5 come first.
+2. Step 6, X1's fix, runs only under an owner-approved revision of `plans/R2m-fix1.md`.
+3. Step 7 is the exact next action below.
+
+**Correction:** item 2 below lists two owner decisions as open, but both are settled. §5 records the replica's reopening at 0 bytes free as done (D-61). §7 records that the build-output permission was withdrawn for the new environment. The need for room remains (`Handoff.md` §11, item 7).
 
 **At the handoff (2026-11-26T18:29Z):** resume only on the owner's explicit go-ahead, in the new environment, following `Handoff.md` §7. The exact next action is unchanged: step 3c-i with 3b-iii, below.
 
