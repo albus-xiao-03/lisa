@@ -1,230 +1,171 @@
-<!-- Handoff report to the owner: Lisa R2 at the move to a new development environment (run 20261124-r2-5462). -->
+<!-- Handoff report to the owner: Lisa R2 at the handoff of 2026-12-14, for development by another agent in a new environment. -->
 # Lisa R2 — Handoff report to the owner
 
-**Prepared:** 2026-11-26 by Claude, at your request, in the Docker sandbox `lisa.lab` (run `20261124-r2-5462`). The first version was written at 18:28Z. This one, at about 18:44Z, follows the decisions you gave after it. The future agent's companion is `Handoff.md`, now self-contained. The full record is `R2-CHECKPOINT.md`.
+**Prepared:** 2026-12-14, from about 17:52Z to 18:20Z, and revised at about 19:30Z after your instruction to commit revision 13 first (§2), by Claude, at your request of 17:41Z, in `lisa.lab` (the environment rebuilt on 2026-12-01). It replaces the report of 2026-11-26. The next agent's companion is `Handoff.md`, rewritten to stand on its own; the full record is still `R2-CHECKPOINT.md`.
 
 ## 1. Summary
 
-- **R2 is paused.** The seventh pause, for quota, came at 2026-11-26T03:29Z with 80% of the window used. Nothing has run since.
-  - At 18:00Z: no writer, no build or test, and the guard holds no pending pause, so it won't relaunch anything.
-  - The repository is clean at `bf27694`, plus this handoff's commits.
-- **Progress:**
-  - M0 and M2 are complete.
-  - M1 is complete at its boundary, with X1 in your hands.
-  - M3 is in progress: M3-0 to M3-5 and M3-6a are done, and M3-6b is mostly done.
-  - M4–M9 haven't started.
-- **Before you remove `lisa.lab`** (§2), fetch the sandbox's commits. Your host is 106 commits behind, plus this handoff's. X1 attempt 2's fix is among them.
-- **Your decisions of 2026-11-26, now recorded:**
-  - **The run directory isn't copied,** so `Handoff.md` carries everything the next agent needs: how to rebuild the frozen R1 artifacts, the Apple type-check, the quota tools and the regression harnesses.
-  - **The permissions carry over** from `lisa.lab`, except the build-output removal override (§8).
-  - **You will commit your preferred test results** before the next agent starts (§6).
-- **Runnable owner tests now:** X1 attempt 2, and a one-second harness fixture run (§5–§7).
-- **Still yours to decide** (§9): a guard v3, and storage space.
+- **R2 is still paused** at its seventh pause (quota, 2026-11-26T03:29Z). Nothing has resumed it. Since the last handoff:
+  - **2026-12-01:** the development environment was rebuilt and accepted, as an environment-only task, not a resume;
+  - **2026-11-30 to 2026-12-01:** you ran X1 attempt 2, and I reviewed the results (analysis only);
+  - **2026-12-01 to 2026-12-02:** I drafted the fix plan `plans/R2m-fix1.md` through 13 revisions, each at your request.
+- **Nothing changed since the last handoff is approved** (§5):
+  - revisions 2–13 of the fix plan are committed for your review: revision 13 on 2026-12-14 at your instruction, after staying uncommitted since 2026-12-02 as you had asked;
+  - D-77–D-79 exist only as proposals inside the plan.
 
-## 2. Before you remove the old environment
+  No code, test, record or harness changed.
+- **This handoff is three commits,** on top of revision 13's commit `9b08186`:
+  1. `Handoff.md`, rewritten and self-contained. It quotes your instructions since 2026-11-26, and carries the temporary scripts the next agent needs verbatim in its appendices.
+  2. This report.
+  3. A short `R2-CHECKPOINT.md` record.
 
-1. **Fetch the commits.** The sandbox is a clone-mode workspace: commits stay inside it until you fetch them, and they are lost if the sandbox is removed first.
-   - **At the handoff,** your host's `feature/distributive` was at `db89ca1`, and the sandbox held 106 more commits plus this handoff's.
+  Their first version (`4c12ef8`, `9914880`, `60cb9f7`) was rolled back at your instruction, so that revision 13 comes first (§2).
+- **Before you remove `lisa.lab`** (§2): fetch the commits. Revision 13 now travels with them.
+- **For concurrent development** (§6): decide which agent does what and in which order, and how the files are split. Only you can combine their work.
+- **No owner test is requested now.** X1 attempt 3 waits for an approved fix plan and its implementation.
+
+## 2. Before you remove this environment
+
+1. **Fetch the commits.** The sandbox is a clone-mode workspace, so its commits stay inside it until you fetch them.
+   - **What it holds:** on top of `1104a4f`, the fix plan's 12 revision commits (`81f1697`–`9b08186`) and this handoff's three, minus whatever you fetched already.
    - **On your host:**
 
      ```sh
      git fetch sandbox-lisa.lab
-     git log --oneline -5 sandbox-lisa.lab/feature/distributive   # the handoff commits on top, then bf27694 and 86307ec
+     git log --oneline -5 sandbox-lisa.lab/feature/distributive   # this handoff's three commits, then 9b08186 (revision 13) and ff9d0eb
      git merge --ff-only sandbox-lisa.lab/feature/distributive    # with feature/distributive checked out
      ```
 
-     Then push to GitHub if you want them there. Claude never pushes (`CONSTRICTION.md`). The sandbox's Git daemon serves only while the sandbox runs.
-2. **The run directory `.tmp/r2/` stays behind,** as you decided. Its tools, harnesses and evidence are lost with the sandbox. The tracked records keep every result they state.
-   - **The next agent rebuilds** what it needs from `Handoff.md` §7.
-   - **The frozen R1 builds will have new hashes.** The binaries embed their build paths. The source identity must match exactly: the manifest hash `5e0524fc…99b46679` over R1's 872 files at `491c90a`.
-   - **Optional:** if you want any of this run's evidence for your own records, ask Claude here for the redacted bundle before you remove the sandbox (`export/make_bundle.py`, served through a port you publish with `sbx port publish lisa.lab 8765:8765`). The next agent doesn't need it.
-3. **Housekeeping,** if the sandbox stays up for a while:
-   - Stop the guard (`guardctl-v2 stop --reason "environment retired"`).
-   - Restore `~/.claude/settings.json` from `.tmp/r2/20261124-r2-5462/usage/settings.json.orig-20261124T0750Z`. That puts back the status line and `StopFailure` hook the quota tools changed.
-   - Ask Claude to do it, or do it yourself. With no pending pause, the guard launches nothing meanwhile.
-4. **Close a second Claude session,** if it isn't yours: pid 401717, session `eca30a50…`, started 17:55Z with `--agent claude`. It was idle with no child processes, and it has written nothing. Only one writer should ever work in the checkout.
+   - **Then** push to GitHub if you want them there. Claude never pushes, and the sandbox serves its Git daemon only while it runs.
+   - **If you fetched between 18:16Z and the rollback at 19:27Z,** your `sandbox-lisa.lab/feature/distributive` held the first version (`4c12ef8`, `9914880`, `60cb9f7`), and the next fetch replaces it. If you merged it into your branch, `--ff-only` refuses the new commits, and moving your branch to them is yours to do.
+2. **Revision 13 of `plans/R2m-fix1.md` is committed** as `9b08186`, before this handoff's commits, as you instructed today. It is my review of Codex's eight proposals to revision 12 (two taken in as proposed, six with changes, one mechanism rejected), written on 2026-12-02 and unchanged since. It is still a draft for your review.
+   - **Its identity:** 2,788 lines, 373,318 bytes, SHA-256 `00b1ee6c27e0cd490706d9d25c6b45a5946d82e342810c7db6cf13d9f9d09c96`, blob `5db19879…`; 205 lines added and 94 removed against `ff9d0eb`.
+   - **How:** `git reset --mixed ff9d0eb` took this handoff's first three commits off the branch and kept every file in the working tree. Then revision 13 was committed alone, and the handoff files, updated for it, were committed again.
+   - **Quality:** each file was compared with its copy from before the rollback, and the only differences are the updates for revision 13's commit. The copies are in `.tmp/r2/20261214-handoff/before-rollback-v1/`.
+3. **What stays behind** with the sandbox (`Handoff.md` carries what the next agent needs from it, in §14 and Appendices A and B):
+   - `.tmp/`: the environment evidence of 2026-12-01, with 2.1 GB of downloads; the review's extracts; the plan revisions' edit scripts; and this handoff's working files;
+   - `.build/`: 9.3 GB of build output;
+   - your `OwnerTests-Results/`, which Git ignores. You keep the originals.
+4. **Nothing to stop.** No guard, watchdog or quota tool runs here; R2's tools were never rebuilt after the move. `~/.claude/settings.json` is the sandbox's own. Apart from this session, only Claude Code's idle spare processes are running.
 
 ## 3. Repository status
 
 | Item | State |
 |---|---|
 | Branch | `feature/distributive` |
-| HEAD | The commit that adds this file. The pause record is `bf27694`; the code is unchanged since `54c4699` |
-| Tree | Clean. Nothing untracked outside the ignored `.tmp/` and `.build/` |
-| Last buildable checkpoint | `54c4699`. On the Debian 13 sandbox `lisa.lab`, x86_64, Swift 6.4.2: debug build with tests, 0 warnings, 0 errors; R1 suite 376/66; M3 harness v50 15/15; regression package v30, 29 of 29 targets plus v35 and v47 |
+| HEAD | This handoff's three commits (`Handoff.md`, this report, the `R2-CHECKPOINT.md` record) on `9b08186`, the fix plan's revision 13 |
+| Tree | Clean. Ignored: `.tmp/`, `.build/`, `OwnerTests-Results/` |
+| Last buildable checkpoint | `54c4699`, unchanged since 2026-11-26: debug build 0 warnings and 0 errors, R1 suite 376/66, M3 harness v50 15/15, regression package v30 passing all 29 targets with v35 and v47. No Swift source or package file has changed since |
+| Environment acceptance, 2026-12-01 | At `1104a4f`, Linux only (`lisa.lab`, Debian 13, x86_64), Swift 6.4.2 and 6.4.3, debug and release: 0 warnings and 0 errors, 376/66, demo 30/30; lockfile unchanged. Never recorded in a tracked file: that is a resume step |
 | Schema | Core store migrations up to v13 |
-| Plan | `plans/R2.md` revision 13, approved, unchanged |
+| Plans | `plans/R2.md` revision 13, approved, unchanged. `plans/R2m-fix1.md` revision 13, a draft |
 | Lockfile | `Package.resolved` SHA-256 `f8463195…bc91e776` (swift-crypto 5.1.2, D-53) |
 
-## 4. Project progress
+## 4. What happened since 2026-11-26
 
-| Milestone | Status |
+`Handoff.md` §12 has the full timeline, with your instructions quoted.
+- **2026-11-25, on your Mac,** found in the history while preparing this handoff: a blocked X1 try at `dc86f0a`, committed in `7787ed9` and removed in `39c8d79`. `lisa-verify` built, but the preflight saw no signing identity and no device, and `xcodebuild test` exited 66 because `Lisa.xcodeproj` hadn't been generated. Nothing records it yet (§7).
+- **2026-12-01T01:03Z–01:25Z, the environment rebuild** (`Handoff.md` §6):
+  - both Swift toolchains through the signature gate, with a refused negative control first;
+  - the acceptance above, the static checks and a hardened container run;
+  - no tracked change, and nothing resumed.
+- **2026-12-01T02:57Z–03:18Z, the review of attempt 2** (`Handoff.md` §8.1):
+  - **What succeeded:** the macOS build, and a real iPhoneOS 27.2 compile of all 69 proof-app files inside the Mac test action. That is the first Apple-SDK confirmation of attempt 1's fix.
+  - **Two separate smoke-test failures on My Mac:** test plan `X1` launched the iOS runner on the Mac (I-1), and `tap()` didn't open the Results tab (I-2, cause unconfirmed).
+  - **Not device evidence:** the "iPhone" and "iPad" builds were iOS Simulator builds. No physical-device build, preflight, in-app E-2 check, N-1 or E-1 came back.
+- **2026-12-01T06:38Z, your decisions:** option B (test plans `X1-macOS` and `X1-iOS`); the environment and tools first, when development resumes; and the keychain group kept as it is.
+- **2026-12-01 to 2026-12-02:**
+  - revisions 2–12 of the fix plan, each committed for your review;
+  - revision 13, from Codex's proposals, left uncommitted as you asked, until you allowed its commit on 2026-12-14.
+- **2026-12-02T03:45Z to 2026-12-14T17:41Z:** nothing. No session, commit or file change.
+- **2026-12-14:** this handoff, first committed at 18:12Z–18:16Z. At your instruction of 19:25Z, those three commits were rolled back, revision 13 was committed first, and the handoff was committed again (§2).
+
+## 5. What is approved, and what isn't
+
+| Item | State |
 |---|---|
-| M0 Baseline | **Complete.** The R1 suite passes 376/66 in debug and release with Swift 6.4.2 and 6.4.3 |
-| M1 Contracts and Apple proofs | **Complete at its boundary;** X1 is with you. Attempt 1 failed at the Xcode build, and attempt 2 is requested at `795b4f3` or later |
-| M2 Replication engine | **Complete at its boundary:** a clean reconstruction of `815bbbc` |
-| M3 Core, v1 and the direct HTTPS path | **In progress** (below) |
-| M4–M9 | Not started. X2–X7 follow their milestones; LS-1–LS-3 follow M7 and M8 |
+| `plans/R2.md` revision 13; the permissions and resume procedure of 2026-11-26 | Approved earlier; in force |
+| Option B; environment and tools first; the keychain group kept | Your decisions of 2026-12-01 |
+| The environment rebuild of 2026-12-01 | Requested and done, environment only |
+| `plans/R2m-fix1.md` revisions 2–12 | Committed for your review, **not approved** |
+| `plans/R2m-fix1.md` revision 13 | Committed for your review on 2026-12-14 (`9b08186`), **not approved** |
+| The rollback of the first three handoff commits | Allowed by you on 2026-12-14; used once, as `git reset --mixed ff9d0eb` |
+| D-77, D-78, D-79; records M1-8c and M1-8d | Proposed in the plan only |
+| Implementing the plan, its records, attempt 3's request, resuming M3 | **Not approved**; each needs your go-ahead |
+| This handoff's three commits | Written at your request of 2026-12-14, for your review like any record |
 
-**M3 so far:**
-- **Core:** the ledger, signed change pages and full snapshots, receipts, and the direct HTTPS path with negotiation and body limits.
-- **Enrollment and trust:** roster, revocation and key rotation, with S-04 and S-05 over real TLS.
-- **Legacy translation,** each route tested against R1's own path on a second host:
-  - **`POST /v1/tasks` and `PATCH /v1/tasks/{id}`** go through R2's converter.
-  - **`PATCH /v1/preferences`** goes through it too. Its error answers name positions and never echo your text.
-  - **Core refuses a device's change to an administrative setting** (R2-TRUST-05).
-  - **Administrative holds:** a request that reaches an administrative key on the owner listener waits with R1's 503 and an `LR-` decision token.
-  - **Resolve:** the refusal at the administrative terminal records R1's 403 and keeps it permanently.
-- **Next:**
-  - applying a held change, with a Core-only partition for administrative settings;
-  - redacted receipts;
-  - the `lisa core legacy` commands;
-  - then the remaining v1 routes, backups and restore, firing identity, `lisa core`, and the M3 boundary with X2.
+`Handoff.md` states the same without exception, and tells the next agent not to start the fix plan without your approval of a named revision.
 
-**Not finished, though code exists:**
-- **The converter is off,** so production v1 still runs R1's own handlers.
-- **"Apply"** at the administrative terminal is deliberately refused for now.
-- **Apple code** is type-checked on Linux only and has never been built by Claude.
+## 6. The new environment, and concurrent development
 
-The requirements' per-ID statuses are recorded at the M3 boundary (`docs/REQUIREMENTS-MATRIX.md`, "R2 (in progress)").
+**What each agent's environment needs:**
+- **The fetched repository,** which now includes revision 13.
+- **Permissions:** the ones in force, as `Handoff.md` §3 lists them. Your 2026-11-26 permissions carry over: the toolchain recipe and prerequisites, a private container engine, dependency changes with records, quota monitoring, and D-61. Removing build output stays withdrawn. If an environment differs in a way they don't clearly cover, the agent will ask, for example another OS, a shared machine or no `sudo`.
+- **Storage:** the 2026-12-01 rebuild used about 19 GB (2.1 GB of downloads, 7.2 GB for two toolchains, 9.3 GB of build output). Development adds more, and nothing is removed. Plan for 25–30 GB free beyond that, or tell the agent where space is limited.
+- **A Git identity:** you set it with `git config --local` last time. Claude never runs `git config`.
+- **Your explicit go-ahead,** naming its scope.
 
-## 5. Runnable owner tests
+**What concurrent work needs you to decide** (`Handoff.md` §13):
+1. **Who does what:** for example, one agent on the X1 fix (once you approve a plan revision) and one on M3's next slice (step 3c-i with 3b-iii).
+2. **The order:** `Handoff.md` §9 puts the M3 slice after the X1 fix's records. Running both at once changes that order, and needs your decision.
+3. **The split of files:**
+   - **the X1 fix:** `Apps/Proof/**`, `Apps/OwnerVerification/**`, `Apps/project.yml`, `Apps/Config/Proof.xcconfig`, `.gitignore` and `Harness/**`;
+   - **M3:** `Sources/**` and `docs/SYNC-PROTOCOL.md`;
+   - **shared records,** which both streams would write: `docs/DECISIONS.md`, `docs/VERIFICATION-SCENARIOS.md`, `docs/REQUIREMENTS-MATRIX.md` and `R2-CHECKPOINT.md`. Say who writes them and when, because parallel appends will conflict when you combine the work.
+4. **Numbers:** the fix plan reserves D-77–D-79 and scenario entries M1-8c and M1-8d. Give another stream its own range, for example D-80 onward.
+5. **Integration:** the agents can't fetch, merge or branch (`CONSTRICTION.md`), so you combine their commits. The fix plan's commit replay assumes a linear history from its base.
+6. **Quota:** agents on one account share one five-hour window. Two parallel agents once used 11 points in 4 minutes. Until a guard runs, every resume after a quota pause is yours to start.
 
-| Test | Where | You need | What it decides |
-|---|---|---|---|
-| **X1 attempt 2** | Your Mac, iPhone and iPad; the proof app `Apps/Proof` (scheme `LisaProof`, test plan `X1`), at the fetched head (`795b4f3` or later) | Xcode 26 and XcodeGen 2.46.0; your Apple Developer team with the devices registered; iOS/iPadOS 18 or later. For the no-access-point cells, Wi-Fi and Bluetooth on with no network joined. For E-1, an https URL you control and the controlled names, listener, proxy, NAT64 network (macOS Internet Sharing) and split-tunnel VPN each case's guide names | **E-2** (Apple builds; R2-A01 at X1); **N-1** (which nearby design R2 builds; M6 waits for it); **E-1** (safe public fetches; M7's retrieval design) |
-| **Harness fixture run** | Any machine with Swift 6.2 or later, your Mac included | Nothing: the harness's own servers on `127.0.0.1` | The harness's own safety checks (S-24): no real action sent twice, retries only after your confirmation, exports redacted |
+## 7. Decisions waiting for you
 
-**Not runnable yet:**
-- **X2,** after M3: it needs `Apps/Probe` and a verification Core you run.
-- **X3–X7,** after M5–M9.
-- **LS-1–LS-3,** your live provider sessions after M7 and M8.
+1. **The fix plan:** approve a named revision, ask for changes, or set it aside. The record of attempt 2, the fix and attempt 3 all wait for it.
+   - **Revision 13** is ready for review on two conditions, given in my report of 2026-12-02:
+     - you accept its two departures from Codex: a Design A failure needs the listener's first message on that connection, and closeout isn't marked by the repair declaration;
+     - A-24, A-27, A-28 and A-29 stay open until the Apple devices show them.
+2. **Concurrency:** the order, the agents' roles, the file split and the numbers (§6).
+3. **The blocked try of 2026-11-25:** record it with attempt 2's record (for example, as an environment failure before attempt 1), or leave it in the history only.
+4. **Guard v3,** unchanged since 2026-11-26: accept a daemon-spawned session as part of a lineage, or keep resumes manual. Claude Code moved a running session to a new ID again on 2026-12-01.
+5. **P-08,** only if N-1 selects Design B.
+6. **Storage,** as above.
 
-## 6. Results preferred before resuming
+## 8. Notices
 
-**Resuming M3 doesn't need them:** its remaining work is Linux Core work. Whatever you return is imported when it arrives.
+- **A stale list, corrected:**
+  - `R2-CHECKPOINT.md` §11 item 2, and my 2026-11-26 report, listed two decisions as open: reopening the replica at 0 bytes free, and the build output.
+  - Both were settled. §5 records the reopening as done (D-61, `33b0322`), and §7 records that the build-output permission of 2026-11-25 was withdrawn for the new environment on 2026-11-26.
+  - This handoff's checkpoint record notes it, and `Handoff.md` §11 says so.
+- **Your private data:**
+  - **`OwnerTests-Results/`** holds your Apple ID, full name, team ID, device identifier and the Mac's Recent Items. It was never committed or quoted, and the handoff files cite only redacted facts.
+  - **The review's extracts** are only partly redacted, so they stay in `.tmp/`.
+  - **Your team ID** is in the tracked `Apps/Config/Signing.xcconfig`, from your own `db89ca1`. `.gitignore` already ignores `Apps/Config/Signing.local.xcconfig`, in case you meant it for that file. I haven't touched it.
+  - **The 2026-11-25 try's files** in the history (`7787ed9`) hold your macOS account paths.
+- **The appendices of `Handoff.md` contain scripts:**
+  - **Appendix A:** the four environment scripts of 2026-12-01;
+  - **Appendix B:** the four Linux readers of Xcode results;
+  - **A.0:** a helper that extracts them byte for byte.
 
-**The X1 results that help most**, in this order:
-1. **The builds (E-2: `OV-APPLE-X1-01` Mac, `-02` iPhone, `-03` iPad).** They show whether the line-130 fix and the key-path bindings compile with the real SDK. They also test the Linux stand-in check (D-70) that now runs before every build you're asked to make.
-   - **Pass:** the three builds succeed, `lisa-verify preflight apple` prints no line starting "stops:", and the in-app E-2 check passes on each device.
-   - **If a build fails,** send the output of `xcodebuild -version` and every error with its file and line, so one fix covers them all.
-2. **Test plan `X1`,** the proof app's UI smoke test, passing on the Mac and iOS.
-3. **N-1,** the nine nearby cells for each design. A design is adopted only if it passes all nine (three pairs × shared Wi-Fi, Internet disconnected, no access point). M6 waits for this. If both designs fail, nothing is adopted and a redesign comes back to you.
-4. **E-1,** the nine fetch cases on each device, with the outcomes listed in §7 step 9. M7's retrieval design waits for this.
-
-**In the new environment,** before writing anything, the agent runs its own acceptance checks: Swift 6.4.2, a debug build with 0 warnings, the R1 suite at 376/66, and the lockfile unchanged. Your permissions let it install the toolchain with the signature-verified recipe.
-
-**Attaching the results** (you said you will commit them before the next agent starts):
-- **Commit them on `feature/distributive`,** after the handoff commits, in a folder of your choosing, for example `owner-results/X1-attempt2/`. The agent looks for your commits after the handoff (`Handoff.md` §8).
-- **Most useful:** the redacted export (`<run-id>-redacted.json`), the output of `xcodebuild -version`, and the build logs if a build failed.
-- **A one-line note** of which design passed on which cells, and anything you saw that the export can't show.
-- **Check before committing:** the redacted export is made for sharing, but build logs may hold your Mac user name and local paths. Commit them only if you're comfortable, or send just the error lines.
-
-## 7. Step by step: X1 attempt 2
-
-The full sheet is `Harness/docs/SETUP-APPLE.md`. You can stop after step 5 and send only the build results first.
-
-0. **Fetch the commits** (§2.1). Check out `feature/distributive` at the fetched head on your Mac, and confirm `git log` contains `f03cf24` and `795b4f3`.
-1. **Prerequisites:** as in §5. For XcodeGen and signing (`Apps/Config/Signing.local.xcconfig`), see `docs/SETUP-APPLE.md` §1–§3.
-2. **The harness:** from the repository's root, run `swift run lisa-verify quickstart`. It creates `~/LisaVerify/config.json5` and runs the Apple preflight. As an optional sanity check, run `swift run lisa-verify run --mode fixture`, then `swift run lisa-verify report <run-id>`; every case should end `PASS`.
-3. **Build:**
-
-   ```sh
-   cd Apps && xcodegen generate --spec project.yml
-   xcodebuild -scheme LisaProof -destination 'platform=macOS' LISA_PROOF_COMMIT=$(git rev-parse HEAD) build 2>&1 | tee ~/LisaVerify/x1-build-mac.log
-   xcodebuild -scheme LisaProof -destination 'platform=iOS,id=<iPhone UDID>' LISA_PROOF_COMMIT=$(git rev-parse HEAD) build 2>&1 | tee ~/LisaVerify/x1-build-iphone.log
-   xcodebuild -scheme LisaProof -destination 'platform=iOS,id=<iPad UDID>' LISA_PROOF_COMMIT=$(git rev-parse HEAD) build 2>&1 | tee ~/LisaVerify/x1-build-ipad.log
-   ```
-
-   If any build fails, stop here and send `xcodebuild -version` and every error, from the logs or Xcode's Report navigator ("All Messages").
-4. **Install and check:** install and launch on each device (Product › Run, or `xcrun devicectl device install app`), then run `swift run lisa-verify preflight apple --app <DerivedData path>/LisaProof.app`. Expected:
-   - the bundle `org.example.lisa.proof`, or your prefix;
-   - one keychain access group;
-   - the App Sandbox on the Mac;
-   - a development profile listing each device;
-   - no "stops:" line.
-5. **Record E-2:**
-   - Run `swift run lisa-verify run --mode device --session X1` and note the run ID.
-   - For each build, run `swift run lisa-verify observe <run-id> OV-APPLE-X1-01 --status pass --observed "LisaProof built for macOS" --evidence ~/LisaVerify/x1-build-mac.log --platform macOS`, and likewise `-02` and `-03`.
-   - On each device, in the Results tab, run "Run the portable-module check and write its record".
-6. **Test plan X1:** run `xcodebuild test -scheme LisaProof -testPlan X1 -destination …`. If Xcode shows the UI test targets as missing, remove those entries and add `LisaOwnerUITests-iOS` and `LisaOwnerUITests-macOS` once, and note that you did.
-7. **The proof roster** (once per installation): label each device (`mac`, `iphone`, `ipad`). On the Mac, "Generate on this device" with "Show setup text", and enter the `lisa-proof-setup:1:` text on the iPhone and iPad. Add every other device's `lisa-proof-card:1:` card on each device. For Design B, run "Provision Design B identity" on each device and re-share the cards.
-8. **The nine nearby cells (N-1),** for each design in its own pass. Pairs are `MI`, `MP` and `IP`; conditions `01` shared Wi-Fi, `02` Internet disconnected at the router, `03` no access point.
-   - Start a cell with `swift run lisa-verify pair-session OV-NEAR-MI-01 --devices mac,iphone --condition shared-wifi --run <run-id>`, then `swift run lisa-verify guide OV-NEAR-MI-01`.
-   - Enter the printed nonce and roles in each device's Results tab.
-   - Follow the guide: identification and the hello, the four refusals, reconnection, deduplication, timing, and the local-network permission.
-   - Press "Finish cell" on both devices, export `results.jsonl` and `evidence.jsonl` from each, and import every file with `swift run lisa-verify import-diagnostics <run-id> <file>`.
-9. **The fetch probe (E-1):** on each device, with Core not configured, run cases `OV-APPLE-X1-FETCH-01`–`09` in the Fetch tab, as each guide says. The passing outcomes:
-   - 01, 03, 04, and the public URLs of 05 and 06, are fetched;
-   - 02 is refused before connecting, and your listener records nothing;
-   - in 06, AAAA-only names and global IPv6 literals are deferred to Core;
-   - 07 is never dialed by its AAAA;
-   - 08 is on one interface, or fails closed;
-   - 09 records the platform facts. Also run the SDK `grep` for `nw_nat64_copy_prefixes_async` from the sheet's §5.
-10. **Assumptions:** record any of the sheet's §6 assumptions that fails, with `observe … --status fail`.
-11. **Return:**
-    - run `swift run lisa-verify report <run-id>`;
-    - run `swift run lisa-verify export <run-id> --redacted ~/Desktop/<run-id>-redacted.json`;
-    - share the redacted file, and say which design passed on which cells.
-
-## 8. The new environment: permissions and what to provide
-
-**Your decision (2026-11-26):** the permissions are the same as in `lisa.lab`, except the regenerable-build-output removal override. Recorded in `Handoff.md` §3 and `R2-CHECKPOINT.md` §7.
-- **Carries over:**
-  - setting up the toolchain with the signature-verified recipe, and installing the necessary development prerequisites;
-  - a private container engine for development and testing (P-02, P-03, the account-free P-09a);
-  - post-freeze dependency changes with their records;
-  - quota monitoring: the plan-usage reading, the status-line tap and the `StopFailure` hook in `~/.claude/settings.json`;
-  - the replica's ballast release (D-61).
-- **Doesn't carry over:** removing regenerable build output. Plan §10.2 holds again, so the agent removes nothing to free space. It builds incrementally into a few shared scratch paths and asks you when space runs low. Plan on at least 25–30 GB free.
-- **Unchanged:** P-07 (R1 test changes need your approval), P-08 (conditional), and everything you keep: the host, accounts, devices, the Apple Developer account and live actions.
-
-**What to provide:**
-- the fetched repository;
-- an environment where these permissions apply (Debian 13 x86_64 matches the old one most closely);
-- enough storage;
-- your explicit go-ahead to resume.
-
-Without a guard (§9), resumes after quota pauses are yours to start.
-
-## 9. Decisions waiting for you
-
-1. **Guard v3.**
-   - **The problem:** this run's resume is manual because Claude Code moved the session to a background job, the daemon's `bg-spare` process with a new session ID. Guard v2 can't verify that kind of fork, so it rejected the pause.
-   - **The proposal** (`R2-CHECKPOINT.md` §5): accept a daemon-spawned spare as a lineage fork, on evidence of its process chain back to a lease holder and its continuing transcript.
-   - **Your choice:** approve it, or keep resumes manual. Until you decide, nothing weakens the guard's check.
-2. **Storage:** with no removal permission, you may need to add space as the run grows (§8).
-3. **P-08,** only if N-1 selects Design B: the exact swift-certificates pin.
-4. **Still open from earlier** (`R2-CHECKPOINT.md` §5 and §11): reopening the replica at 0 bytes free.
-5. **The platform record:** the plan still describes the Fedora host. As before, the new environment will be recorded in a dated environment amendment, not in the plan, unless you say otherwise.
-
-## 10. Other notices
-
-- **Verified nowhere yet:**
-  - Apple builds and device behaviour (X1 onward);
+  They are there because you asked that needed temporary files travel inside the handoff files. They are neither harnesses nor tests. I ran the extraction steps as written, and all eight scripts came out identical to the originals.
+- **Not verified anywhere yet:**
+  - Apple device builds and behaviour, and the iOS smoke test;
+  - N-1 and E-1;
   - live services;
-  - arm64;
-  - a rootless engine and SELinux;
+  - arm64, a rootless engine and SELinux;
   - Fedora with Swift 6.3.2;
-  - E-5 (libxml2 2.15, OpenSSL 4).
+  - E-5.
 
-  The Linux results are labelled with the sandbox they ran on.
-- **Times ahead of the clock:** four temporary file headers stated times 3–8 minutes ahead. This is recorded in `R2-CHECKPOINT.md` §5. Temporary files aren't edited, so the note is the correction.
-- **No live action** or external submission was requested or made in this run.
+  Every result above names the Linux sandbox it ran on.
+- **No live action,** account use, device session or external submission happened, and none was requested.
 
-## 11. Your request 3: clearing tracked intermediate files
+## 9. What I did for this handoff, and what I didn't
 
-- **Searched:**
-  - tracked file names and the whole history (pause, resume, handoff);
-  - content markers of temporary reports;
-  - every untracked or ignored file outside `.tmp/` and `.build/`.
-- **Found: no Git-tracked temporary pause reports.**
-  - **The pause notes:** R2's eight (`pause-20261124T0945Z-c61b62.md` to `pause-20261126T0330Z-1499cd.md`) are in `.tmp/r2/20261124-r2-5462/`. Git ignores that directory, and the notes were kept out of Git by your rule.
-  - **R1's old file:** `PAUSE-CHECKPOINT.md` was already removed in R1 (`88d301c`).
-  - **The only tracked pause record is `R2-CHECKPOINT.md`,** the required persistent log (R2-DEV-03, O-7). It is kept, as you asked.
-- **Removed:** nothing.
-- **Not removed:** the pause notes under `.tmp/`. `CONSTRICTION.md` ("Temporary Files") forbids Claude to remove any temporary file there and allows no permission exception. They stay behind with the old sandbox, which you won't copy. To discard them sooner, delete them yourself, or change `CONSTRICTION.md`.
-- **Kept, because they aren't intermediate:**
-  - `DEVELOPMENT-ENVIRONMENT-REPORT.md`: the old platform's record, with your decisions in §13 and §14;
-  - `IMPLEMENTATION-REPORT.md`: R1's report;
-  - `Harness/docs/`: the owner harness and the X1 sheet.
+- **Did:**
+  - read the repository, its history, the temporary files, and the session logs of 2026-12-01 and 2026-12-02;
+  - checked each fact the handoff files state against its source;
+  - rewrote `Handoff.md`, with the temporary scripts and their extraction helper, and checked the extraction end to end;
+  - wrote this report and the checkpoint record, and committed each file on its own.
+- **My working files:** `.tmp/r2/20261214-handoff/`.
+- **At your instruction of 19:25Z:** rolled back this handoff's first three commits (`git reset --mixed ff9d0eb`, keeping every file), committed revision 13 unchanged, updated the handoff files for it, and committed each again.
+- **Didn't:**
+  - resume, build, test, or change code, tests, documents or records beyond the checkpoint record;
+  - change revision 13's content;
+  - run `git config`, fetch or push.
