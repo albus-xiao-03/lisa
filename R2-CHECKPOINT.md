@@ -260,6 +260,12 @@ The first outcomes passed, so M0 needed no production fix. Every run directory a
 
 ## 6. Pending owner sessions and experiments
 
+**Current X1 position (run `20261215-r2-5e44`).** The owner authorized execution of revision 17 of `plans/R2m-fix1.md` solely for the X1 owner harness. The earlier handoff and request notes below are historical. The first run failed at build. Attempt 2 is now recorded in `docs/VERIFICATION-SCENARIOS.md` M1-8c. Its Mac smoke failed and mobile SDK compilation supplied no physical-device qualification. All E-2 cases, N-1 and E-1 remain open.
+
+- See D-77–D-79 and M1-8d for the two plans, evidence requirements and Linux checks. Apple-platform judgments A-1–A-33 and assumptions S-1–S-5 remain open for the owner.
+- **Attempt 3 awaits the final handoff and owner action.** Use only its named full commit and `Harness/docs/SETUP-APPLE.md` with the Mac, physical iPhone and physical iPad. Keep raw evidence local. Share only the current four-file redacted set or a clearly marked diagnostic for a blocked try.
+- All three revision 17 §1.13 proposals remain pending. Both complete sweeps and both decisions remain required. An inconclusive Design A keeps selection open even alongside eligible B. Preserve unsafe or blocked work as incomplete. No adoption, M6, P-08 pin, X4 or release follows.
+
 **X1 is requested (2026-11-24T13:50Z):** entry point `Apps/Proof` (scheme `LisaProof`, test plan `X1`) with `swift run lisa-verify quickstart`; the sheet is `Harness/docs/SETUP-APPLE.md` (prerequisites, build and signing, roster, the nine nearby cells for both designs, the nine fetch-probe cases on each device, the three E-2 builds, expected observations, and the redacted export to return). Cases: `OV-NEAR-{MI,MP,IP}-01..03` (paired), `OV-APPLE-X1-01..03`, `OV-APPLE-X1-FETCH-01..09`. Still to come: X2 (after M3), X3 (after M5, with the R1 Mac build for X7), X4 (after M6), X5 and LS-1/LS-2 (after M7), X6 and LS-3 (after M8), X7 (at M9), target-host checks (from M4). None is requested yet; each gets its entry point, prerequisites, case IDs, expected observations and the redacted results to return when its milestone delivers it.
 
 **X1, first attempt: `FAIL` at the build** (the owner, reported 2026-11-26T00:34Z)
@@ -467,9 +473,13 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 
 ## 10. Owner action ledger
 
+**X1 update (run `20261215-r2-5e44`).** Harness work and local checks only. No live action, owner account access or external submission. No attempt 3 run by the agent. The final handoff identifies the owner test commit separately. The following entry is historical.
+
 No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`. It ran on 2026-11-30 (§6's note of 2026-12-14).
 
 ## 11. Next steps
+
+**Current boundary (run `20261215-r2-5e44`).** Finish only revision 17's X1 record and handoff checks. Hand back for owner testing once the final commit comparison and remaining readiness checks pass. Development stays paused. This authorization did not consume the pause, initiate general environment or quota recovery, or start M3. On a separate explicit development resumption follow `Handoff.md` §9, reconciling its X1 step against these records before proceeding. The older next-step notes below describe their respective handoffs.
 
 **At the handoff of 2026-12-14:** resume only on the owner's explicit go-ahead, following `Handoff.md` §9.
 1. Steps 1–5 come first.
