@@ -25,13 +25,23 @@ public struct VerifyCase: Sendable, Identifiable {
     /// Whether two devices each record a result under `<case>@<role>` (plan §10.8 "Paired-device sessions").
     public let paired: Bool
 
+    public struct Pairing: Sendable {
+        public let devices, condition: String
+        public init(_ devices: String, _ condition: String) {
+            self.devices = devices
+            self.condition = condition
+        }
+    }
+    public let pairing: Pairing?
+    public let diagnosticProbe: Bool
     public var area: String { id.area }
 
     public init(
         id: VerifyCaseID, title: String, provider: String?, interface: String, capability: String,
         environment: String, modes: [VerifyMode], requiredResultLevel: VerifyResultLevel, requiredEvidence: [String],
         executor: VerifyExecutor, prerequisites: [String], gate: String, expectedOutcome: String,
-        manualSteps: [String], session: String?, paired: Bool = false
+        manualSteps: [String], session: String?, paired: Bool = false, pairing: Pairing? = nil,
+        diagnosticProbe: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -49,5 +59,7 @@ public struct VerifyCase: Sendable, Identifiable {
         self.manualSteps = manualSteps
         self.session = session
         self.paired = paired
+        self.pairing = pairing
+        self.diagnosticProbe = diagnosticProbe
     }
 }
