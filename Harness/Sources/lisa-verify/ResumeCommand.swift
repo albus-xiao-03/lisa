@@ -18,6 +18,7 @@ struct ResumeCommand: AsyncParsableCommand {
     func run() async throws {
         let store = storeOptions.store
         let run = try store.load(try VerifyRunID(runID))
+        guard !run.isX1 else { throw VerifyError.invalidInput("use x1-status --try for X1 recovery") }
         let ledgerPath = store.ledgerPath(of: run.id)
         if let smtpPort, let httpPort {
             let ledger = try VerifyActionLedger(path: ledgerPath)
