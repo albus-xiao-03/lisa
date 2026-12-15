@@ -18,6 +18,17 @@ struct ProofTLSSessionFacts: Sendable, Equatable {
         case exporterUnavailable
     }
 
+    static func negotiated(from connection: NWConnection) -> (version: UInt16, suite: UInt16)? {
+        guard let metadata = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata else {
+            return nil
+        }
+        let security = metadata.securityProtocolMetadata
+        return (
+            sec_protocol_metadata_get_negotiated_tls_protocol_version(security).rawValue,
+            sec_protocol_metadata_get_negotiated_tls_ciphersuite(security).rawValue
+        )
+    }
+
     static func read(from connection: NWConnection) throws -> ProofTLSSessionFacts {
         guard let metadata = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
         else { throw Failure.noTLSMetadata }
