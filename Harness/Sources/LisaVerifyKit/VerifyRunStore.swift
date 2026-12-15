@@ -2,6 +2,7 @@
 // `results.jsonl` and `evidence/`. Results stay on the owner's machine and never enter the repository.
 
 import Foundation
+import LisaCrypto
 
 /// The harness's local store. Run directories are created owner-only; `run.json` is replaced atomically and
 /// `results.jsonl` is append-only.
@@ -9,7 +10,15 @@ public struct VerifyRunStore: Sendable {
     /// The harness home, `~/LisaVerify` unless `LISA_VERIFY_HOME` names another directory.
     public let home: URL
 
+    public let synthetic: Bool
+
+    public init(synthetic home: URL) {
+        self.synthetic = true
+        self.home = home
+    }
+
     public init(home: URL) {
+        self.synthetic = false
         self.home = home
     }
 
@@ -48,14 +57,20 @@ public struct VerifyRunStore: Sendable {
         } catch {
             throw .store("can't create \(directory.path): \(error)")
         }
-        try save(run)
+        var stored = run
+        if synthetic { stored.synthetic = true }
+        try save(stored)
     }
 
     public func load(_ id: VerifyRunID) throws(VerifyError) -> VerifyRun {
         let file = directory(of: id).appendingPathComponent("run.json")
         guard let data = FileManager.default.contents(atPath: file.path) else { throw .runNotFound(id.text) }
         do {
-            return try JSONDecoder().decode(VerifyRun.self, from: data)
+            let run = try JSONDecoder().decode(VerifyRun.self, from: data)
+            guard run.id == id, (run.synthetic == true) == synthetic else {
+                throw VerifyError.store("run identity or store mismatch")
+            }
+            return run
         } catch {
             throw .store("run.json of \(id) is unreadable: \(error)")
         }
@@ -98,7 +113,7 @@ public struct VerifyRunStore: Sendable {
     /// Every result line of a run, in order.
     public func results(of run: VerifyRunID) throws(VerifyError) -> [VerifyResultRecord] {
         let file = directory(of: run).appendingPathComponent("results.jsonl")
-        guard let data = FileManager.default.contents(atPath: file.path) else { return [] }
+        let data = FileManager.default.contents(atPath: file.path) ?? Data()
         var records: [VerifyResultRecord] = []
         for (index, line) in data.split(separator: UInt8(ascii: "\n")).enumerated() where !line.isEmpty {
             do {
@@ -107,7 +122,14 @@ public struct VerifyRunStore: Sendable {
                 throw .store("results.jsonl line \(index + 1) of \(run) is unreadable: \(error)")
             }
         }
-        return records
+        do {
+            let imports = try importedData(run, source: "results")
+            for line in imports.values {
+                records.append(try JSONDecoder().decode(VerifyResultRecord.self, from: line))
+            }
+        } catch { throw .store("invalid imported results: \(error)") }
+        if !records.contains(where: { $0.eventID != nil }) { return records }
+        return records.sorted { ($0.eventID ?? "") < ($1.eventID ?? "") }
     }
 
     /// The runs in the store, oldest first.
@@ -120,5 +142,82 @@ public struct VerifyRunStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return encoder
+    }
+}
+
+/// Append-only facts. Sensitive fields never leave the local ledger.
+public struct X1Event: Codable, Equatable, Sendable {
+    public let id, at, kind, device: String
+    public let values: [String: String]
+    public init(_ kind: String, device: String = "", _ values: [String: String] = [:]) {
+        self.id = UUID().uuidString
+        self.at = Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))
+        self.kind = kind
+        self.device = device
+        self.values = values
+    }
+    public subscript(_ key: String) -> String { values[key] ?? "" }
+}
+
+extension VerifyRunStore {
+    public static func write(_ data: Data, to url: URL, append: Bool = false) throws {
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_NOFOLLOW | (append ? O_APPEND : O_EXCL), 0o600)
+        guard fd >= 0 else { throw VerifyError.store("cannot open \(url.lastPathComponent) exclusively or for append") }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try h.write(contentsOf: data)
+        try h.synchronize()
+        try h.close()
+    }
+
+    public static func lines<T: Decodable>(_ type: T.Type, _ url: URL) throws -> [T] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let data = try Data(contentsOf: url)
+        guard data.isEmpty || data.last == 10 else { throw VerifyError.store("incomplete \(url.lastPathComponent)") }
+        return try data.split(separator: 10).map { try JSONDecoder().decode(type, from: Data($0)) }
+    }
+
+    /// Each completed import is an immutable file. Uncommitted partial batches are never consulted.
+    public func importedData(_ id: VerifyRunID, source: String) throws -> [String: Data] {
+        let dir = directory(of: id)
+        let entries = try Self.lines(X1Event.self, dir.appendingPathComponent("apple-evidence.jsonl"))
+        var rows = [String: Data]()
+        for event in entries where event.kind == "import" && event["source"] == source {
+            let file = event["file"]
+            guard !file.contains("/"), file.hasSuffix(".jsonl") else { throw VerifyError.store("invalid import path") }
+            let data = try Data(contentsOf: evidenceDirectory(of: id).appendingPathComponent(file))
+            guard Digests.sha256Hex(data) == event["digest"] else { throw VerifyError.store("changed import") }
+            for line in data.split(separator: 10) {
+                guard let obj = try JSONSerialization.jsonObject(with: line) as? [String: Any],
+                    let key = obj["eventID"] as? String
+                else { throw VerifyError.store("invalid import") }
+                let record = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
+                if let old = rows[key], old != record { throw VerifyError.store("conflicting event") }
+                rows[key] = record
+            }
+        }
+        return rows
+    }
+    public func events(_ run: VerifyRun) throws -> [X1Event] {
+        var result = try ["apple-evidence", "attempts"].flatMap {
+            try Self.lines(X1Event.self, directory(of: run.id).appendingPathComponent($0 + ".jsonl"))
+        }
+        let local = directory(of: run.id).appendingPathComponent("local-sensitive.json")
+        if FileManager.default.fileExists(atPath: local.path) {
+            result += try Self.lines(X1Event.self, local)
+        }
+        return result
+    }
+
+    public func append(_ event: X1Event, to run: VerifyRun) throws {
+        let name =
+            switch event.kind {
+            case "install", "attempt": "attempts"
+            case "publication", "reservation", "invalidated": "local-sensitive"
+            default: "apple-evidence"
+            }
+        let suffix = name == "local-sensitive" ? ".json" : ".jsonl"
+        var data = try Self.encoder().encode(event)
+        data.append(10)
+        try Self.write(data, to: directory(of: run.id).appendingPathComponent(name + suffix), append: true)
     }
 }
