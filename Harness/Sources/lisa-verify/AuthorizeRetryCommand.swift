@@ -15,6 +15,9 @@ struct AuthorizeRetryCommand: ParsableCommand {
     func run() throws {
         let run = try Self.runID(of: actionID)
         let store = storeOptions.store
+        guard !(try store.load(run)).isX1 else {
+            throw VerifyError.invalidInput("X1 has no retryable external actions")
+        }
         let ledger = try VerifyActionLedger(path: store.ledgerPath(of: run))
         guard let record = try ledger.record(actionID) else {
             throw VerifyError.retryNotAuthorized("no action \(actionID)")
