@@ -5,6 +5,8 @@
 enum ProofCellCheck: String, Codable, CaseIterable, Sendable {
     case peerIdentification = "peer-identification"
     case unenrolledRefused = "unenrolled-identity-refused"
+    case unenrolledOperationKeyRefused = "unenrolled-operation-key-refused"
+    case oversizeHeaderRefused = "oversize-header-refused"
     case exporterBoundHello = "exporter-bound-hello"
     case wrongBindingRefused = "wrong-binding-refused"
     case reconnectAfterKill = "reconnect-after-kill"
@@ -21,7 +23,8 @@ enum ProofCellCheck: String, Codable, CaseIterable, Sendable {
     /// The checks that decide a cell; Design A adds the forward-secret suite on every session.
     static func required(for design: ProofDesign) -> [ProofCellCheck] {
         var checks: [ProofCellCheck] = [
-            .peerIdentification, .unenrolledRefused, .exporterBoundHello, .wrongBindingRefused, .reconnectAfterKill,
+            .peerIdentification, .unenrolledRefused, .unenrolledOperationKeyRefused, .oversizeHeaderRefused,
+            .exporterBoundHello, .wrongBindingRefused, .reconnectAfterKill,
             .reconnectAfterWiFiToggle, .deduplication, .framesTimed, .tlsVersionAndSuite, .permissionPrompt,
             .permissionDenial,
         ]
