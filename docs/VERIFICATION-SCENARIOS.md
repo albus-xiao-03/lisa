@@ -219,6 +219,35 @@ Run directories exist only in this sandbox. Tracked records like this file reach
 - **Not shown:** an Apple build. The stand-ins carry Claude's knowledge of the SDK: whether Network's classes are Sendable and its handlers `@Sendable` (both assumed), and the Security blocks (not assumed). Xcode's Swift may be older than 6.4. Evidence: `x1/typecheck-v1/RESULT.md`.
 - **Result:** ready for X1 attempt 2 (owner-run) at `795b4f3` or later.
 
+### M1-8c X1 attempt 2 — owner run of 2026-11-30, recorded 2026-12-15
+
+The following records the redacted findings of the attempt 2 review in `plans/R2m-fix1.md` §2. The owner retained the raw logs and result bundle. There was no correlated harness run or complete return set. Do not infer a physical-device result or X1 completion from these observations.
+
+| Evidence | Status | Source |
+|---|---|---|
+| Platform | **Mac:** MacBook Air 15-inch (M5), macOS 27.2.1 (26B131); Xcode 27.2 (27B52); SDKs macOS 27.2, iPhoneOS 27.2 and iPhoneSimulator 27.2. **iPhone and iPad:** models and OS versions weren't stated | `.xcresult`, build logs |
+| iPhoneOS 27.2 SDK compile, inside the Mac test action | **Succeeded, credited.** All 69 `Apps/Proof` files and the package modules compiled for `arm64-apple-ios18.0` with 0 warnings and 0 errors. The app was signed with an Apple Development identity and an iOS team provisioning profile. It is the first real-SDK compile of the line-130 fix and the key-path bindings. One SDK serves the iPhone and the iPad | The test action's build log, in the `.xcresult` |
+| macOS build | **Succeeded,** from Xcode's window. The 17:08 export is a 1.7 s up-to-date build that replays cached output, so it shows no compile diagnostics. The app was signed with a Mac team profile, ran sandboxed and launched under XCUITest | 17:08 log, `.xcresult` |
+| iOS Simulator builds | **Succeeded, for the Simulator only.** Two builds, 17:11 and 17:12, both replay one 16:52 build and have no provisioning profile. They aren't device evidence and say nothing against a device build | 17:11 and 17:12 logs |
+| Physical-device install, preflight and in-app self-check | **Not returned, for all three devices.** There was no build or install for the physical iPhone or iPad, no preflight output for any product, no in-app E-2 record and no harness run | — |
+| E-2 cases | **`OV-APPLE-X1-01`: open.** The build succeeded; the preflight and the self-check are missing. **`-02` and `-03`: open.** The SDK compile is credited; the device build, install, preflight and self-check are missing. **None failed** | — |
+| Smoke test on My Mac | **`FAIL`, with two separate failures:** (a) the iOS runner, built for iPhoneOS, couldn't launch on the Mac (I-1, the action's 2 errors); (b) the macOS test ran and failed at line 26 after pressing "Results" (I-2) | `.xcresult` |
+| Smoke test on the physical iPhone and iPad | **Not run.** The iOS runner's failed launch on the Mac isn't an iOS run | — |
+| N-1, E-1 | **Not run,** as far as the evidence shows. No results came back | — |
+| The sheet's §6 assumptions | **None failed.** Two held: XcodeGen's `supportedDestinations` (LisaProof built for macOS, iPhoneOS and the Simulator), and the `dnssd` module name on iPhoneOS 27.2 (both files that import it compiled). The rest weren't reached | `.xcresult`, build logs |
+
+**The causes, and how sure each is:**
+
+| Issue | Cause | How sure |
+|---|---|---|
+| I-1 | Test plan `X1` lists both platforms' UI test targets, so on My Mac Xcode built and launched the iOS runner | **Shown** by the result bundle: the runner's path, its iPhoneOS build, and LaunchServices `-10661` |
+| I-2 | `tap()` doesn't operate the macOS toolbar tab | **Unconfirmed.** The bundle shows the tap's target, its 5.1 s duration and Roster still selected, but can't show why |
+| I-3 | Queries by title don't match macOS `Form` text fields | **Unconfirmed and latent.** It is inferred from the Roster form's hierarchy; Results never appeared |
+| I-4 | Coverage collection fails in the App Sandbox | The failure is **shown** (3 warnings). Why coverage was on at all is **unconfirmed**: the plan doesn't ask for it |
+| I-5, I-6 | Simulator builds, and up-to-date builds from Xcode's window | **Shown** by the logs |
+
+The Keychain access group remains `$(AppIdentifierPrefix)org.example.lisa.proof`. This is an observation only. E-2 qualification, both nearby sweeps and all E-1 cases remain open. Development remains paused. The owner authorized the revision 17 verification harness work separately.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
