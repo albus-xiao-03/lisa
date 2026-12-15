@@ -11,6 +11,7 @@ import Security
 enum DesignAParameters {
     static func make(
         entries: [DesignAPSKEntry], policy: DesignAPSKSuites.Policy,
+        suiteObservation: (@Sendable ([UInt16], [UInt16]) -> Void)? = nil,
         selectionProbe: (@Sendable (_ hintBytes: Int?) -> Void)? = nil
     ) -> NWParameters {
         let tls = NWProtocolTLS.Options()
@@ -20,11 +21,14 @@ enum DesignAParameters {
         for entry in entries {
             sec_protocol_options_add_pre_shared_key(options, dispatchData(entry.key), dispatchData(entry.identity))
         }
+        var installed: [UInt16] = []
         for raw in DesignAPSKSuites.offered(policy) {
             if let suite = tls_ciphersuite_t(rawValue: raw) {
                 sec_protocol_options_append_tls_ciphersuite(options, suite)
+                installed.append(raw)
             }
         }
+        suiteObservation?(DesignAPSKSuites.offered(policy), installed)
         if let selectionProbe {
             sec_protocol_options_set_pre_shared_key_selection_block(
                 options,
