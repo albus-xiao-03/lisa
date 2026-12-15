@@ -17,6 +17,8 @@ struct CleanupCommand: ParsableCommand {
     func run() throws {
         let store = storeOptions.store
         let run = try VerifyRunID(runID)
+        let lock = try X1RunLock(store: store, id: run)
+        defer { withExtendedLifetime(lock) {} }
         _ = try store.load(run)
         let items = store.items(of: run)
         print(
