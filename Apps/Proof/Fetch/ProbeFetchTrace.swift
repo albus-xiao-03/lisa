@@ -28,4 +28,5 @@ struct ProbeFetchTrace: Codable, Sendable {
     /// redirect-stopped-refused, redirect-stopped-deferred, failed-closed, redirect-limit.
     var finalOutcome: String = ""
     var evidenceExpired = false
+    var facts = E1Proof.Facts()
 }
