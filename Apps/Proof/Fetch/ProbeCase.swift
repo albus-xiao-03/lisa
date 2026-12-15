@@ -8,7 +8,7 @@ struct ProbeSubcase: Sendable, Identifiable {
     let label: String
     /// A suggested value the owner may replace (fixed literals from plan §8.9.3 S-14); empty means owner-supplied.
     let suggestion: String
-    /// The trace's `finalOutcome` values that pass.
+    /// Legacy labels for compatibility only. E1Proof independently checks the input and operations.
     let passingOutcomes: Set<String>
 }
 
@@ -29,7 +29,8 @@ struct ProbeCase: Sendable, Identifiable {
                 .init(
                     id: "public-ipv4-literal", label: "Public IPv4-literal https URL (certificate with an IP SAN)",
                     suggestion: "", passingOutcomes: ["fetched"]),
-            ], ownerObservation: nil, setup: "Any network with Internet; Core not configured"),
+            ], ownerObservation: nil,
+            setup: "Authorized public HTTPS name and separate IPv4 IP-SAN endpoint. Core unavailable."),
         ProbeCase(
             id: "OV-APPLE-X1-FETCH-02", title: "Private destinations refused before any TCP connection",
             subcases: [
@@ -75,7 +76,9 @@ struct ProbeCase: Sendable, Identifiable {
                 .init(
                     id: "translated-public-literal", label: "64:ff9b:: literal of a public address",
                     suggestion: "", passingOutcomes: ["fetched"]),
-            ], ownerObservation: nil, setup: "IPv6-only Wi-Fi from macOS Internet Sharing with NAT64"),
+            ], ownerObservation: nil,
+            setup: "IPv6-only client with NAT64. Use authorized TLS endpoints and matching well-known synthesis prefix."
+        ),
         ProbeCase(
             id: "OV-APPLE-X1-FETCH-06", title: "Dual-stack network: A records only; unverifiable IPv6 deferred",
             subcases: [
@@ -91,7 +94,8 @@ struct ProbeCase: Sendable, Identifiable {
                 .init(
                     id: "redirect-to-global-ipv6-literal", label: "Redirect to a global IPv6 literal",
                     suggestion: "", passingOutcomes: ["redirect-stopped-deferred"]),
-            ], ownerObservation: nil, setup: "Dual-stack network"),
+            ], ownerObservation: nil,
+            setup: "Dual stack. Use a controlled AAAA-only name with independent confirmation of no A records."),
         ProbeCase(
             id: "OV-APPLE-X1-FETCH-07", title: "Independently translated destination never dialed by its AAAA",
             subcases: [
@@ -114,6 +118,27 @@ struct ProbeCase: Sendable, Identifiable {
                     id: "platform-facts", label: "Public name with A records", suggestion: "",
                     passingOutcomes: ["recorded"])
             ], ownerObservation: "In Xcode's SDK: grep for nw_nat64_copy_prefixes_async in Network.framework headers",
-            setup: "Any network with Internet"),
+            setup: "Verified synthesis network. Use a controlled public DNS name for TLS on 443."),
     ]
+}
+
+extension ProbeSubcase {
+    var requiresListener: Bool {
+        E1Proof.inventory[1].contains(id)
+            || ["mixed-name", "public-url-with-proxy", "translated-only-name"].contains(id)
+    }
+
+    var setupRequirement: String {
+        switch id {
+        case "private-only-name": "DNS has positive private A records only. Start the listener."
+        case "redirect-to-private": "Public HTTPS name must actually redirect to a private address."
+        case "redirect-to-global-ipv6-literal": "Public HTTPS name must redirect to a global IPv6 literal."
+        case "mixed-name": "Confirm both A records and the private listener."
+        case "public-url-with-proxy": "Confirm an applicable system proxy and start observing its log."
+        case "translated-only-name": "Confirm controlled resolver, no synthesis for ipv4only.arpa and listener."
+        case "public-url-split-vpn": "Confirm active split tunnel and connectivity before Run."
+        case "platform-facts": "Enter the bare DNS name. Inspect the intended SDK headers separately."
+        default: "Use the specified controlled endpoint and network."
+        }
+    }
 }
