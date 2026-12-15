@@ -11,7 +11,6 @@ enum ProofSessionRefusal: Error, Equatable, Sendable {
     case tlsPeerMismatch
     case signatureInvalid
     case peerVerdictNegative, malformedVerdict, receiveInterrupted
-    case refusedByPeer
     case roleConflict
 
     var code: String {
@@ -27,7 +26,6 @@ enum ProofSessionRefusal: Error, Equatable, Sendable {
         case .peerVerdictNegative: "peer-verdict-negative"
         case .malformedVerdict: "malformed-verdict"
         case .receiveInterrupted: "receive-interrupted"
-        case .refusedByPeer: "refused-by-peer"
         case .roleConflict: "harness-role-conflict"
         }
     }
