@@ -8,7 +8,7 @@ import LisaCrypto
 import LisaSyncProtocol
 import LisaTrust
 
-struct ProofDeviceKeys: Sendable {
+struct ProofDeviceKeys: Sendable, ProofSessionIdentity {
     enum OperationKeyStorage: String, Codable, Sendable {
         case secureEnclave = "secure-enclave"
         case softwareKeychain = "software-keychain"
@@ -28,11 +28,12 @@ struct ProofDeviceKeys: Sendable {
     static let agreementAccount = "agreement-key"
 
     /// Loads the identity, creating each missing part once.
-    static func loadOrCreate() throws -> ProofDeviceKeys {
+    static func loadOrCreate(allowCreation: Bool = true) throws -> ProofDeviceKeys {
         let deviceID: Identifier128
         if let stored = try ProofKeychain.read(deviceIDAccount) {
             deviceID = try Identifier128(bytes: Array(stored))
         } else {
+            guard allowCreation else { throw ProofSessionRefusal.unknownPeer }
             deviceID = Identifier128.random()
             try ProofKeychain.add(deviceIDAccount, Data(deviceID.bytes))
         }
@@ -44,6 +45,8 @@ struct ProofDeviceKeys: Sendable {
         } else if let raw = try ProofKeychain.read(softwareOperationAccount) {
             signer = try P256RawSigner(rawPrivateKey: Array(raw))
             storage = .softwareKeychain
+        } else if !allowCreation {
+            throw ProofSessionRefusal.unknownPeer
         } else if SecureEnclave.isAvailable {
             let blob = try SecureEnclaveOperationSigner.createKeyData()
             try ProofKeychain.add(enclaveOperationAccount, blob)
@@ -59,6 +62,7 @@ struct ProofDeviceKeys: Sendable {
         if let raw = try ProofKeychain.read(agreementAccount) {
             agreement = try P256AgreementKey(rawPrivateKey: Array(raw))
         } else {
+            guard allowCreation else { throw ProofSessionRefusal.unknownPeer }
             agreement = P256AgreementKey()
             try ProofKeychain.add(agreementAccount, Data(agreement.rawPrivateKey))
         }
