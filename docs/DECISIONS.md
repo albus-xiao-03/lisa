@@ -1302,6 +1302,12 @@ Adopt the complete build and evidence contract in [R2m-fix1 revision 17](../plan
 
 M1-8d records the Linux checks. Apple tool formats, signatures, install and launch, XCTest and real filesystem behavior remain owner observations.
 
+### D-78 amendment 1 — Repeated Xcode window identities (2026-12-15)
+
+The owner authorized [amendment 1](../plans/R2m-fix1-amendment1.md) at `86fc9c19acfa`. It replaces only revision 17 step 37's single-occurrence rule for successful window exports. Under A-3 the owner observed that one script execution can appear twice in All Messages. The original Attempt 3 Try 1 refusal and its spent checkpoint stand.
+
+Require one distinct valid identity. Compare each entire original UTF-8 line without its terminator, before trimming or unescaping for any other purpose. Reject malformed, contradictory or distinct records and mixed actions. A successful command-line build still needs exactly one occurrence. Preserve the unmodified log digest, all ownership and destination checks, action accounting, product and test-plan comparisons and every subsequent qualification gate. M1-8e records the synthetic evidence. Actual acceptance under A-3 requires a fresh window build in a new try.
+
 ## D-79 — X1 proof evidence, coverage and closeout (R2 M1, §§8.7, 8.9.3, 10.5–10.6, 10.8–10.9)
 
 Adopt [R2m-fix1 revision 17](../plans/R2m-fix1.md) §4 D-79 and §§11–12 for the proof and harness. They refine D-54. An owner's selected scenario or a local aggregate alone cannot establish paired behavior, exercised conditions or complete measurements. The following numbers match D-79 in that revision.
