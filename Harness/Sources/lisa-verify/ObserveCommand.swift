@@ -20,6 +20,9 @@ struct ObserveCommand: ParsableCommand {
     func run() throws {
         let store = storeOptions.store
         let run = try store.load(try VerifyRunID(runID))
+        let lock = run.isX1 ? try X1RunLock(store: store, id: run.id) : nil
+        defer { withExtendedLifetime(lock) {} }
+        if run.isX1 { try HarnessInfo.guardX1(store, run) }
         let (id, role) = try VerifyCaseID.parseCorrelated(caseID)
         let verifyCase = try VerifyCatalogue.find(id)
         if role != nil, !verifyCase.paired { throw VerifyError.invalidInput("\(id) is not a paired case") }
@@ -33,6 +36,18 @@ struct ObserveCommand: ParsableCommand {
             run: run, case: verifyCase, correlatedCaseID: caseID, status: verdict, observed: observed,
             evidenceFiles: evidence.map { URL(fileURLWithPath: $0) }, platform: platform ?? HarnessInfo.platform,
             commit: HarnessInfo.commit(), harnessVersion: HarnessInfo.version)
+        if run.isX1 {
+            guard run.selection.contains(id) else { throw VerifyError.invalidInput("case outside this run") }
+            try store.append(
+                X1Event(
+                    "note",
+                    [
+                        "case": caseID, "status": verdict.rawValue, "observed": observed,
+                        "evidence": record.evidenceFiles.joined(separator: ","),
+                    ]), to: run)
+            print("Informational only. Use assumption for S-1 through S-5.")
+            return
+        }
         try store.append(record, to: run.id)
         print("Recorded \(caseID): \(verdict.rawValue) in \(run.id)")
         for name in record.evidenceFiles { print("  evidence \(name)") }
