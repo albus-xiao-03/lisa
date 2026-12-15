@@ -55,5 +55,6 @@ struct RosterView: View {
                 }
             }
         }
+        .disabled(model.editingLocked)
     }
 }
