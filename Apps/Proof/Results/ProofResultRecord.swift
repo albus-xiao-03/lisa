@@ -27,6 +27,9 @@ struct ProofResultRecord: Codable, Sendable {
         let harnessNonce: String
         /// The session codes this device showed (equal on both devices of one TLS session).
         let sessionCodes: [String]
+        var deviceID: String?
+        var peerDeviceIDs: [String]?
+        var timedSessionCode: String?
     }
 
     struct Check: Codable, Sendable {
@@ -34,6 +37,13 @@ struct ProofResultRecord: Codable, Sendable {
         let status: ProofStatus
         let observed: String
         let evidenceEntries: Int
+        struct Decision: Codable, Sendable {
+            let at: UInt64
+            let status: ProofStatus
+        }
+        var decidedBy: Decision?
+        var ignored: [String: Int]?
+        var attempt: String?
     }
 
     let runID: String
@@ -65,4 +75,9 @@ struct ProofResultRecord: Codable, Sendable {
     let design: String?
     let pairSession: PairSession?
     let checks: [Check]
+
+    var buildAction, productFingerprint, attempt, installationToken, installationMarker, eventID, deviceID: String?
+    var launchedPath, bundleIdentifier, shortVersion, bundleVersion: String?
+    var evidenceIDs: [String]?
+    var ignoredEvidenceEntries: [String: Int]?
 }
