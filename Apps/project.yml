@@ -99,8 +99,7 @@ targets:
   # PROOF ONLY (plan R2 §8.7, §10.6 X1; docs/DECISIONS.md D-54): the X1 proof app — nearby proofs of both designs, the
   # fetch probe with Core unavailable, and the proof-only certificate encoder. It never ships and no product links it.
   # One target for the Mac, the iPhone and the iPad, so its scheme LisaProof offers all three destinations; building it
-  # for each SDK builds the portable modules and swift-crypto (E-2). Pass the built commit with
-  # `xcodebuild … LISA_PROOF_COMMIT=$(git rev-parse HEAD)`.
+  # for each SDK builds the portable modules and swift-crypto (E-2). X1 setup writes ProofCommit.local.xcconfig.
   LisaProof:
     type: application
     supportedDestinations: [iOS, macOS]
@@ -126,7 +125,6 @@ targets:
         PRODUCT_NAME: LisaProof
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
-        LISA_PROOF_COMMIT: ""
         "INFOPLIST_FILE[sdk=iphoneos*]": Config/Proof-iOS-Info.plist
         "INFOPLIST_FILE[sdk=iphonesimulator*]": Config/Proof-iOS-Info.plist
         "INFOPLIST_FILE[sdk=macosx*]": Config/Proof-macOS-Info.plist
@@ -134,6 +132,33 @@ targets:
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": Config/Proof-iOS.entitlements
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Config/Proof-macOS.entitlements
         "ENABLE_HARDENED_RUNTIME[sdk=macosx*]": YES
+    configFiles:
+      Debug: Config/Proof.xcconfig
+      Release: Config/Proof.xcconfig
+    postBuildScripts:
+      - name: Lisa Proof build identity
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LisaProofBuildIdentity.plist"
+        script: |
+          set -eu
+          action=$(/usr/bin/uuidgen)
+          commit=${LISA_PROOF_COMMIT:-}
+          model=${TARGET_DEVICE_MODEL:-}
+          digest=
+          if [ -n "${TARGET_DEVICE_IDENTIFIER:-}" ]; then
+            digest=$(printf '%s' "$TARGET_DEVICE_IDENTIFIER" | /usr/bin/shasum -a 256)
+            digest=${digest%% *}
+            [ "${#digest}" -eq 64 ]
+          fi
+          case "$commit" in *[!0-9a-f]*) exit 1 ;; esac
+          case "$model$PLATFORM_NAME$SDK_NAME" in *[!a-zA-Z0-9.,_-]*) exit 1 ;; esac
+          {
+            printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>'
+            printf '<key>%s</key><string>%s</string>\n' buildAction "$action" commit "$commit" platform "$PLATFORM_NAME" sdk "$SDK_NAME" model "$model" deviceSHA256 "$digest"
+            printf '%s\n' '</dict></plist>'
+          } > "$SCRIPT_OUTPUT_FILE_0"
+          printf 'LISA_PROOF_BUILD_IDENTITY action=%s commit=%s platform=%s sdk=%s model=%s device-sha256=%s\n' "$action" "$commit" "$PLATFORM_NAME" "$SDK_NAME" "$model" "$digest"
   # Owner-verification UI tests (plan R2 §10.8): they drive the actual apps; at M1 the X1 proof app. Linked by no
   # product and never shipped. Later sessions point their test plans at LisaMac and LisaCompanion.
   LisaOwnerUITests-iOS:
@@ -142,6 +167,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: OwnerVerification/Shared
+      - path: Proof/App/ProofAccessibilityID.swift
     dependencies:
       - target: LisaProof
     settings:
@@ -156,6 +182,7 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: OwnerVerification/Shared
+      - path: Proof/App/ProofAccessibilityID.swift
     dependencies:
       - target: LisaProof
     settings:
@@ -164,12 +191,13 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: LisaProof
 schemes:
-  # The X1 entry point (plan R2 §10.6, §10.8): `xcodebuild test -scheme LisaProof -testPlan X1 -destination …`.
+  # Select X1-iOS explicitly for either physical mobile destination.
   LisaProof:
     build:
       targets:
         LisaProof: all
     test:
       testPlans:
-        - path: OwnerVerification/TestPlans/X1.xctestplan
+        - path: OwnerVerification/TestPlans/X1-macOS.xctestplan
           defaultPlan: true
+        - path: OwnerVerification/TestPlans/X1-iOS.xctestplan
