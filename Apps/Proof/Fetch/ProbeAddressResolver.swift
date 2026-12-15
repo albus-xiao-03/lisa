@@ -4,6 +4,7 @@
 // kDNSServiceFlagsReturnIntermediates, so an A-less (for example AAAA-only) name ends as `noSuchRecord`.
 
 import Foundation
+import LisaHTTP
 import dnssd
 
 struct ProbeAddressAnswer: Codable, Sendable, Equatable {
@@ -22,8 +23,14 @@ enum ProbeResolution: Codable, Sendable, Equatable {
 
 enum ProbeAddressResolver {
     static func resolveA(host: String, interfaceIndex: UInt32, timeoutSeconds: Double = 5) async -> ProbeResolution {
+        await measuredA(host: host, interfaceIndex: interfaceIndex, timeoutSeconds: timeoutSeconds).0
+    }
+
+    static func measuredA(host: String, interfaceIndex: UInt32, timeoutSeconds: Double = 5)
+        async -> (ProbeResolution, E1Proof.DNS)
+    {
         await withCheckedContinuation { continuation in
-            AddressQuery(continuation: continuation).start(
+            AddressQuery(continuation: continuation, requested: interfaceIndex).start(
                 host: host, interfaceIndex: interfaceIndex, timeoutSeconds: timeoutSeconds)
         }
     }
@@ -34,9 +41,11 @@ private final class AddressQuery: @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.example.lisa.proof.dns-a")
     private var reference: DNSServiceRef?
     private var answers: [ProbeAddressAnswer] = []
-    private var continuation: CheckedContinuation<ProbeResolution, Never>?
+    private var continuation: CheckedContinuation<(ProbeResolution, E1Proof.DNS), Never>?
 
-    init(continuation: CheckedContinuation<ProbeResolution, Never>) {
+    private var scope: E1Proof.DNS
+    init(continuation: CheckedContinuation<(ProbeResolution, E1Proof.DNS), Never>, requested: UInt32) {
+        self.scope = .init(requested: requested)
         self.continuation = continuation
     }
 
@@ -59,9 +68,13 @@ private final class AddressQuery: @unchecked Sendable {
                 return
             }
             reference = created
-            DNSServiceSetDispatchQueue(created, queue)
+            let dispatch = DNSServiceSetDispatchQueue(created, queue)
+            guard dispatch == DNSServiceErrorType(kDNSServiceErr_NoError) else {
+                finish(.failed(dispatch), releasing: true)
+                return
+            }
             queue.asyncAfter(deadline: .now() + timeoutSeconds) { [self] in
-                finish(answers.isEmpty ? .timedOut : .answers(answers), releasing: true)
+                finish(.timedOut, releasing: true)
             }
         }
     }
@@ -70,7 +83,9 @@ private final class AddressQuery: @unchecked Sendable {
         flags: DNSServiceFlags, interfaceIndex: UInt32, errorCode: DNSServiceErrorType,
         address: UnsafePointer<sockaddr>?, ttl: UInt32
     ) {
+        let at = ProofMonotonicClock.nowNanoseconds()
         if errorCode == DNSServiceErrorType(kDNSServiceErr_NoSuchRecord) {
+            if answers.isEmpty { scope.answers.append(.init(kind: .negative, index: interfaceIndex, at: at, ttl: ttl)) }
             finish(answers.isEmpty ? .noSuchRecord : .answers(answers), releasing: true)
             return
         }
@@ -84,6 +99,11 @@ private final class AddressQuery: @unchecked Sendable {
             let bytes = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { pointer in
                 withUnsafeBytes(of: pointer.pointee.sin_addr.s_addr) { Array($0) }
             }
+            let kind: E1Proof.Answer.Kind =
+                ProbeDestinationPolicy.permitsPublic(bytes)
+                ? .allowed
+                : NetworkAddress(bytes: bytes)?.addressClass == .privateNetwork ? .privateAddress : .restricted
+            scope.answers.append(.init(kind: kind, index: interfaceIndex, at: at, ttl: ttl))
             answers.append(
                 ProbeAddressAnswer(
                     address: bytes.map(String.init).joined(separator: "."), bytes: bytes, ttl: ttl,
@@ -102,6 +122,13 @@ private final class AddressQuery: @unchecked Sendable {
             self.reference = nil
         }
         if releasing { Unmanaged.passUnretained(self).release() }
-        continuation.resume(returning: result)
+        scope.outcome =
+            switch result {
+            case .noSuchRecord: .noRecord
+            case .failed: .failed
+            case .timedOut: .timeout
+            case .answers: .positive
+            }
+        continuation.resume(returning: (result, scope))
     }
 }
