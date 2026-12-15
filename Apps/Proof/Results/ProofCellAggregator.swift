@@ -81,4 +81,66 @@ enum ProofCellAggregator {
             evidenceFiles: [ProofResultStore.evidenceFile], knownFinding: nil, design: design,
             pairSession: pairSession, checks: checks)
     }
+
+    static func nearbyRecord(
+        origin: ProofEvidenceOrigin, timedSessionCode: String?, evidence: [ProofEvidenceEntry],
+        startedAt: (wall: String, monotonic: UInt64)
+    ) -> ProofResultRecord {
+        let configuration = origin.configuration
+        let design = configuration.design
+        let context = ProofRunContext(
+            runID: origin.runID, caseID: origin.caseID, role: configuration.harnessRole, devices: origin.devices,
+            condition: origin.condition, harnessNonce: origin.attempt)
+        let cell = evidence.filter { $0.origin?.matches(origin) == true }
+        let decisions = ProofCellEvaluation.evaluate(evidence, for: origin)
+        var ignored: [String: Int] = [:]
+        let checks = ProofCellCheck.required(for: design).compactMap { check -> ProofResultRecord.Check? in
+            guard let state = decisions[check] else { return nil }
+            for (reason, count) in state.ignored { ignored[reason, default: 0] += count }
+            return ProofResultRecord.Check(
+                id: check.rawValue, status: state.status, observed: state.observed,
+                evidenceEntries: state.count, decidedBy: state.at.map { .init(at: $0, status: state.status) },
+                ignored: state.ignored, attempt: state.attempt)
+        }
+        let required = Set(ProofCellCheck.required(for: design).map(\.rawValue))
+        let decisive = checks.filter { required.contains($0.id) }
+        let failed = decisive.filter { $0.status == .fail }.map(\.id)
+        let missing = decisive.filter { $0.status != .pass && $0.status != .fail }.map(\.id)
+        let status: ProofStatus = !failed.isEmpty ? .fail : (missing.isEmpty ? .pass : .notRunEnvironment)
+        let cause =
+            switch status {
+            case .pass: "every required N-1 check passed on this device"
+            case .fail: "failed: \(failed.joined(separator: ", "))"
+            default: "pending owner session: not yet observed \(missing.joined(separator: ", "))"
+            }
+        let codes = Array(Set(cell.compactMap { $0.session?.sessionCode })).sorted()
+        var value = record(
+            caseID: context.correlatedCaseID, context: context, configuration: configuration.allowlisted,
+            providerInterface: design == .a
+                ? "Network framework TLS 1.2 PSK over NWListener/NWBrowser/NWConnection (Design A proof)"
+                : "Network framework TLS 1.3 mutual authentication with a Secure Enclave identity (Design B proof)",
+            assumptions: [
+                "proof-only roster introduced by the owner; no enrollment, no Core",
+                "paired checks require independently imported evidence",
+                "timing on this device's monotonic clock; wall clock for correlation only",
+            ],
+            requiredEvidence: ["peer identity", "TLS version and suite", "session nonce on both devices", "timings"],
+            expected: "all N-1 criteria of plan §10.5 met on this cell"
+                + (design == .a ? ", with an ECDHE-PSK suite" : ""),
+            observed: checks.map { "\($0.id)=\($0.status.rawValue)" }.joined(separator: "; "), status: status,
+            cause: cause, design: design.rawValue,
+            pairSession: ProofResultRecord.PairSession(
+                baseCaseID: context.caseID, role: context.role.rawValue, devices: context.devices,
+                condition: context.condition, harnessNonce: context.harnessNonce, sessionCodes: codes,
+                deviceID: origin.deviceID,
+                peerDeviceIDs: Array(Set(cell.compactMap { $0.session?.peerDeviceID })).sorted(),
+                timedSessionCode: timedSessionCode),
+            checks: checks, startedAt: startedAt)
+        value.ignoredEvidenceEntries = ignored
+        value.buildAction = origin.buildAction
+        value.productFingerprint = origin.productFingerprint
+        value.attempt = origin.attempt
+        return value
+    }
+
 }
