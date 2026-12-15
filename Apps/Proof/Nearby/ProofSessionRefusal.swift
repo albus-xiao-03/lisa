@@ -10,6 +10,7 @@ enum ProofSessionRefusal: Error, Equatable, Sendable {
     case rosterMismatch
     case tlsPeerMismatch
     case signatureInvalid
+    case peerVerdictNegative, malformedVerdict, receiveInterrupted
     case refusedByPeer
     case roleConflict
 
@@ -23,6 +24,9 @@ enum ProofSessionRefusal: Error, Equatable, Sendable {
         case .rosterMismatch: "roster-epoch-or-version-mismatch"
         case .tlsPeerMismatch: "tls-identity-differs-from-hello"
         case .signatureInvalid: "transcript-signature-invalid"
+        case .peerVerdictNegative: "peer-verdict-negative"
+        case .malformedVerdict: "malformed-verdict"
+        case .receiveInterrupted: "receive-interrupted"
         case .refusedByPeer: "refused-by-peer"
         case .roleConflict: "harness-role-conflict"
         }
