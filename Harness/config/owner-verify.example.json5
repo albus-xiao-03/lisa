@@ -11,8 +11,8 @@
     teamID: "<your Team ID>",
     devices: {
       mac: "<your Mac's name>",
-      iphone: "<the iPhone's UDID, from `xcrun devicectl list devices`>",
-      ipad: "<the iPad's UDID>",
+      iphone: "<iPhone UDID from Xcode Devices and Simulators or xcodebuild -showdestinations>",
+      ipad: "<iPad UDID from Xcode Devices and Simulators or xcodebuild -showdestinations>",
     },
     // X6 (M8): the APNs key reference — a path, never the key itself.
     apns: { key: "file:<path to the .p8 key>", keyID: "<key ID>", environment: "development" },
