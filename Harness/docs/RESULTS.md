@@ -54,6 +54,10 @@ Use the [owner sheet](SETUP-APPLE.md) for each step. The app writes `results.jso
 
 ## Evaluating X1
 
+Under [D-78 amendment 1](../../plans/R2m-fix1-amendment1.md), the local build event records `identityOccurrences` and `distinctIdentities` when the log can be evaluated. Compare full UTF-8 identity lines, excluding their terminators. Only a successful Xcode window export may repeat an identical valid identity for one action. CLI logs still require one occurrence for success. The digest covers the unchanged input. A malformed identity alone establishes neither a destination conflict nor a compilation failure.
+
+The scoped return keeps the build status and a redacted reason, including acceptance of repeated representations only after the product, test plan and script checks. The raw lines and counts stay local. This acceptance supplies one build and leaves the remaining E-2 checks open.
+
 | Report area | Evidence and precedence |
 |---|---|
 | Setup and checkout | Require the matching run link, claim, start, run and ready entries for one try. Check generation separately. Compare checkout samples with the recorded root, commit and plan contents. An observed mismatch or a declared repair disqualifies sign-off even after restoration. A clean sample cannot rule out every intervening edit. |
