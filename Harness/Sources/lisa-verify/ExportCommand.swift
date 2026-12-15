@@ -3,13 +3,18 @@
 
 import ArgumentParser
 import Foundation
+import LisaVerifyCases
 import LisaVerifyKit
 
 struct ExportCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "export", abstract: "Write a redacted export.")
 
     @Argument(help: "The run ID.") var runID: String
-    @Option(help: "The export file to write (refused if it exists).") var redacted: String
+    @Option(help: "The export file to write (refused if it exists).") var redacted: String?
+    @Option var redactedSet: String?
+    @Option var testPlans: String?
+    @Option var device: String?
+    @Option var tryRoot: String?
     @Option(help: "A file of planted canaries, one per line, that must not appear in the export.") var canaries: String?
     @OptionGroup var storeOptions: StoreOptions
 
@@ -26,6 +31,36 @@ struct ExportCommand: ParsableCommand {
                 throw VerifyError.invalidInput("can't read \(canaries)")
             }
             planted = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
+        }
+        guard (redacted == nil) != (redactedSet == nil) else {
+            throw VerifyError.invalidInput("choose --redacted or --redacted-set")
+        }
+        if run.isX1 {
+            let lock = try X1RunLock(store: store, id: run.id)
+            defer { withExtendedLifetime(lock) {} }
+            if let destination = redactedSet {
+                guard device == nil, tryRoot == nil, testPlans == "not-repaired" else {
+                    throw VerifyError.invalidInput("a final set requires --test-plans not-repaired and all scopes")
+                }
+                let set = try X1Closeout.create(
+                    run, store: store, cases: VerifyCatalogue.all, destination: destination, canaries: planted,
+                    scan: { try ReadXcresultCommand.scan(run, store: store) })
+                print("Published and locally confirmed \(set). Run report again immediately before sharing.")
+            } else {
+                guard let redacted, testPlans == nil else {
+                    throw VerifyError.invalidInput("diagnostics take no declaration")
+                }
+                _ = try X1TestPlanWatch.sample(run, store: store)
+                try ReadXcresultCommand.scan(run, store: store)
+                let snapshot = try VerifyX1Return(run, store: store, cases: VerifyCatalogue.all, tryRoot: tryRoot)
+                let data = try VerifyRedactedExport.make(snapshot, device: device, canaries: planted)
+                try VerifyRunStore.write(data, to: URL(fileURLWithPath: redacted))
+                print("Diagnostic only · \(redacted)")
+            }
+            return
+        }
+        guard let redacted, device == nil, testPlans == nil, tryRoot == nil else {
+            throw VerifyError.invalidInput("only --redacted for this session")
         }
         let data = try VerifyRedactedExport.make(
             run: run, results: try store.results(of: run.id), actions: actions, canaries: planted)
