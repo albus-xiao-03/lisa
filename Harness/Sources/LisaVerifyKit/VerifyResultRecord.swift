@@ -40,6 +40,9 @@ public struct VerifyResultRecord: Codable, Sendable, Equatable {
         public var devices: String
         public var condition: String
         public var harnessNonce: String
+        public var deviceID: String?
+        public var peerDeviceIDs: [String]?
+        public var timedSessionCode: String?
         public var sessionCodes: [String]
 
         public init(
@@ -60,6 +63,12 @@ public struct VerifyResultRecord: Codable, Sendable, Equatable {
         public var id: String
         public var status: VerifyStatus
         public var observed: String
+        public struct Decision: Codable, Sendable, Equatable {
+            public var at: UInt64
+            public var status: String
+        }
+        public var decidedBy: Decision?
+        public var ignored: [String: Int]?
         public var evidenceEntries: Int
 
         public init(id: String, status: VerifyStatus, observed: String, evidenceEntries: Int) {
@@ -70,6 +79,19 @@ public struct VerifyResultRecord: Codable, Sendable, Equatable {
         }
     }
 
+    public var buildAction: String?
+    public var productFingerprint: String?
+    public var attempt: String?
+    public var installationToken: String?
+    public var installationMarker: String?
+    public var eventID: String?
+    public var deviceID: String?
+    public var launchedPath: String?
+    public var bundleIdentifier: String?
+    public var shortVersion: String?
+    public var bundleVersion: String?
+    public var evidenceIDs: [String]?
+    public var ignoredEvidenceEntries: [String: Int]?
     public var runID: String
     /// The case ID, or `<case>@<role>` for a paired session's device result.
     public var caseID: String
