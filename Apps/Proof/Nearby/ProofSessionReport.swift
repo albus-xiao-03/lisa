@@ -27,4 +27,14 @@ struct ProofSessionReport: Codable, Sendable {
     var startedAtNanoseconds: UInt64
     var authenticatedAtNanoseconds: UInt64?
     var endedAtNanoseconds: UInt64?
+
+    var connectionID, networkRole, appliedFault, attemptCode, verdictOutcome: String?
+    var readyLatchedAt, peerFrameAt: UInt64?
+    var ending, failureLayer: String?
+    var tlsStatus: Int32?
+    var presentedIdentityDigest, trialID, trialPin: String?
+    var unrosteredLeaf: Bool?
+    var observedRefusal: String?
+    var key: String?
+    var frameAfterHeader: Bool?
 }
