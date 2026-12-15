@@ -21,42 +21,49 @@ final class NWConnectionFrameChannel: ProofFrameChannel, @unchecked Sendable {
         try await sendRaw(frame.encoded())
     }
 
+    private let lock = NSLock()
+    private var cancelled = false
+    private var pending: Set<UUID> = []
+
+    private func deadline(_ seconds: Double) -> UUID {
+        let id = UUID()
+        _ = lock.withLock { pending.insert(id) }
+        timerQueue.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            self?.cancel(ifPending: id)
+        }
+        return id
+    }
+
+    private func cancel(ifPending id: UUID?) {
+        let shouldCancel = lock.withLock {
+            if let id, !pending.contains(id) { return false }
+            guard !cancelled else { return false }
+            cancelled = true
+            return true
+        }
+        if shouldCancel { connection.cancel() }
+    }
+    private func complete(_ id: UUID) { _ = lock.withLock { pending.remove(id) } }
+
     func sendRaw(_ bytes: [UInt8]) async throws {
-        let timeout = DispatchWorkItem { [connection] in connection.cancel() }
-        timerQueue.asyncAfter(deadline: .now() + Self.sendTimeoutSeconds, execute: timeout)
-        defer { timeout.cancel() }
+        let id = deadline(Self.sendTimeoutSeconds)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             connection.send(
                 content: Data(bytes),
-                completion: .contentProcessed { error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else {
-                        continuation.resume()
-                    }
+                completion: .contentProcessed { [self] error in
+                    complete(id)
+                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
                 })
         }
     }
 
     func receive() async throws -> ProofFrame {
-        let idle = DispatchWorkItem { [connection] in connection.cancel() }
-        timerQueue.asyncAfter(deadline: .now() + Self.idleTimeoutSeconds, execute: idle)
-        defer { idle.cancel() }
-        let bytes = try await receiveExactly(NearbyFrameHeader.length)
-        let header: NearbyFrameHeader
-        do {
-            header = try NearbyFrameHeader.parse(bytes)
-        } catch {
-            throw ProofFrameError.header(error)
-        }
-        _ = try ProofFrame.kind(of: header)
-        let payload = try await receiveExactly(header.payloadLength)
-        return try ProofFrame.received(header, payload: payload)
+        let id = deadline(Self.idleTimeoutSeconds)
+        defer { complete(id) }
+        return try await ProofFrameReader.receive { count in try await self.receiveExactly(count) }
     }
 
-    func close() {
-        connection.cancel()
-    }
+    func close() { cancel(ifPending: nil) }
 
     /// Exactly `count` bytes; `count` was bounded by the header check, so the buffer never exceeds 1 MiB.
     private func receiveExactly(_ count: Int) async throws -> [UInt8] {
@@ -71,10 +78,10 @@ final class NWConnectionFrameChannel: ProofFrameChannel, @unchecked Sendable {
     private func receiveChunk(maximum: Int) async throws -> [UInt8] {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[UInt8], any Error>) in
             connection.receive(minimumIncompleteLength: 1, maximumLength: maximum) { content, _, isComplete, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else if let content, !content.isEmpty {
+                if let content, !content.isEmpty {
                     continuation.resume(returning: Array(content))
+                } else if let error {
+                    continuation.resume(throwing: error)
                 } else if isComplete {
                     continuation.resume(throwing: ProofChannelError.closedByPeer)
                 } else {
