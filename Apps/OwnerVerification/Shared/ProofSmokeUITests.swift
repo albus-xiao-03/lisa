@@ -1,30 +1,90 @@
-// Owner-verification UI tests (plan R2 §10.8 `Apps/OwnerVerification/`), the automated part of harness test plan X1:
-// they drive the actual Lisa Proof app (scheme LisaProof) on the destination the owner picks. Everything N-1 and E-1
-// need beyond this — two devices, radios, network conditions, faults, the permission prompt — is guided by
-// `lisa-verify guide <case>` and recorded through the app's own result export.
-
+// Proof-only owner smoke. Results navigation is evidence in its own right.
 import XCTest
 
 final class ProofSmokeUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
+    private func keep(_ name: String, _ text: String) {
+        let attachment = XCTAttachment(string: text)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
-    /// The proof app launches under its proof-only banner and shows its four areas and the run context fields.
     @MainActor
     func testProofLaunchesWithBannerAreasAndRunContext() throws {
+        continueAfterFailure = true
         let app = XCUIApplication()
         app.launch()
         let banner = app.staticTexts["PROOF ONLY — synthetic identities, never a production app"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 15), "the proof-only banner is missing")
-        for area in ["Roster", "Nearby", "Fetch", "Results"] {
-            XCTAssertTrue(
-                app.descendants(matching: .any)[area].firstMatch.waitForExistence(timeout: 5),
-                "the \(area) area is missing")
+        let launched = banner.waitForExistence(timeout: 15)
+        XCTAssertTrue(launched, "the proof-only banner is missing")
+        #if os(macOS)
+            let tabs = app.toolbars.tabGroups.tabs
+        #else
+            let tabs = app.tabBars.buttons
+        #endif
+        func describedTabs() -> String {
+            tabs.allElementsBoundByIndex.map {
+                "\($0.identifier) \($0.label) value=\(String(describing: $0.value)) selected=\($0.isSelected) hittable=\($0.isHittable)"
+            }.joined(separator: "\n")
         }
-        app.descendants(matching: .any)["Results"].firstMatch.tap()
-        XCTAssertTrue(
-            app.textFields["Run ID (run-…)"].waitForExistence(timeout: 5), "the run context fields are missing")
-        XCTAssertTrue(app.textFields["Session nonce shown by the harness"].exists)
+        let before = describedTabs()
+        var completed = false
+        defer {
+            if !completed {
+                keep("lisa-proof-tabs", "Before\n\(before)\nAfter\n\(describedTabs())")
+                keep("lisa-proof-hierarchy", app.debugDescription)
+                keep(
+                    "lisa-proof-results",
+                    app.descendants(matching: .any).matching(identifier: "Results").allElementsBoundByIndex.map(
+                        \.debugDescription
+                    ).joined(separator: "\n"))
+                let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                shot.name = "lisa-proof-screen"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+        }
+        var areasPresent = true
+        for area in ["Roster", "Nearby", "Fetch", "Results"] {
+            let present = tabs[area].firstMatch.waitForExistence(timeout: 5)
+            XCTAssertTrue(present, "the \(area) area is missing")
+            areasPresent = areasPresent && present
+        }
+        let candidates = tabs.allElementsBoundByIndex.filter { $0.label == "Results" || $0.identifier == "Results" }
+        XCTAssertEqual(candidates.count, 1, "expected one platform Results tab")
+        guard candidates.count == 1, let control = candidates.first else { return }
+        XCTAssertTrue(control.isHittable, "the Results tab is not operable")
+        guard control.isHittable else { return }
+        #if os(macOS)
+            control.click()
+        #else
+            control.tap()
+        #endif
+        let header = app.staticTexts[ProofAccessibilityID.runContextHeader].waitForExistence(timeout: 10)
+        #if os(macOS)
+            let selected = String(describing: control.value ?? "") == "1"
+        #else
+            let selected = control.isSelected
+        #endif
+        XCTAssertTrue(selected, "Results was not selected")
+        XCTAssertTrue(header, "the Results header is missing")
+        let run = app.textFields[ProofAccessibilityID.runIDField].waitForExistence(timeout: 5)
+        let nonce = app.textFields[ProofAccessibilityID.harnessNonceField].waitForExistence(timeout: 5)
+        XCTAssertTrue(run && nonce, "the run context fields are missing")
+        let identity = app.staticTexts[ProofAccessibilityID.buildIdentityText]
+        let available = identity.waitForExistence(timeout: 5) && !identity.label.isEmpty
+        XCTAssertTrue(available, "the build identity is missing")
+        if available { keep("lisa-proof-app-build", identity.label) }
+        completed = launched && areasPresent && selected && header && run && nonce && available
+    }
+
+    func testPlanExpandsLisaProofSettings() {
+        let environment = ProcessInfo.processInfo.environment
+        let commit = environment["LISA_PROOF_COMMIT"] ?? ""
+        let target = environment["LISA_PROOF_EXPANSION_TARGET"] ?? ""
+        keep("lisa-proof-commit", commit)
+        keep("lisa-proof-expansion-target", target)
+        XCTAssertEqual(target, "LisaProof")
+        XCTAssertTrue(commit.count == 40 && commit.allSatisfy(\.isHexDigit))
     }
 }
