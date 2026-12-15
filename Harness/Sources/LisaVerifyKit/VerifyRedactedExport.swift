@@ -78,3 +78,20 @@ public enum VerifyRedactedExport {
         return data
     }
 }
+
+extension VerifyRedactedExport {
+    public static func make(
+        _ snapshot: VerifyX1Return, device: String? = nil, set: String? = nil, canaries: [String] = []
+    ) throws -> Data {
+        guard device == nil || X1LaunchTarget(rawValue: device ?? "") != nil else {
+            throw VerifyError.invalidInput("unknown scope")
+        }
+        let doc = snapshot.projection(device, set: set, mapper: VerifyRedactor())
+        let data = try JSONSerialization.data(withJSONObject: doc, options: [.sortedKeys, .withoutEscapingSlashes])
+        let text = String(decoding: data, as: UTF8.self)
+        guard !canaries.contains(where: { !$0.isEmpty && text.contains($0) }) else {
+            throw VerifyError.store("privacy check failed. Nothing shared")
+        }
+        return data
+    }
+}
