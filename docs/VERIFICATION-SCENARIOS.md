@@ -268,6 +268,44 @@ The owner authorized execution of `plans/R2m-fix1.md` revision 17 (`855a3749e83d
 
 **[Mac, open]** Attempt 3 has no results here. All A-1–A-33 and S-1–S-5 remain open for this revision. The owner still needs real generation, signing, installation, launch and XCTest evidence on all three devices, paired N-1 and E-1 observations, and local publication confirmation. Use `Harness/docs/SETUP-APPLE.md` at the commit in the final handoff. This entry does not attest the later record checks or final commit comparison.
 
+### M1-8e X1 Attempt 3 Try 1 and D-78 amendment 1 (2026-12-15)
+
+**[Owner observation, A-3]** At `659e495fc883` the owner reported a successful Mac Build For Testing and one execution of the identity script. All Messages contained two identical valid records separated by a blank line, matching the product plist. Both optional device fields were explicitly empty. The log digest matched the recorded evidence. The attachment was **refused** and the build checkpoint consumed. This disproves the single-occurrence assumption for that export. See [amendment 1](../plans/R2m-fix1-amendment1.md) §2 for the owner's account. Codex used only synthetic inputs. The historical try remains unchanged and grants no qualification.
+
+**[Linux-run]** Swift 6.4.2, x86_64 Debian, production evaluator, attachment path and CLI. The baseline reproduced the refusal while its one-record control passed. In the final comparison the original evaluator rejected the exact AM1-02 bytes accepted by the amended path. Both computed synthetic log SHA-256 `4198c52632c18694f554d999d8749248ead40c812107f9f25bf4f57fc407f63d`. The accepted event required compile and link tasks, a complete export, a verified CodeSign path, a unique synthetic product, matching metadata and test plan, fingerprint and exclusive script creation. E-2 waited for separate evidence. Apple tools, Git worktree operations and device observations in the fixtures were simulated.
+
+All 21 groups passed across 88 synthetic scenarios using the implementation in `8451a365f0ea`, `054771402ed1` and `3462c3cebfce`.
+
+| Fixture | Observed result |
+|---|---|
+| AM1-01 | One valid record accepted. |
+| AM1-02 | Identical records around a blank line accepted once. Strict preflight alone still left E-2 waiting. The separate synthetic self-check then qualified. |
+| AM1-03 | Five identical mobile records accepted once. |
+| AM1-04 | Different action UUID refused even with two matching records. |
+| AM1-05 | Same action with different commits refused. |
+| AM1-06 | Platform, SDK, model and device digest disagreements each refused. |
+| AM1-07 | Malformed companion refused in either order. |
+| AM1-08 | Identical malformed UUIDs refused. |
+| AM1-09 | Missing identity refused on successful build. |
+| AM1-10 | Duplicate and missing keys refused for every required field. Malformed values refused. |
+| AM1-11 | Empty Mac device values accepted, including CRLF and mixed terminators. |
+| AM1-12 | Product identity mismatch, wrong plan target and absent test-run file refused. |
+| AM1-13 | Invalid attribution, destination, run, platform or SDK refused. Unproven mobile destination blocked. |
+| AM1-14 | Incomplete builds, failures, errors and a mismatched CodeSign path prevented acceptance. |
+| AM1-15 | Attributed compile failure without identity gave FAIL. Signing failure left E-2 waiting. |
+| AM1-16 | Whitespace, Unicode encoding, escaping, extra content, field order and case differences remained distinct. |
+| AM1-17 | Concatenation, conflicting build descriptions, separate identity tasks and mixed window or CLI markers refused. |
+| AM1-18 | Hand CLI and finalized receipt paths accepted single records and refused repeats. Changed receipt bytes refused. |
+| AM1-19 | Refusal after admission spent the checkpoint. A retry could not replace the record. |
+| AM1-20 | One accepted iPad build, with a single canonical script and no automatic E-2 credit. |
+| AM1-21 | Classification and safe reasons survived scoped projections. Raw input, private paths, device and signing canaries stayed out. |
+
+**[Linux-run, regressions]** Six additional public CLI scenarios exercised setup, checkpoint, attachment, second-attachment refusal, report and redacted diagnostic export. The blocked-window fallback preserved the previous try. The original B5 and the existing build, preflight, smoke and evidence suite passed. All 51 existing controls and six new mutations were caught. The latter restored the occurrence limit, selected the first identity, trimmed lines, normalized Unicode, ignored a second identity task or admitted CLI repeats. The debug build and format lint passed, R1 passed 376 tests in 66 suites and S-24 passed 9/9. C2 checked 44 command forms, 24 guides, regenerated catalogue equality, owner guidance and privacy.
+
+**Local evidence.** Under `.tmp/r2/20261215-r2-5e44/x1/amendment1/` retain `baseline.log`, `checks.txt`, the scripts and their source copies, `before.log`, `run-3.log`, `AM1.tsv`, `cli-1.log`, `window.log`, regression pass 2, `am1-controls-1.log` and `c2-1.log`. The SHA-256 of `manifest.sha256` is `c0bcc16c547b5bc513a427db32a2585ca767c204044870564ea1acc0eebd090d`. Preliminary runs 1 and 2 stopped on fixture expectations about local versus redacted reasons and missing source attribution. Run 3 checked both distinctions. No permanent test target or R1 test changed.
+
+**[Mac, open]** Verify the amended evaluator with a fresh All Messages export. Preserve the original try. Use one fresh run for all three destinations. Strict preflight, installation, runtime, smoke and the remaining X1 requirements still need owner evidence.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
