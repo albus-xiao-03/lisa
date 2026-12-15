@@ -79,3 +79,6 @@ fastlane/test_output
 # Apple project: generated from Apps/project.yml with XcodeGen (APPLE-01), and the owner's local signing values.
 Apps/*.xcodeproj/
 Apps/Config/Signing.local.xcconfig
+
+# Local X1 checkout identity
+Apps/Config/ProofCommit.local.xcconfig
