@@ -1,58 +1,77 @@
-<!-- The owner-verification harness's quick start (plan R2 §10.8). -->
 # Lisa owner-verification harness
 
-This harness lets you verify Lisa's Apple apps and named services under your own identity, on your own devices and accounts. Claude builds it, runs its fixture cases and evaluates the redacted exports you choose to share; Claude never operates your devices or accounts. Everything it records stays in `~/LisaVerify/` on your machine.
+For **X1 attempt 3** begin with [Apple setup and the owner sheet](docs/SETUP-APPLE.md). Keep this guide open as a command reference. Only the owner runs Apple or live sessions. Keep all raw data on your own devices.
 
-## Prerequisites
+## Prerequisites and first fixture run
 
-- A clone of this repository (any clean checkout of the commit you are verifying) and Swift 6.2 or later (Xcode 26 on the Mac).
-- For Apple sessions: Xcode, XcodeGen 2.46.0 and your Team ID, as in [docs/SETUP-APPLE.md](../docs/SETUP-APPLE.md) §1–§3.
-- Nothing else for fixture runs: they use only the harness's own controlled servers on `127.0.0.1` and never contact a provider.
+Use a local Lisa checkout and Swift 6.2 or later. For Apple sessions use Xcode, XcodeGen 2.46.0 and your own local signing configuration as described in [project setup](../docs/SETUP-APPLE.md) §§1–3. Attempt 2 reported Xcode 27.2. Fixture cases use controlled servers on loopback and need no live accounts.
 
-## Quick start
-
-From the repository's root:
+Run from the repository root.
 
 ```sh
 swift run lisa-verify quickstart
-```
-
-It creates `~/LisaVerify/config.json5` from [config/owner-verify.example.json5](config/owner-verify.example.json5) (never overwriting yours), runs the Apple preflight and lists the cases. Replace the placeholders in your copy with your own values; secrets are named by `file:` or `keychain:` reference, never written in the file.
-
-**First fixture run** (no account, no device; about a second):
-
-```sh
 swift run lisa-verify run --mode fixture
 swift run lisa-verify report <run-id>
 ```
 
-Every case should end `PASS`. These are the harness's own checks (S-24): the action ledger never sends a real action twice, an ambiguous action is retried only after you type the confirmation, the redacted export contains none of the planted canaries, and cleanup removes only what a run created.
+Substitute the printed fixture run ID. Quickstart copies the [configuration example](config/owner-verify.example.json5) to `~/LisaVerify/config.json5` only when missing and prints a local Apple inventory, case list and next steps. Keep any private values in your local copy and reference secrets through `file:` or `keychain:`. The fixture checks exercise the action ledger, ambiguity and retry safeguards, redaction canaries and cleanup. Expect fixture PASS results. These do not establish Apple or provider behavior.
 
-**First owner session** (X1): follow [docs/SETUP-APPLE.md](docs/SETUP-APPLE.md). It starts with
+## X1 in order
 
-```sh
-swift run lisa-verify pair-session OV-NEAR-MI-01 --devices mac,iphone --condition shared-wifi
-```
+1. Use [§9.1](docs/SETUP-APPLE.md#91-start-a-new-try) from your main checkout with the requested full commit and a fresh try number. Preserve all previous tries. Use only the activation path verified for that try. Stop on failure. A rebuild of **any** destination requires a new try and redoing every destination.
+2. Qualify Mac, iPhone and iPad in order in this same run. Choose Xcode’s window or the CLI per destination. One accepted build per physical device. Use the corresponding test plan, strict preflight, smoke tests, installation checks and E-2 import. See §9.2 for checkpoints and recovery.
+3. Enter the proof roster and check permission before any paired round. Run the Design A diagnostics first for A and follow §9.3 for confirmation, full sweeps and any safety pause. A paused or incomplete sweep stays provisional. Run the Design B cleanup diagnostic separately. Exercise FETCH on each platform. Import current evidence throughout.
+4. Record real assumptions and any repair. Use §9.5 for a single four-file closeout and local revalidation. A technical assessment does not authorize a design or a release.
 
 ## Commands
 
-| Command | What it does |
+Prefix each CLI form with `swift run lisa-verify`. Replace placeholders, quote paths and use the activated worktree and recorded harness home for X1, except for the trusted recovery route in §9.1. `<d>` is `mac`, `iphone` or `ipad`. `<build-case>` is that destination’s E-2 case from §2. Use `--device <UDID>` for mobile build or preflight and `--udid <UDID>` for mobile CLI. Omit those options for Mac. On commands with store options `--home <folder>` can select the harness home. Never change it within a try.
+
+| Setup and qualification | Purpose |
 |---|---|
-| `quickstart` | Set up `~/LisaVerify`, run the preflight, list the cases |
-| `preflight apple [--app <path>.app …] [--push-environment …] [--device <UDID>]` | Xcode, SDKs, the number of signing identities, connected devices, and each signed app's entitlements, profile and derived identifiers, with the reasons a case would stop |
-| `cases [--session X1] [--area NEAR] [--markdown]` | The catalogue ([docs/CASES.md](docs/CASES.md)) |
-| `guide <case>` | A case's environment, prerequisites, evidence, expected outcome and steps |
-| `run --mode fixture\|device [--case …] [--session …] [--area …]` | A fixture run executes now; a device run is created for your session |
-| `pair-session <case> --devices … --condition … [--run <run-id>]` | A paired session: the run ID, the session nonce and each device's role |
-| `observe <run-id> <case>[@role] --status pass\|fail --observed "…" [--evidence <file>]` | Record your own observation, with the digest of any evidence file |
-| `import-diagnostics <run-id> <file>` | Import a device's exported `results.jsonl` or evidence file |
-| `report <run-id>` | Write and print the run's `summary.md` |
-| `export <run-id> --redacted <file> [--canaries <file>]` | The only form meant to leave your machine ([docs/RESULTS.md](docs/RESULTS.md)) |
-| `resume <run-id>`, `retry <run-id> <case>`, `actions <run-id>`, `authorize-retry <action-id>` | Continue a run, rerun one case, list its logical actions, authorize one further attempt of an ambiguous action |
-| `cleanup <run-id>` | Remove the run's local data, nothing else ([docs/CLEANUP.md](docs/CLEANUP.md)) |
+| `quickstart` | Initialize or preserve your local configuration, inventory tools and print the example for this checkout |
+| `run --mode device --session X1 --try <folder> --run-id-file <path>` | Called by the start script once. X1 selections via `--case` or `--area` also require registered setup. `--dry-run` inspects a selection without creating a run. |
+| `record-generation <run-id>` | Start script only, after XcodeGen and before ready |
+| `x1-status --try <folder> [--env-path]` | From a trusted matching checkout check activation, recover missing activation for a complete setup or obtain a diagnostic route. The script uses `--env-path` for the validated path alone. |
+| `report <run-id> --prepare-window <d> --try <folder>` | Reserve a fresh window destination folder and print its DerivedData path |
+| `report <run-id> --before-build <d>` | Checkpoint the next window Build For Testing |
+| `attach-build <run-id> <build-case> --log <file> --derived-data <folder> [--device <UDID>]` | Attach this build, including a failed build log. An external hand log is input only. After success verify the printed script equals `$TRY/$D/paths.sh` before sourcing. |
+| `preflight apple --app <app> --run <run-id> --case <build-case> [--device <UDID>]` | Check accepted signed product, destination, profile and fingerprint |
+| `report <run-id> --before-test <d>` | Checkpoint the next window Test Without Building |
+| `read-xcresult <run-id> <build-case> [--xcresult <bundle>]` | Record all new results or one result. Read after each test action including failures. |
+| `read-xcresult <run-id> <build-case> --no-bundle --observed "<reason>"` | Record a confirmed ended window action which produced no bundle |
+| `read-xcresult <run-id> <build-case> --reconcile-window-test <checkpoint> --observed "<reason>"` | Reconcile one unambiguous truncated window result only after confirmed termination. See §9.2 for the distinct recovery rules. |
+| `x1-cli <run-id> <d> --try <folder> [--udid <UDID>] [--tests-only]` | Equivalent CLI path through build, attachment, strict preflight, test and result. Use `--tests-only` for permitted same-product recovery. |
+| `preflight apple --installed --app <app> --run <run-id> --case <build-case> --device <UDID>` | On both mobile paths check installed identifier and version after installation has ended, then use the current installation token for E-2 |
+| `attempt <run-id> install --device <d>` | Reserve a replacement installation of the same product. Invalidate positive dependencies immediately. |
 
-Later milestones add the verification Core and host steps (M3), provider cases and setup guides (M7) and the live sessions (M7, M8); each arrives before its session.
+| Exercises and evidence | Purpose |
+|---|---|
+| `attempt <run-id> permission --device <d> --check prompt` | Arm the prompt exercise in Results with the issued ID. Substitute `--check denial` for the independent denial exercise. |
+| `pair-session <case> --design <design> --run <run-id> [--devices <pair>] [--condition <condition>]` | New nonce for one design pass, paired to both current installations. Use A for probes, A or B for real cells. Optional pair and condition must match. See [paired sessions](docs/PAIRED-SESSIONS.md). |
+| `attempt <run-id> cleanup-b --device <actor> --peer <witness>` | Bind the interrupted cleanup diagnostic to both participants |
+| `attempt <run-id> <FETCH-case> --device <d>` | Issue a new FETCH attempt for this platform |
+| `import-diagnostics <run-id> <file>` | Import one exported file. Use `results.jsonl` for the E-2 check and both it and `evidence.jsonl` for exercises. |
+| `assumption <run-id> <S-n> --status held` | Record direct support for S-1 through S-5. For contrary evidence use `--status not-held --observed "<reason>"`. |
+| `assumption <run-id> test-plans --status repaired --observed "<reason>"` | Record an actual repair immediately. Irreversible, diagnostic return only. |
+| `observe <run-id> <case> --status <status> --observed "<note>"` | X1 notes are informational only. Use `assumption` for sheet assumptions. |
+| `report <run-id>` | Rescan, print local status, write `summary.md` and revalidate any current X1 set |
+| `export <run-id> --redacted-set <fresh-dir> --test-plans not-repaired` | Declare at closeout, publish one fresh set directly inside this try, then revalidate with plain report. Use only for an unrepaired try with complete setup. |
+| `export <run-id> --redacted <fresh-file> [--device <d>]` | Single X1 diagnostic only. Use `--home` and `--try-root` as printed for recovery. Both export forms accept `--canaries <file>`. |
 
-## What to send back
+## Catalogue and other sessions
 
-After a session: `swift run lisa-verify report <run-id>` to read the summary, then `swift run lisa-verify export <run-id> --redacted ~/Desktop/<run-id>-redacted.json` and share that file. It holds allowlisted fields only: no tokens, credentials, calendar URLs, mail content, prompts with your data, telephone numbers, provisioning material or push tokens; addresses and numbers become per-run aliases and provider references become digests.
+| Command | Purpose |
+|---|---|
+| `cases [--session X1] [--area NEAR] [--markdown]` | [Case catalogue](docs/CASES.md) |
+| `guide <case>` | Environment, applied checks and steps |
+| `preflight apple [--app <app>] [--push-environment <environment>] [--topic <topic>] [--device <UDID>]` | General inventory or signed product information. X1 uses the run-bound commands above. |
+| `run --mode fixture` or `run --mode device` | Execute fixtures or start a generic device run with selection by `--case`, `--session` or `--area` |
+| `pair-session <case> --devices <pair> --condition <condition> [--run <id>]` | Pair outside X1 |
+| `observe <run-id> <case> --status <status> --observed "<text>" [--evidence <file>]` | Record an observation and optional evidence digest |
+| `resume <run-id>`, `retry <run-id> <case>`, `actions <run-id>`, `authorize-retry <action-id>` | Continue a run, rerun a fixture, list actions or authorize one more attempt for an ambiguous action |
+| `cleanup <run-id>` | [Remove local run data](docs/CLEANUP.md). Preserve all X1 tries and evidence. |
+
+## What to share
+
+For X1 send only the four current redacted files together after the exact directory passes local revalidation, or a clearly identified redacted diagnostic if blocked. See [results and privacy](docs/RESULTS.md). For other sessions use `export <run-id> --redacted <fresh-file>` and inspect that file before sharing. Never send the private store, account data, signing material or raw evidence.
