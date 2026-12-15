@@ -1270,3 +1270,11 @@ This file records significant architectural choices and assumptions, as R1 §1 r
   - R1's domain changes after an apply;
   - `lisa core legacy review` and `resolve` in the CLI.
 - **Shown by** M3 harness v49, 14/14 on its first build: v48's tests unchanged, plus a refusal with its replays and guard, and tokens that move nothing. Regression package v29 passes (`docs/VERIFICATION-SCENARIOS.md`, M3-6b's third step, third part).
+
+## D-77 — Platform-specific X1 smoke plans (R2 M1, §10.8, owner decision of 2026-12-01)
+
+The Mac action in M1-8c tried to launch both the Mac runner and a runner built for iPhoneOS. The owner chose two plans in the single `LisaProof` scheme. For X1 this specializes the one-plan-per-session-and-area rule in `plans/R2.md` §10.8 by platform. The governing file is unchanged. See `plans/R2m-fix1.md` revision 17 §4 D-77.
+
+- `X1-macOS` is the default, with only `LisaOwnerUITests-macOS`. Before testing on either physical mobile device, choose `X1-iOS` with only `LisaOwnerUITests-iOS`. The CLI selects the corresponding plan explicitly.
+- Both replace `X1.xctestplan`, turn off coverage, expand against `LisaProof` and carry the product name and run commit. Check the resolved runner, selection and action evidence under D-78.
+- The separate macOS interaction failure still needs a real run. The proof UI test uses the platform's activation gesture, identifier lookups and required attachments. The owner must confirm both runners against the actual SDKs.
