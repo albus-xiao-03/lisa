@@ -13,12 +13,22 @@ public struct VerifyPairSession: Codable, Sendable, Equatable {
     public let condition: String
     /// Twelve lowercase base32 characters in three groups, shown on both screens.
     public let nonce: String
+    public let design: String?
+    public let installations: [String: String]?
     public let createdAt: String
 
     public static let deviceChoices = ["mac,iphone", "mac,ipad", "iphone,ipad"]
     public static let conditions = ["shared-wifi", "no-internet", "no-access-point"]
 
-    public init(runID: VerifyRunID, caseID: VerifyCaseID, devices: String, condition: String) throws(VerifyError) {
+    public init(
+        runID: VerifyRunID, caseID: VerifyCaseID, devices: String, condition: String, design: String? = nil,
+        pairing: VerifyCase.Pairing? = nil, installations: [String: String]? = nil
+    ) throws(VerifyError) {
+        if let pairing, pairing.devices != devices || pairing.condition != condition {
+            throw .invalidInput("\(caseID) is \(pairing.devices) under \(pairing.condition)")
+        }
+        self.design = design
+        self.installations = installations
         guard Self.deviceChoices.contains(devices) else {
             throw .invalidInput("--devices must be one of \(Self.deviceChoices.joined(separator: ", "))")
         }
