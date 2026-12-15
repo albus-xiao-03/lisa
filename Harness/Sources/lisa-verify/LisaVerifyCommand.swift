@@ -14,5 +14,8 @@ struct LisaVerifyCommand: AsyncParsableCommand {
             ImportDiagnosticsCommand.self, ReportCommand.self, ExportCommand.self, ActionsCommand.self,
             AuthorizeRetryCommand.self, CleanupCommand.self, RunCommand.self, ResumeCommand.self, RetryCommand.self,
             PreflightCommand.self, FixtureActionCommand.self,
+            X1StatusCommand.self, RecordGenerationCommand.self, AttemptCommand.self, AssumptionCommand.self,
+            AttachBuildCommand.self,
+            X1CLICommand.self, ReadXcresultCommand.self,
         ])
 }
