@@ -11,7 +11,9 @@ enum DesignBParameters {
 
     /// - Parameter observe: called from the verify block with the matched peer's device ID hex, or nil on refusal.
     static func make(
-        identity: sec_identity_t, roster: ProofRoster, observe: (@Sendable (_ matchedDeviceHex: String?) -> Void)? = nil
+        identity: sec_identity_t, roster: ProofRoster,
+        observe: (@Sendable (_ matchedDeviceHex: String?) -> Void)? = nil,
+        verification: (@Sendable (String?, Bool, UInt64) -> Void)? = nil
     ) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
@@ -22,7 +24,11 @@ enum DesignBParameters {
         sec_protocol_options_set_verify_block(
             options,
             { _, trust, complete in
-                let peer = ProofPeerKeyPin.peer(for: ProofPeerKeyPin.leaf(of: trust), roster: roster)
+                let leaf = ProofPeerKeyPin.leaf(of: trust)
+                let peer = ProofPeerKeyPin.peer(for: leaf, roster: roster)
+                verification?(
+                    leaf.flatMap { ProofPeerKeyPin.spkiSHA256(of: $0)?.hex }, peer != nil,
+                    ProofMonotonicClock.nowNanoseconds())
                 observe?(peer?.deviceID.hex)
                 complete(peer != nil)
             }, DispatchQueue(label: "org.example.lisa.proof.verify"))
