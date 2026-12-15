@@ -1,7 +1,3 @@
-// `lisa-verify pair-session <case> --devices … --condition …` (plan §10.8 "Paired-device sessions"): per device, the
-// scheme, test plan and destination, its role, and the session nonce both screens show. Without `--run` it starts a
-// device-mode run.
-
 import ArgumentParser
 import Foundation
 import LisaVerifyCases
@@ -12,8 +8,9 @@ struct PairSessionCommand: ParsableCommand {
         commandName: "pair-session", abstract: "Start a paired-device session of a case.")
 
     @Argument(help: "A paired case, for example OV-NEAR-MI-01.") var caseID: String
-    @Option(help: "mac,iphone | mac,ipad | iphone,ipad") var devices: String
-    @Option(help: "shared-wifi | no-internet | no-access-point") var condition: String
+    @Option(help: "mac,iphone | mac,ipad | iphone,ipad") var devices: String?
+    @Option(help: "shared-wifi | no-internet | no-access-point") var condition: String?
+    @Option var design: String?
     @Option(name: .customLong("run"), help: "Add the session to this run instead of starting a new one.")
     var existingRun: String?
     @OptionGroup var storeOptions: StoreOptions
@@ -21,10 +18,47 @@ struct PairSessionCommand: ParsableCommand {
     func run() throws {
         let verifyCase = try VerifyCatalogue.find(try VerifyCaseID(caseID))
         guard verifyCase.paired else { throw VerifyError.invalidInput("\(verifyCase.id) is not a paired case") }
+        if verifyCase.session == "X1" {
+            guard let existingRun, let design, ["A", "B"].contains(design),
+                !verifyCase.diagnosticProbe || design == "A",
+                let expected = verifyCase.pairing
+            else {
+                throw VerifyError.invalidInput(
+                    "X1 needs --run <run-id> from the start script (§9.1) and --design A|B (A only for probes)")
+            }
+            try HarnessInfo.withX1(existingRun, home: storeOptions.home) { store, run in
+                guard run.selection.contains(verifyCase.id) else { throw VerifyError.invalidInput("case outside run") }
+                var bindings = [String: String]()
+                for d in expected.devices.components(separatedBy: ",") {
+                    let q = try X1InstallationQualification(run, store: store, device: d)
+                    guard q.verdict == "PASS", let current = q.current else {
+                        throw VerifyError.store("qualify \(d) before issuance")
+                    }
+                    bindings[d] = current
+                }
+                let session = try VerifyPairSession(
+                    runID: run.id, caseID: verifyCase.id, devices: devices ?? expected.devices,
+                    condition: condition ?? expected.condition, design: design, pairing: expected,
+                    installations: bindings)
+                try PairSessionLog.append(session, store: store)
+                print(
+                    "Run \(run.id)  \(caseID)  \(design)  \(session.devices)  \(session.condition)  nonce \(session.nonce)"
+                )
+                for (d, role) in session.roles {
+                    print("\(role.rawValue)  \(X1LaunchTarget(rawValue:d)?.mapping ?? d)")
+                }
+                if verifyCase.diagnosticProbe { print(verifyCase.manualSteps.joined(separator: "\n")) }
+            }
+            return
+        }
+        guard let devices, let condition, design == nil else {
+            throw VerifyError.invalidInput("provide --devices and --condition")
+        }
         let store = storeOptions.store
         let runRecord: VerifyRun
         if let existingRun {
             runRecord = try store.load(try VerifyRunID(existingRun))
+            guard !runRecord.isX1 else { throw VerifyError.invalidInput("X1 only accepts X1 cases") }
         } else {
             runRecord = VerifyRun(
                 id: VerifyRunID.generate(), mode: .device, createdAt: VerifyClock.wallClock(),
@@ -53,15 +87,6 @@ enum PairSessionLog {
         encoder.outputFormatting = [.sortedKeys]
         var line = try encoder.encode(session)
         line.append(UInt8(ascii: "\n"))
-        if !FileManager.default.fileExists(atPath: file.path) {
-            guard
-                FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
-            else { throw VerifyError.store("can't create \(file.path)") }
-        }
-        let handle = try FileHandle(forWritingTo: file)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: line)
-        try handle.synchronize()
+        try VerifyRunStore.write(line, to: file, append: true)
     }
 }
