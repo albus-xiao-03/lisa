@@ -14,6 +14,9 @@ struct RunCommand: AsyncParsableCommand {
     @Option(help: "Only this area.") var area: String?
     @Option(help: "Only this session.") var session: String?
     @Option(help: "fixture | device | live") var mode: String = "fixture"
+    @Option(name: .customLong("try")) var tryFolder: String?
+    @Option(name: .customLong("run-id-file")) var runIDFile: String?
+    @Flag var dryRun = false
     @OptionGroup var storeOptions: StoreOptions
 
     func run() async throws {
@@ -35,6 +38,43 @@ struct RunCommand: AsyncParsableCommand {
         var run = VerifyRun(
             id: VerifyRunID.generate(), mode: mode, createdAt: VerifyClock.wallClock(), commit: HarnessInfo.commit(),
             harnessVersion: HarnessInfo.version, selection: selection.map(\.id))
+        if selection.contains(where: { $0.session == "X1" }) {
+            let initial = try HarnessInfo.headCommit()
+            if let override = ProcessInfo.processInfo.environment["LISA_VERIFY_COMMIT"], override != initial {
+                throw VerifyError.invalidInput("LISA_VERIFY_COMMIT differs from HEAD")
+            }
+            guard
+                try X1TestPlanWatch.git(["status", "--porcelain"], in: FileManager.default.currentDirectoryPath).isEmpty
+            else {
+                throw VerifyError.invalidInput("dirty checkout. Start X1 with x1-start-try.sh")
+            }
+            guard let tryFolder, mode == .device else {
+                throw VerifyError.invalidInput("X1 runs start with x1-start-try.sh (§9.1)")
+            }
+            guard ProcessInfo.processInfo.environment["LISA_VERIFY_APPLE_TOOLS"] == nil else {
+                throw VerifyError.invalidInput("synthetic setup refused")
+            }
+            let setup = try X1RunSetup.prepare(tryFolder, store: store)
+            run.x1 = setup
+            guard try HarnessInfo.headCommit() == initial,
+                try X1RunSetup.ledger(URL(fileURLWithPath: setup.folder)).contains(where: {
+                    $0["invocation"] == setup.invocation && $0["step"] == "start" && $0["commit"] == initial
+                })
+            else { throw VerifyError.store("checkout changed during setup") }
+            run.commit = initial
+            if dryRun {
+                print("X1 setup inputs verified")
+                return
+            }
+            let lock = try X1RunLock(store: store, id: run.id)
+            defer { withExtendedLifetime(lock) {} }
+            for id in run.selection { run.caseStates[id.text] = .waitingForOwner }
+            try X1RunSetup.claim(run, store: store, idFile: runIDFile)
+            print("Run \(run.id) — X1 setup in progress")
+            return
+        }
+        guard tryFolder == nil, runIDFile == nil else { throw VerifyError.invalidInput("try options require X1") }
+        if dryRun { return }
         try store.create(run)
         print("Run \(run.id) (\(mode.rawValue)), \(selection.count) case(s)")
         guard mode == .fixture else {
