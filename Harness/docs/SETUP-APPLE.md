@@ -89,6 +89,8 @@ Use the full requested SHA. Replace every angle-bracket placeholder before runni
 
 ### 9.1 Start a new try
 
+**Attempt 3 after [amendment 1](../../plans/R2m-fix1-amendment1.md).** Keep Try 1 intact. Its Mac attachment was refused and its checkpoint is spent. Do not edit or reattach that log, reuse the product or carry evidence into the new run. Use the full amended commit from the handoff and try number `2` if unused, otherwise the next fresh number. Qualify all three destinations again in this one run.
+
 Run the script from the requested commit. Your main checkout only needs that commit available in its local history. Substitute your main checkout path and the values described below. Use the fetch line only if your remote has that commit.
 
 ```sh
@@ -142,6 +144,7 @@ D=ipad;   CASE=OV-APPLE-X1-03; PLAN=X1-iOS; UDID='<iPad UDID>'
 5. **Attach the build.**
    - On My Mac run `swift run lisa-verify attach-build "$RUN" $CASE --log "$TRY/$D/build.txt" --derived-data "$TRY/$D/dd"`
    - On iPhone or iPad run the same command, with `--device "$UDID"` added.
+   - **Window identity (A-3).** Keep the entire All Messages export, including repeated lines and blank lines. When the count differs from one, the harness prints the total and the number of distinct records. Identical copies can represent one action only in a successful window export. On acceptance of repeats, expect a notice followed by the verified script path. Counts alone give no credit. Missing, malformed, conflicting or mismatched identities cannot establish success. A refusal after admission spends the checkpoint. Follow recovery below.
    - **Accepted.** Check that the printed path is exactly `$TRY/$D/paths.sh` for the active run and device. Only then run `. "$TRY/$D/paths.sh"` to set `APP`. Stop on a mismatch or sourcing error. Never source a file just because it exists or sits next to a log.
    - **Recovery.** A pre-admission binding refusal leaves the original checkpoint outstanding. Use §9.1 and report to confirm the correct try and pending intent before attaching that same action. Never rebuild in this try. If the binding or printed path cannot be verified, sourcing fails, or an admitted attachment collides, fails to write or is interrupted without confirmed acceptance, preserve the files, use §9.5 diagnostics and start a fresh try. Never replace a script or reuse a spent checkpoint.
    - For a failed build attach its log the same way. It decides E-2 only when the harness owns it, proves its destination and finds a compile or link failure (D-78 item 5). On the Mac require attribution to this Mac’s macosx action and canonical DerivedData. A hand log’s own location never proves the destination. Only a compile or link error also proves the required class. On the iPhone or iPad, a window log also needs its identity line naming that device, which it has only if the identity script ran. Otherwise it is kept as a diagnostic, and E-2 waits, with the available attribution details in its cause. Either way this device takes no other build in this try. For a decisive record of a failure the window log can't give, start a new try and build this device with `x1-cli`, whose own receipt proves the device it built for, even without device fields.
