@@ -130,7 +130,7 @@ Run `20261124-r2-5462`, from M0 (2026-11-24). The R1 rows above keep the statuse
 | R2-L24–L27 | M8 | Not run | — |
 | R2-L30, L31; R2-D10, D11 (portable) | M9 | Not run | — |
 | R2-D05, VPN and off-VPN over IPv4 and IPv6, SELinux | M4, target host | Not run: the owner's target-host cases | — |
-| R2-A01 at X1 (`OV-APPLE-X1-01`–`03`, E-2); the X1 cells of R2-A03 and A04 (N-1); E-1's probe | X1 | **Open.** Attempt 1 failed at the first Xcode build. Attempt 2 (2026-11-30) built for macOS and compiled against the iPhoneOS SDK. Mac smoke **failed**. No physical mobile builds or smoke, strict preflight, self-check, N-1 or E-1 results were returned. E-2 remains open on all three devices. Revision 17 harness preparation and Linux checks are recorded separately. Attempt 3 requires owner evidence on the handoff commit. | VERIFICATION-SCENARIOS M1-8, M1-8b–M1-8d, DECISIONS D-77–D-79, `R2-CHECKPOINT.md` §6 |
+| R2-A01 at X1 (`OV-APPLE-X1-01`–`03`, E-2); the X1 cells of R2-A03 and A04 (N-1); E-1's probe | X1 | **Open.** Attempt 1 failed at the first Xcode build. Attempt 2 (2026-11-30) built for macOS and compiled against the iPhoneOS SDK. Mac smoke **failed**. No physical mobile builds or smoke, strict preflight, self-check, N-1 or E-1 results were returned. E-2 remains open on all three devices. Attempt 3 Try 1 stopped at a refused Mac attachment with repeated identity records. D-78 amendment 1 passed synthetic checks. A-3 and all subsequent gates need fresh owner evidence on the amended commit. | VERIFICATION-SCENARIOS M1-8, M1-8b–M1-8e, DECISIONS D-77–D-79, `R2-CHECKPOINT.md` §6 |
 | R2-A01–A16 (their other sessions) | X2–X7 | `NOT_RUN_ENVIRONMENT` (owner; the sessions follow their milestones) | — |
 
 ### Unavailable
