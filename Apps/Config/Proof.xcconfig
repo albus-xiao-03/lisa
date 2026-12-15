@@ -1,0 +1,2 @@
+LISA_PROOF_COMMIT =
+#include? "ProofCommit.local.xcconfig"
