@@ -21,8 +21,9 @@ enum ProofFaultInjection: String, CaseIterable, Codable, Sendable {
         switch self {
         case .none: nil
         case .wrongExporterBinding: .wrongBindingRefused
-        case .unenrolledIdentity, .unenrolledOperationKey: .unenrolledRefused
-        case .oversizeFrameHeader: .framesWithinBudget
+        case .unenrolledIdentity: .unenrolledRefused
+        case .unenrolledOperationKey: .unenrolledOperationKeyRefused
+        case .oversizeFrameHeader: .oversizeHeaderRefused
         }
     }
 }
