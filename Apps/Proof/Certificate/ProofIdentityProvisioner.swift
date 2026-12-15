@@ -1,8 +1,7 @@
 // PROOF ONLY — Apps/Proof never ships. Design B's identity at X1 (plan §8.7, "X1, proof-only provisioning"): the
 // Secure Enclave TLS key, a certificate from the fixed-template encoder, the certificate added to the Keychain beside
 // the key so that Security pairs them into a `SecIdentity`, and `sec_identity_create` for Network framework. Each
-// step's outcome is recorded, because forming the identity is itself part of what X1 observes. The unenrolled slot
-// forms a second identity the same way; its pin is never put into a card.
+// step's outcome is recorded, because forming the identity is itself part of what X1 observes. Trials never use a permanent slot.
 
 import Foundation
 import LisaCrypto
@@ -85,9 +84,12 @@ struct ProofIdentityProvisioner {
 
     /// The identity whose private key carries the slot's application tag.
     static func copyIdentity(_ slot: SecureEnclaveTLSKey.Slot) throws -> SecIdentity? {
+        try copyIdentity(tag: slot.applicationTag)
+    }
+    private static func copyIdentity(tag: Data) throws -> SecIdentity? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassIdentity,
-            kSecAttrApplicationTag as String: slot.applicationTag,
+            kSecAttrApplicationTag as String: tag,
             kSecUseDataProtectionKeychain as String: true,
             kSecReturnRef as String: true,
         ]
@@ -106,5 +108,124 @@ struct ProofIdentityProvisioner {
         }
         steps["sec-identity-create"] = "ok"
         return Provisioned(identity: wrapped, spkiSHA256: pin, steps: steps)
+    }
+}
+
+extension ProofIdentityProvisioner: ProofTrialItems {
+    typealias Trial = ProofTrialRecovery
+
+    private static func pin(_ key: SecureEnclaveTLSKey) throws -> Digest256 {
+        let spki = ProofCertificateEncoder.p256SPKIPrefix + key.publicKeyX963
+        return try Digest256(bytes: P256Verifier(canonicalSPKI: spki).fingerprint)
+    }
+    private static func comparison(_ cert: SecCertificate) -> String {
+        LowercaseHexText.encode(Array(Digests.sha256(SecCertificateCopyData(cert) as Data)))
+    }
+
+    static func enrolled(expectedPin: String, certificate: String? = nil) throws -> (Provisioned, String) {
+        guard let stored = try SecureEnclaveTLSKey.find(.enrolled), let identity = try copyIdentity(.enrolled) else {
+            throw Failure.step("missing-enrollment", [:])
+        }
+        var privateKey: SecKey?
+        var leaf: SecCertificate?
+        guard SecIdentityCopyPrivateKey(identity, &privateKey) == errSecSuccess, let privateKey,
+            SecIdentityCopyCertificate(identity, &leaf) == errSecSuccess, let leaf,
+            let publicKey = SecCertificateCopyKey(leaf)
+        else {
+            throw Failure.step("unavailable-enrollment", [:])
+        }
+        var error: Unmanaged<CFError>?
+        guard let raw = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else {
+            throw Failure.step("unreadable-leaf", [:])
+        }
+        let key = try SecureEnclaveTLSKey(key: privateKey)
+        let digest = try pin(key)
+        let comparison = comparison(leaf)
+        guard digest.hex == expectedPin, try SecureEnclaveTLSKey(key: stored).publicKeyX963 == key.publicKeyX963,
+            Array(raw) == key.publicKeyX963, certificate == nil || certificate == comparison
+        else {
+            throw Failure.step("changed-enrollment", [:])
+        }
+        return (try wrap(identity, pin: digest, steps: ["lookup": "unchanged"]), comparison)
+    }
+
+    private static let labelPrefix = "Lisa proof trial "
+    private static func label(_ id: String) throws -> String {
+        labelPrefix + String(decoding: try SecureEnclaveTLSKey.trialTag(id), as: UTF8.self)
+    }
+    static func trialLabels() throws -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassCertificate, kSecUseDataProtectionKeychain as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll, kSecReturnAttributes as String: true,
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let rows = result as? [[String: Any]] else {
+            throw Failure.step("certificate-list", [:])
+        }
+        return rows.compactMap { $0[kSecAttrLabel as String] as? String }.filter { $0.hasPrefix(labelPrefix) }
+    }
+
+    static func provisionTrial(_ id: String, save: (Trial.Kind, String) throws -> Void) throws -> Provisioned {
+        guard try !trialLabels().contains(label(id)) else { throw Trial.Failure.foreign }
+        let (key, tag) = try SecureEnclaveTLSKey.createTrialKey(id: id)
+        let pin = try pin(key)
+        try save(.key, pin.hex)
+        let certificate = try ProofCertificateEncoder.certificate(signer: key, notBefore: Date())
+        guard let leaf = SecCertificateCreateWithData(nil, Data(certificate.der) as CFData) else {
+            throw Failure.step("trial-certificate", [:])
+        }
+        try save(.certificate, comparison(leaf))
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: leaf, kSecAttrLabel as String: try label(id),
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess, let identity = try copyIdentity(tag: tag) else {
+            throw Failure.step("trial-pair", [:])
+        }
+        return try wrap(
+            identity, pin: pin,
+            steps: ["trialID": id, "certificate": "added", "key": "generated", "identity": "paired"])
+    }
+
+    func lookup(_ kind: Trial.Kind, id: String) throws -> String? {
+        if kind == .key {
+            return try SecureEnclaveTLSKey.trialKey(id).map { try Self.pin($0).hex }
+        }
+        let label = try Self.label(id)
+        let count = try Self.trialLabels().filter { $0 == label }.count
+        if count == 0 { return nil }
+        guard count == 1 else { throw Trial.Failure.foreign }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: label,
+            kSecReturnRef as String: true, kSecUseDataProtectionKeychain as String: true,
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let result else {
+            throw Failure.step("trial-leaf-lookup", [:])
+        }
+        return Self.comparison(result as! SecCertificate)
+    }
+    func delete(_ kind: Trial.Kind, id: String, expected: String) throws {
+        guard try lookup(kind, id: id) == expected else { throw Trial.Failure.foreign }
+        if kind == .key {
+            try SecureEnclaveTLSKey.deleteTrialKey(tag: SecureEnclaveTLSKey.trialTag(id))
+        } else {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: try Self.label(id),
+                kSecUseDataProtectionKeychain as String: true,
+            ]
+            guard SecItemDelete(query as CFDictionary) == errSecSuccess else { throw Failure.step("trial-remove", [:]) }
+        }
+    }
+    func remaining() throws -> Bool {
+        let keys = try SecureEnclaveTLSKey.trialTags()
+        let certificates = try Self.trialLabels()
+        return !keys.isEmpty || !certificates.isEmpty
+    }
+    static func removeTrial(_ journal: inout Trial, abort: Bool = false, save: (Trial) throws -> Void) throws {
+        try journal.sweep(Self(), launchID: ProofReconnectExercise.launchID, abort: abort, persist: save)
     }
 }
