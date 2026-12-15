@@ -16,6 +16,11 @@ struct ImportDiagnosticsCommand: ParsableCommand {
 
     func run() throws {
         let run = try VerifyRunID(runID)
+        let store = storeOptions.store
+        let record = try store.load(run)
+        let lock = record.isX1 ? try X1RunLock(store: store, id: run) : nil
+        defer { withExtendedLifetime(lock) {} }
+        if record.isX1 { try HarnessInfo.guardX1(store, record) }
         let known = Set(VerifyCatalogue.all.map(\.id))
         let outcome = try VerifyDiagnosticsImport.importFile(
             URL(fileURLWithPath: file), into: run, store: storeOptions.store
