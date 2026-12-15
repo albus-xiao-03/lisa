@@ -22,7 +22,7 @@ struct FixtureActionCommand: AsyncParsableCommand {
     func run() async throws {
         let store = storeOptions.store
         let runID = try VerifyRunID(run)
-        _ = try store.load(runID)
+        guard !(try store.load(runID)).isX1 else { throw VerifyError.invalidInput("X1 has no fixture actions") }
         guard let kind = VerifyActionKind(rawValue: kind) else {
             throw VerifyError.invalidInput("unknown kind \(kind)")
         }
