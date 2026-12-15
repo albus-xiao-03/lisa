@@ -167,7 +167,10 @@ extension VerifyAppleEvidence {
                 let script = try writeScript(run, store: store, device: key, folderID: binding, app: app)
                 facts["script"] = script.path
                 facts["status"] = "accepted"
-                facts["reason"] = "accepted. Strict preflight required"
+                facts["reason"] =
+                    facts["identityOccurrences"] == "1"
+                    ? "accepted. Strict preflight required"
+                    : "accepted repeated identical window build identity. Strict preflight required"
             }
         } catch {
             facts["status"] = "refused"
