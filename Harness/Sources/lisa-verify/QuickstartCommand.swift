@@ -39,8 +39,14 @@ struct QuickstartCommand: ParsableCommand {
         }
         print("")
         print("First fixture run (no account, no device):  swift run lisa-verify run --mode fixture")
+        let sha = try HarnessInfo.headCommit()
         print(
-            "First owner session (X1, Harness/docs/SETUP-APPLE.md):  swift run lisa-verify pair-session OV-NEAR-MI-01 "
-                + "--devices mac,iphone --condition shared-wifi")
+            """
+            First owner session (X1). See Harness/docs/SETUP-APPLE.md §9.1. Choose an unused try number.
+            SCRIPT="$(git show \(sha):Harness/scripts/x1-start-try.sh)" && ENV_FILE="$(bash -c "$SCRIPT" x1-start-try 1 \(sha))" && [ -n "$ENV_FILE" ] && source "$ENV_FILE"
+            First qualify each device (§9.2), enter the roster and run permission checks (§9.3).
+            swift run lisa-verify pair-session OV-NEAR-PROBE-A-01 --design A --run <run-id>
+            Follow §9.3 for confirmation, pauses and the full sweeps.
+            """)
     }
 }
