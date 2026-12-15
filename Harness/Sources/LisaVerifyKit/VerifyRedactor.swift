@@ -39,12 +39,31 @@ public final class VerifyRedactor: @unchecked Sendable {
         "sha256:" + Digests.sha256Hex(Data(reference.utf8)).prefix(16)
     }
 
-    private func alias(_ kind: String, _ value: String) -> String {
-        if let existing = aliases[value] { return existing }
+    private var ordered: [String] = []
+    func protected(_ value: String, register: [String: String]) -> String {
+        var text = value
+        if ordered.isEmpty {
+            ordered = register.keys.sorted(by: { $0.count == $1.count ? $0 < $1 : $0.count > $1.count })
+        }
+        for key in ordered where !key.isEmpty && key.utf8.count <= text.utf8.count {
+            text = text.replacingOccurrences(of: key, with: register[key] ?? "<private>", options: .caseInsensitive)
+        }
+        for pattern in [
+            #"(?i)(?:Apple Development|Developer ID|iPhone Developer|Apple Distribution):[^\n]+"#,
+            #"(?:^|\s)(?:/|~/)[^\n]*"#, #"\b(?:[A-Z0-9]{10}|[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}|[A-Fa-f0-9-]{20,})\b"#,
+        ] {
+            text = text.replacingOccurrences(of: pattern, with: "<private>", options: .regularExpression)
+        }
+        return scrub(text)
+    }
+
+    func alias(_ kind: String, _ value: String) -> String {
+        let key = kind + "\u{0}" + value
+        if let existing = aliases[key] { return existing }
         let next = (counters[kind] ?? 0) + 1
         counters[kind] = next
         let alias = "<\(kind)-\(next)>"
-        aliases[value] = alias
+        aliases[key] = alias
         return alias
     }
 }
