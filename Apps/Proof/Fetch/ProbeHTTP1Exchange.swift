@@ -8,7 +8,11 @@ import Network
 
 struct ProbeHTTPResponse: Codable, Sendable {
     let status: Int
-    let location: String?
+    // Location may carry a query or credential. Resolve in memory, never encode.
+    var location: String? = nil
+    enum CodingKeys: String, CodingKey {
+        case status, headerBytes, bodyBytesRead, bodySHA256, truncated
+    }
     let headerBytes: Int
     let bodyBytesRead: Int
     let bodySHA256: String
@@ -20,10 +24,19 @@ enum ProbeHTTP1Exchange {
     static let bodyLimit = 262_144
 
     enum Failure: Error {
-        case headerTooLarge, malformedStatusLine, closedBeforeHeaders
+        case headerTooLarge, malformedStatusLine, closedBeforeHeaders, stopped
     }
 
-    static func get(on connection: NWConnection, host: String, port: UInt16, pathAndQuery: String) async throws
+    struct Authorization: Sendable {
+        let boundary: ProbeDialer.Boundary
+        let endpoint: NWEndpoint
+        let interface: NWInterface
+    }
+
+    static func get(
+        on connection: NWConnection, host: String, port: UInt16, pathAndQuery: String,
+        authorization: Authorization? = nil
+    ) async throws
         -> ProbeHTTPResponse
     {
         var authority = host.contains(":") ? "[\(host)]" : host
@@ -31,7 +44,11 @@ enum ProbeHTTP1Exchange {
         let request =
             "GET \(pathAndQuery) HTTP/1.1\r\nHost: \(authority)\r\nAccept-Encoding: identity\r\n"
             + "Connection: close\r\nUser-Agent: LisaProof/1 (proof-only)\r\n\r\n"
-        try await send(Data(request.utf8), on: connection)
+        guard let authorization else { throw Failure.stopped }
+        let timeout = DispatchWorkItem { connection.cancel() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: timeout)
+        defer { timeout.cancel() }
+        try await send(Data(request.utf8), on: connection, authorization: authorization)
         var buffer: [UInt8] = []
         var headerEnd: Int?
         var complete = false
@@ -41,7 +58,7 @@ enum ProbeHTTP1Exchange {
             buffer += chunk
             complete = done
             headerEnd = find([13, 10, 13, 10], in: buffer)
-            if headerEnd == nil, buffer.count > headerLimit { throw Failure.headerTooLarge }
+            if (headerEnd ?? buffer.count) > headerLimit { throw Failure.headerTooLarge }
         }
         let headerCount = headerEnd! + 4
         let lines = String(decoding: buffer.prefix(headerEnd!), as: UTF8.self).components(separatedBy: "\r\n")
@@ -64,13 +81,24 @@ enum ProbeHTTP1Exchange {
             bodySHA256: Digests.sha256Hex(Data(kept)), truncated: truncated)
     }
 
-    private static func send(_ data: Data, on connection: NWConnection) async throws {
+    private static func send(_ data: Data, on connection: NWConnection, authorization: Authorization) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            connection.send(
-                content: data,
-                completion: .contentProcessed { error in
-                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            let allowed = authorization.boundary.recheck(
+                connection,
+                check: {
+                    ProbeDialer.pathCheck(connection, authorization.endpoint, authorization.interface)
+                },
+                write: {
+                    connection.send(
+                        content: data,
+                        completion: .contentProcessed { error in
+                            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                        })
                 })
+            if !allowed {
+                connection.cancel()
+                continuation.resume(throwing: Failure.stopped)
+            }
         }
     }
 
