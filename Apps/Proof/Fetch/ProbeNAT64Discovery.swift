@@ -1,6 +1,6 @@
 // PROOF ONLY — Apps/Proof never ships. E-1 probe (plan §8.9.3 "Path-scoped NAT64 evidence", RFC 7050): the AAAA
 // query for `ipv4only.arpa` through `DNSServiceQueryRecord` on the request's interface index, with TTLs; synthesized
-// answers give the prefixes. Used only on an IPv6-only path. Evidence is never carried to another request.
+// answers give the prefixes. Also used as a control. Evidence is never carried to another request.
 
 import Foundation
 import dnssd
@@ -12,6 +12,7 @@ struct ProbeNAT64Evidence: Codable, Sendable, Equatable {
     let prefixes: [ProbeNAT64Prefix]
     let minimumTTL: UInt32?
     let interfaceIndices: [UInt32]
+    var scope: E1Proof.DNS?
 }
 
 enum ProbeNAT64Discovery {
@@ -19,7 +20,7 @@ enum ProbeNAT64Discovery {
 
     static func discover(interfaceIndex: UInt32, timeoutSeconds: Double = 5) async -> ProbeNAT64Evidence {
         await withCheckedContinuation { continuation in
-            RecordQuery(continuation: continuation).start(
+            RecordQuery(continuation: continuation, requested: interfaceIndex).start(
                 interfaceIndex: interfaceIndex, timeoutSeconds: timeoutSeconds)
         }
     }
@@ -33,7 +34,9 @@ private final class RecordQuery: @unchecked Sendable {
     private var indices: [UInt32] = []
     private var continuation: CheckedContinuation<ProbeNAT64Evidence, Never>?
 
-    init(continuation: CheckedContinuation<ProbeNAT64Evidence, Never>) {
+    private var scope: E1Proof.DNS
+    init(continuation: CheckedContinuation<ProbeNAT64Evidence, Never>, requested: UInt32) {
+        self.scope = .init(requested: requested)
         self.continuation = continuation
     }
 
@@ -57,9 +60,13 @@ private final class RecordQuery: @unchecked Sendable {
                 return
             }
             reference = created
-            DNSServiceSetDispatchQueue(created, queue)
+            let dispatch = DNSServiceSetDispatchQueue(created, queue)
+            guard dispatch == DNSServiceErrorType(kDNSServiceErr_NoError) else {
+                finish("failed", releasing: true)
+                return
+            }
             queue.asyncAfter(deadline: .now() + timeoutSeconds) { [self] in
-                finish(answers.isEmpty ? "timed-out" : "synthesized", releasing: true)
+                finish("timed-out", releasing: true)
             }
         }
     }
@@ -67,7 +74,9 @@ private final class RecordQuery: @unchecked Sendable {
     private func handle(
         flags: DNSServiceFlags, interfaceIndex: UInt32, errorCode: DNSServiceErrorType, rdata: [UInt8], ttl: UInt32
     ) {
+        let at = ProofMonotonicClock.nowNanoseconds()
         if errorCode == DNSServiceErrorType(kDNSServiceErr_NoSuchRecord) {
+            if answers.isEmpty { scope.answers.append(.init(kind: .negative, index: interfaceIndex, at: at, ttl: ttl)) }
             finish(answers.isEmpty ? "no-synthesis" : "synthesized", releasing: true)
             return
         }
@@ -76,6 +85,8 @@ private final class RecordQuery: @unchecked Sendable {
             return
         }
         if flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0, rdata.count == 16 {
+            let prefix = !ProbeNAT64Prefix.discover(fromSynthesized: [rdata]).isEmpty
+            scope.answers.append(.init(kind: prefix ? .prefix : .other, index: interfaceIndex, at: at, ttl: ttl))
             answers.append(rdata)
             ttls.append(ttl)
             indices.append(interfaceIndex)
@@ -93,10 +104,17 @@ private final class RecordQuery: @unchecked Sendable {
             self.reference = nil
         }
         if releasing { Unmanaged.passUnretained(self).release() }
+        scope.outcome =
+            switch outcome {
+            case "no-synthesis": .noRecord
+            case "timed-out": .timeout
+            case "synthesized": .positive
+            default: .failed
+            }
         continuation.resume(
             returning: ProbeNAT64Evidence(
                 outcome: outcome, answers: answers.map { LowercaseHexText.encode($0) },
                 prefixes: ProbeNAT64Prefix.discover(fromSynthesized: answers), minimumTTL: ttls.min(),
-                interfaceIndices: indices))
+                interfaceIndices: indices, scope: scope))
     }
 }
