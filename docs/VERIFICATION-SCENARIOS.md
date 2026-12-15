@@ -248,6 +248,26 @@ The following records the redacted findings of the attempt 2 review in `plans/R2
 
 The Keychain access group remains `$(AppIdentifierPrefix)org.example.lisa.proof`. This is an observation only. E-2 qualification, both nearby sweeps and all E-1 cases remain open. Development remains paused. The owner authorized the revision 17 verification harness work separately.
 
+### M1-8d X1 attempt 3 preparation — Linux checks for the owner harness (R2 M1, D-77–D-79)
+
+The owner authorized execution of `plans/R2m-fix1.md` revision 17 (`855a3749e83d`) for X1 only. General development remains paused. The attempt 2 record is `23587deeb7c2`, the 118 implementation operations span `8f886aac6395` through `aa48ea18ea4d`, and the six harness documents span `39620c218861` through `efb2024f3a59`. D-77 through D-79 are recorded in `36bc5d4868c4` through `125d95604b44`.
+
+- **[Linux-run] C0 and CH passed.** Checked the redacted account against revision 17 §2, privacy and free decision numbers. Preserved the original CLI binary with its SHA-256 for comparison.
+- **[Linux-run] C1 attempt 4 passed.** Debug build and R1 suite (376 tests in 66 suites), S-24 (9/9), CLI comparison and harness checks on Linux x86_64. The portable proof checks exercised the closed 40-source set, including both fingerprint implementations. Kit and CLI fixtures covered setup, action attribution, strict preflight, installation order, smoke recovery, paired evidence, FETCH measurements and adverse history, coverage, privacy and closeout. B16 and Y15 check the canonical output directory independently of log location. The owner workflow used a stub Git, synthetic products and simulated Apple tool outputs. Native publication behavior still requires the Mac. The isolated harness build disabled indexing. SwiftPM warned about skipping XCTest discovery on the build-tests invocation. The debug CLI build and a separate indexed package build on those sources were warning-free. Both Linux suite runs reported the counts above.
+- **[Linux-stand-in] C1.** Swift 6.4.2 and 6.4.3 type-checked the 89 proof files under the mobile and Mac conditions with framework stand-ins. Separate checks covered the UI test source. These checks cannot establish Apple SDK compatibility or runtime behavior.
+- **[Linux-run] [Linux-stand-in] CR attempt 1 passed.** Replayed the ordered B versions in 118 separate trees, including transitional interfaces, project and split-plan references, package builds, script checks and duplicate declarations. The eight premature removal or ordering controls were rejected. Apple-importing sources used the same stand-in boundary.
+- **[Linux-run] C2 attempt 1 passed.** Checked regenerated cases, documented CLI forms and their purpose, owner instructions, negative controls and privacy. The sources of the checks and results are local under `.tmp/r2/20261215-r2-5e44/x1/`. Only the stated attempts supply evidence. Earlier attempts and intermediate debugging runs are excluded.
+
+| Phase manifest relative to that directory | SHA-256 |
+|---|---|
+| `manifests/C0-1.tsv` | `812736c7fe0629525603e29dfe35f5d91661b27a023ae15f6758932b89e3d5ea` |
+| `manifests/CH-1.tsv` | `539e68eb06bfbec3729ae984ef74ce2e6b83782f4b30b5e38f187a30e283238f` |
+| `manifests/C1-4.tsv` | `8ff95c778dbfb68099518629b9856751a2c7be3c449c795cf69f463f3d8234d4` |
+| `versions/manifest-1.tsv` | `4731a47f404de22800e4ad447ca8c0a9649099165fd03da9a4b257ca61fa97a6` |
+| `manifests/C2-1.tsv` | `2971e9a1d8d9fc57517081612402d64f5e958c8f6f1d16c894df5b9d72cc73ca` |
+
+**[Mac, open]** Attempt 3 has no results here. All A-1–A-33 and S-1–S-5 remain open for this revision. The owner still needs real generation, signing, installation, launch and XCTest evidence on all three devices, paired N-1 and E-1 observations, and local publication confirmation. Use `Harness/docs/SETUP-APPLE.md` at the commit in the final handoff. This entry does not attest the later record checks or final commit comparison.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
