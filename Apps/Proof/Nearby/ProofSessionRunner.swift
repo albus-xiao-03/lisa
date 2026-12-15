@@ -30,8 +30,31 @@ struct ProofSessionRunner: Sendable {
         if configuration.design == .a { report.suitePolicy = configuration.suitePolicy.rawValue }
         report.interfaces = connection.currentPath?.availableInterfaces.map(\.name) ?? []
         let channel = NWConnectionFrameChannel(connection: connection)
+        defer { channel.close() }
         do {
-            let tls = try ProofTLSSessionFacts.read(from: connection)
+            let facts = try ProofTLSSessionFacts.read(from: connection)
+            let peer = ProofPeerKeyPin.peer(for: ProofPeerKeyPin.leaf(of: connection), roster: roster)?.deviceID
+            return await run(
+                report: report, channel: channel, role: role, tls: facts, leafPeer: peer,
+                fault: ProofConnectionFault.applied(configuration.fault, dialed: role == .initiator),
+                observe: { _ in }, admit: admit, stillLive: stillLive)
+        } catch {
+            report.refusal = "tls-facts-unavailable"
+            report.endedAtNanoseconds = ProofMonotonicClock.nowNanoseconds()
+            return report
+        }
+    }
+
+    func run(
+        report initial: ProofSessionReport, channel: some ProofFrameChannel, role: NearbyRole,
+        tls: ProofTLSSessionFacts, leafPeer: Identifier128?, fault: ProofFaultInjection,
+        observe: @escaping ProofReadyPath.Observer,
+        admit: @escaping @Sendable (ProofSessionAuthentication.Outcome) async -> Bool,
+        stillLive: @escaping @Sendable () async -> Bool
+    ) async -> ProofSessionReport {
+        var report = initial
+        report.appliedFault = fault.rawValue
+        do {
             report.tlsVersionRaw = tls.protocolVersionRaw
             report.tlsVersion = ProofCipherSuiteNames.version(tls.protocolVersionRaw)
             report.cipherSuiteRaw = tls.cipherSuiteRaw
@@ -51,14 +74,16 @@ struct ProofSessionRunner: Sendable {
                 guard tls.protocolVersionRaw == 0x0304 else {
                     throw ProofSessionRefusal.tlsVersionNotAllowed(tls.protocolVersionRaw)
                 }
-                guard let peer = ProofPeerKeyPin.peer(for: ProofPeerKeyPin.leaf(of: connection), roster: roster) else {
+                guard let peer = leafPeer else {
                     throw ProofSessionRefusal.unknownPeer
                 }
-                tlsPeer = peer.deviceID
+                tlsPeer = peer
             }
-            let outcome = try await ProofSessionAuthentication(
-                roster: roster, keys: keys, fault: configuration.fault
-            ).run(on: channel, role: role, tls: tls, tlsPeer: tlsPeer)
+            let outcome = try await ProofSessionAuthentication.run(
+                on: channel, role: role, roster: roster,
+                exporter: tls.exporter, identity: keys, tlsPeer: tlsPeer, appliedFault: fault, observe: observe,
+                attempt: { report.attemptCode = $0 })
+            report.verdictOutcome = ProofSessionEnding.positive
             report.authenticated = true
             report.authenticatedAtNanoseconds = ProofMonotonicClock.nowNanoseconds()
             report.peerDeviceID = outcome.peer.deviceID.hex
@@ -76,7 +101,7 @@ struct ProofSessionRunner: Sendable {
             }
             guard await admit(outcome) else {
                 report.closedByDeduplication = true
-                channel.close()
+
                 report.endedAtNanoseconds = ProofMonotonicClock.nowNanoseconds()
                 return report
             }
@@ -84,7 +109,7 @@ struct ProofSessionRunner: Sendable {
             try await Task.sleep(for: .milliseconds(1_500))
             guard await stillLive() else {
                 report.closedByDeduplication = true
-                channel.close()
+
                 report.endedAtNanoseconds = ProofMonotonicClock.nowNanoseconds()
                 return report
             }
@@ -92,17 +117,25 @@ struct ProofSessionRunner: Sendable {
             case .sender:
                 report.timing = try await ProofTimedExchange().drive(
                     on: channel, payloadBytes: configuration.framePayloadBytes,
-                    sendOversizeHeader: configuration.fault == .oversizeFrameHeader)
+                    sendOversizeHeader: fault == .oversizeFrameHeader)
+                report.ending = report.timing?.ending.rawValue
+                report.frameAfterHeader = report.timing?.frameAfterHeader
             case .receiver:
-                report.echo = await ProofTimedExchange().echo(on: channel)
+                report.echo = await ProofTimedExchange().echo(
+                    on: channel, sendOversizeHeader: fault == .oversizeFrameHeader)
+                report.ending = report.echo?.ending.rawValue
+                report.frameAfterHeader = report.echo?.frameAfterHeader
             }
-            channel.close()
+
         } catch let refusal as ProofSessionRefusal {
             report.refusal = refusal.code
-            channel.close()
+            if report.attemptCode != nil && !report.authenticated {
+                report.verdictOutcome = ProofSessionEnding.verdict(refusal.code)
+            }
+
         } catch {
-            report.refusal = "error: \(error)"
-            channel.close()
+            report.refusal = "session-interrupted"
+
         }
         report.endedAtNanoseconds = ProofMonotonicClock.nowNanoseconds()
         return report
