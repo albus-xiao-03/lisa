@@ -27,6 +27,10 @@ struct AttachBuildCommand: ParsableCommand {
         print(
             "Build checkpoint consumed. \(result["attribution"]), destination \(result["destination"]), \(result["class"])."
         )
+        if let count = result.values["identityOccurrences"], count != "1" {
+            print("Build identity records \(count), distinct \(result["distinctIdentities"]).")
+            if result["status"] == "accepted" { print(result["reason"]) }
+        }
         guard result["status"] == "accepted" else {
             throw VerifyError.invalidInput(result.values["localReason"] ?? result["reason"])
         }
