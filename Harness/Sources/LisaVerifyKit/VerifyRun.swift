@@ -3,6 +3,34 @@
 /// What a run is: its mode, the commit and harness version it ran from, the cases selected and each case's state,
 /// and the real-action confirmations it recorded.
 public struct VerifyRun: Codable, Sendable, Equatable {
+    public struct X1: Codable, Sendable, Equatable {
+        public let invocation, folder, worktree, home, cli, team, bundleID: String
+        public var commitSource: String? = "head"
+        public let blobs: [String: String]
+
+        public init(
+            invocation: String, folder: String, worktree: String, home: String, cli: String, team: String,
+            bundleID: String, blobs: [String: String]
+        ) {
+            self.invocation = invocation
+            self.folder = folder
+            self.worktree = worktree
+            self.home = home
+            self.cli = cli
+            self.team = team
+            self.bundleID = bundleID
+            self.blobs = blobs
+        }
+    }
+    public var x1: X1?
+    public var synthetic: Bool?
+    public var isX1: Bool {
+        x1 != nil
+            || selection.contains {
+                $0.text.hasPrefix("OV-APPLE-X1-")
+                    || $0.text.hasPrefix("OV-NEAR-") && $0.text.split(separator: "-").count <= 5 && mode == .device
+            }
+    }
     public var id: VerifyRunID
     public var mode: VerifyMode
     /// Wall-clock UTC, for correlation only.
