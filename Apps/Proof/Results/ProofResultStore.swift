@@ -12,7 +12,7 @@ struct ProofResultStore: Sendable {
     let directory: URL
 
     enum Failure: Error, Equatable {
-        case invalidRunID
+        case invalidRunID, damagedFile, failedWrite
     }
 
     init(runID: String) throws {
@@ -34,14 +34,50 @@ struct ProofResultStore: Sendable {
         try appendLine(try Self.encoder.encode(record), to: Self.resultsFile)
     }
 
-    func evidence() -> [ProofEvidenceEntry] {
-        lines(Self.evidenceFile).compactMap { try? JSONDecoder().decode(ProofEvidenceEntry.self, from: $0) }
+    private static let lock = NSLock()
+
+    private static func stateURL() throws -> URL {
+        let directory = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return directory.appendingPathComponent("LisaProof-Recovery.json")
+    }
+    static func load<State: Decodable>(_ type: State.Type) throws -> State? {
+        try lock.withLock {
+            do { return try JSONDecoder().decode(type, from: Data(contentsOf: stateURL())) } catch CocoaError
+                .fileReadNoSuchFile
+            { return nil }
+        }
+    }
+    static func save<State: Encodable>(_ value: State) throws {
+        try lock.withLock {
+            let target = try stateURL()
+            #if os(iOS)
+                try encoder.encode(value).write(
+                    to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            #else
+                try encoder.encode(value).write(to: target, options: .atomic)
+            #endif
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+            let handle = try FileHandle(forWritingTo: target)
+            defer { try? handle.close() }
+            try handle.synchronize()
+        }
     }
 
-    func results() -> [ProofResultRecord] {
-        lines(Self.resultsFile).compactMap { try? JSONDecoder().decode(ProofResultRecord.self, from: $0) }
+    func evidence() -> [ProofEvidenceEntry] { (try? read(Self.evidenceFile)) ?? [] }
+    func results() -> [ProofResultRecord] { (try? read(Self.resultsFile)) ?? [] }
+    func validate() throws {
+        let _: [ProofResultRecord] = try read(Self.resultsFile)
+        let _: [ProofEvidenceEntry] = try read(Self.evidenceFile)
     }
-
+    private func read<T: Decodable>(_ file: String) throws -> [T] {
+        try Self.lock.withLock {
+            let bytes: Data
+            do { bytes = try Data(contentsOf: url(of: file)) } catch CocoaError.fileReadNoSuchFile { return [] }
+            guard bytes.isEmpty || bytes.last == 10 else { throw Failure.damagedFile }
+            return try bytes.split(separator: 10).map { try JSONDecoder().decode(T.self, from: Data($0)) }
+        }
+    }
     func url(of file: String) -> URL {
         directory.appendingPathComponent(file)
     }
@@ -53,18 +89,23 @@ struct ProofResultStore: Sendable {
     }
 
     private func appendLine(_ data: Data, to file: String) throws {
-        let target = url(of: file)
-        if !FileManager.default.fileExists(atPath: target.path) {
-            _ = FileManager.default.createFile(atPath: target.path, contents: nil)
+        try Self.lock.withLock {
+            let target = url(of: file)
+            if !FileManager.default.fileExists(atPath: target.path),
+                !FileManager.default.createFile(
+                    atPath: target.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            {
+                throw Failure.failedWrite
+            }
+            let handle = try FileHandle(forUpdating: target)
+            defer { try? handle.close() }
+            let count = try handle.seekToEnd()
+            if count > 0 {
+                try handle.seek(toOffset: count - 1)
+                guard try handle.read(upToCount: 1) == Data([10]) else { throw Failure.damagedFile }
+            }
+            try handle.write(contentsOf: data + Data([10]))
+            try handle.synchronize()
         }
-        let handle = try FileHandle(forWritingTo: target)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: data + Data([0x0A]))
-    }
-
-    private func lines(_ file: String) -> [Data] {
-        guard let data = try? Data(contentsOf: url(of: file)) else { return [] }
-        return data.split(separator: 0x0A).map { Data($0) }
     }
 }
