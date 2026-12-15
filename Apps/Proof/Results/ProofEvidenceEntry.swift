@@ -3,7 +3,7 @@
 // monotonic time (for measurement) and wall-clock time (for correlation only), and the session, fetch or platform
 // report behind it. Results reference this file by name (plan §10.8 "evidence file names").
 
-struct ProofEvidenceEntry: Codable, Sendable {
+struct ProofEvidenceEntry: Codable, Sendable, ProofEvidenceItem {
     let runID: String
     /// The correlated case ID (`<case>@<role>` for paired sessions), or `ProofCellCheck.deviceLevelCaseKey`.
     let caseID: String
@@ -17,4 +17,12 @@ struct ProofEvidenceEntry: Codable, Sendable {
     var fetch: ProbeFetchTrace?
     var platform: ProbePlatformFactsReport?
     var details: [String: String] = [:]
+
+    var eventID: String?
+    var origin: ProofEvidenceOrigin?
+    var roundCondition: ProofRoundCondition?
+    var permission: ProofPermissionExercise?
+    var reconnect: ProofReconnectExercise?
+    var cleanup: ProofTrialRecovery?
+    var listener: ProofObservationRecorder.ListenerEvent?
 }
