@@ -71,11 +71,21 @@ final class ProofSmokeUITests: XCTestCase {
         let run = app.textFields[ProofAccessibilityID.runIDField].waitForExistence(timeout: 5)
         let nonce = app.textFields[ProofAccessibilityID.harnessNonceField].waitForExistence(timeout: 5)
         XCTAssertTrue(run && nonce, "the run context fields are missing")
-        let identity = app.staticTexts[ProofAccessibilityID.buildIdentityText]
-        let available = identity.waitForExistence(timeout: 5) && !identity.label.isEmpty
-        XCTAssertTrue(available, "the build identity is missing")
-        if available { keep("lisa-proof-app-build", identity.label) }
-        completed = launched && areasPresent && selected && header && run && nonce && available
+        let identifier = ProofAccessibilityID.buildIdentityText
+        let query = app.staticTexts.matching(identifier: identifier)
+        guard query.firstMatch.waitForExistence(timeout: 5) else {
+            return XCTFail("the build identity element is missing")
+        }
+        let matches = query.allElementsBoundByIndex.filter { $0.identifier == identifier }
+        guard let identity = matches.first else { return XCTFail("the build identity element is missing") }
+        guard matches.count == 1 else { return XCTFail("the build identity element is ambiguous") }
+        do {
+            let payload = try ProofRuntimeIdentity.resolve(label: identity.label, value: identity.value as? String)
+            keep("lisa-proof-app-build", payload)
+        } catch {
+            return XCTFail(error.rawValue)
+        }
+        completed = launched && areasPresent && selected && header && run && nonce
     }
 
     func testPlanExpandsLisaProofSettings() {
