@@ -1308,6 +1308,12 @@ The owner authorized [amendment 1](../plans/R2m-fix1-amendment1.md) at `86fc9c19
 
 Require one distinct valid identity. Compare each entire original UTF-8 line without its terminator, before trimming or unescaping for any other purpose. Reject malformed, contradictory or distinct records and mixed actions. A successful command-line build still needs exactly one occurrence. Preserve the unmodified log digest, all ownership and destination checks, action accounting, product and test-plan comparisons and every subsequent qualification gate. M1-8e records the synthetic evidence. Actual acceptance under A-3 requires a fresh window build in a new try.
 
+### D-78 amendment 2 — Runtime identity in X1 smoke evidence (2026-12-16)
+
+The owner authorized [amendment 2](../plans/R2m-fix1-amendment2.md) at `a9f4074dda95` for the X1 harness only. Attempt 3 Try 3 reached Results but failed the Mac label-only assertion. The hierarchy preview does not establish the complete XCTest value. The proof already supplies its launch-derived identity through accessibility. Preserve that producer, the stable identifier, amendment 1 and the two-method smoke inventory.
+
+Require exactly one identified static text after the bounded wait. Resolve a complete payload from its label and string value alone. Every nonempty string must agree exactly with that payload or its recognized visible caption. Keep one original full string with `.keepAlways`, with no repair or trimming through ingestion. Preserve independent exact comparison to the accepted action, commit and fingerprint and both expansion checks. Failure diagnostics stay private. M1-8f records Linux evidence and the remaining owner checks. No historical credit or general development authorization follows.
+
 ## D-79 — X1 proof evidence, coverage and closeout (R2 M1, §§8.7, 8.9.3, 10.5–10.6, 10.8–10.9)
 
 Adopt [R2m-fix1 revision 17](../plans/R2m-fix1.md) §4 D-79 and §§11–12 for the proof and harness. They refine D-54. An owner's selected scenario or a local aggregate alone cannot establish paired behavior, exercised conditions or complete measurements. The following numbers match D-79 in that revision.
