@@ -40,7 +40,9 @@ struct ReadXcresultCommand: ParsableCommand {
                 guard output[name] == nil, let bytes = try? VerifyAppleEvidence.stableBytes(path),
                     let text = String(data: bytes, encoding: .utf8)
                 else { return nil }
-                output[name] = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Keep the launched app's payload exact, including any unexpected padding.
+                output[name] =
+                    name == "lisa-proof-app-build" ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
         return output
