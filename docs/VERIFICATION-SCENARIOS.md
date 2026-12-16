@@ -306,6 +306,33 @@ All 21 groups passed across 88 synthetic scenarios using the implementation in `
 
 **[Mac, open]** Verify the amended evaluator with a fresh All Messages export. Preserve the original try. Use one fresh run for all three destinations. Strict preflight, installation, runtime, smoke and the remaining X1 requirements still need owner evidence.
 
+### M1-8f X1 Attempt 3 Try 3 and D-78 amendment 2 (2026-12-16)
+
+**[Mac, owner observation]** At `3162064baca32e216185bfffdfdf244362301fb3` the owner reported successful Mac attachment of the repeated window identity under amendment 1, ready strict preflight, matching action, commit and fingerprint, launch, Results navigation and passed expansion. XCTest **failed** the label-only identity assertion. The app attachment was absent. The hierarchy preview showed a value prefix only. Neither a complete underlying value nor an incorrect embedded identity can be inferred. The test checkpoint remained open at diagnosis and ingestion was unconfirmed. Preserve the original action. [Amendment 2](../plans/R2m-fix1-amendment2.md) §3 records the report. For execution the scheme is `LisaProof` and `X1-macOS` is the Mac test plan.
+
+**[Linux-run, synthetic]** Codex used Swift 6.4.2 on Debian x86_64. The production UI methods ran against a temporary XCTest spy. The unmodified original source failed AM2-02 with one assertion, no build attachment and four retained diagnostics. The original AM2-01 control passed. On the same controlled value-only fixture the revised source retained the complete identity once. The synthetic value was intentionally complete. This does not establish what XCTest could read on the owner's Mac.
+
+The resolver (`0e9a36423daf`), UI (`84ef495c54df`) and manifest reader (`e2d6dfff62ef`) passed the following checks. The reader now leaves runtime attachment whitespace intact. The original reader accepted padded text after trimming. The independent summary evaluator is unchanged. Synthetic summary, test tree and attachment exports exercised production ingestion, persistence, report and all four scoped projections. Apple tool responses, Git setup, signing and device observations were simulated.
+
+| Cases | Observed result |
+|---|---|
+| AM2-01–03 | Label only, empty label with string or bridged value, and identical dual content each retained one unmodified payload. |
+| AM2-04–05 | Exact caption accepted in either order. Mutating any prefix or adding unrecognized or malformed companion text failed in both orders. |
+| AM2-06–10 | Empty, missing, misidentified, ambiguous, conflicting, abbreviated and split evidence failed. Conflicts included case-only differences. |
+| AM2-11–16 | Missing, truncated, malformed and non-ASCII components, placeholders, bad separators, padding, extra content and unsupported values alone failed. Independent full labels worked without a string value. |
+| AM2-17–19 | Each independently wrong but well-formed component survived extraction and caused a recorded mismatch. |
+| AM2-20 | Incorrect expansion commit and target separately caused mismatch with matching app evidence. |
+| AM2-21 | A passing action missing only the app attachment failed. Unavailable export alone remained unresolved. Duplicate attachments were refused. |
+| AM2-22 | Failure and crash prevailed with valid attachments and with a simultaneous mismatch. |
+| AM2-23 | The spy required retention before add. All three destination fixtures ingested a single exact app attachment and two independent expansion attachments. Each waited for separate E-2 evidence before PASS. |
+| AM2-24 | All 88 amendment 1 scenarios, all six public CLI checks and the blocked window recovery passed. |
+
+**[Linux-run, regressions]** The debug build, strict formatting, R1 (376 tests in 66 suites), S-24 (9/9) and build, preflight and smoke suite including S4, S6 and S13 passed. All 51 existing mutations and six amendment 1 mutations were detected. Eight new UI controls caught label-only reads, first-match selection, ignored companions, case folding, returning a caption, trimming, lax UUID checks and duplicate attachments. Restoring the old reader broke the padded-input check. C1.9c caught deletion on success. Both navigation branches ran against stand-ins, forcing the Mac conditional in a temporary copy. Both type-checked against platform-specific declarations. C2 checked 47 command forms, eight shell blocks and 24 generated guides. No persistent test suite was added.
+
+**Local evidence.** Run `20261215-r2-5e44`, `x1/amendment2/` under `.tmp/r2/` holds `baseline`, `checks.txt`, version hashes, drivers, logs and manifests. SHA-256 of `manifest.sha256` is `3e492f1376b504e5da0d809fab854f7a65eccbf2b5b5434218d6444aea99d3a8`. The previous synthetic manifest also rechecked unchanged. Preliminary checks caught an overlong line and an unused fixture binding. A conflicting log name was refused and an early aggregate check detected unfinished controls. Fresh outputs passed after formatting, removing the unused binding and completing the controls.
+
+**[Apple, open]** Require a fresh owner try with the corrected commit. Confirm actual accessibility content and navigation, XCTest retention, xcresulttool export and ingestion on Mac, iPhone and iPad. Keep historical evidence and all X1 qualification gates separate. The owner report supports amendment 1 for the observed Mac export only.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
