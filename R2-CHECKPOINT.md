@@ -260,6 +260,10 @@ The first outcomes passed, so M0 needed no production fix. Every run directory a
 
 ## 6. Pending owner sessions and experiments
 
+**X1 Attempt 3, amendment 2 (2026-12-16, Codex).** At `3162064baca3` the owner reported Try 3 Mac attachment accepted under amendment 1, strict preflight ready, launch and expansion successful, then a failed XCTest identity assertion. The open test checkpoint and bundle did not establish ingestion. Keep all prior tries intact. Only the original trusted try can record its outstanding action under [the owner sheet](Harness/docs/SETUP-APPLE.md) §9.1. Otherwise use trusted status and diagnostics only.
+
+The owner authorized [D-78 amendment 2](plans/R2m-fix1-amendment2.md) for this harness correction alone. M1-8f records the shared runtime resolver, smoke and reader corrections, Linux checks and outstanding Apple evidence in run `20261215-r2-5e44`. Use the full corrected handoff commit, next unused try number (4 if unused) and §§1 and 9 of the sheet. Mac, iPhone and iPad all need fresh builds, smoke ingestion and qualification in that one run. The earlier handoffs below are historical.
+
 **X1 Attempt 3, amendment 1 (2026-12-15).** The owner reported that Try 1 at `659e495fc883` stopped after a successful Mac build when All Messages repeated one valid identity and the attachment was refused. Keep its evidence and spent checkpoint intact. The owner authorized Codex to correct only the X1 harness under [D-78 amendment 1](plans/R2m-fix1-amendment1.md). M1-8e records the synthetic regression results. The observed A-3 assumption failed for that export. Validation of the correction on Xcode remains open.
 
 Use the amended handoff commit for Try 2 if unused, otherwise the next fresh number. Follow [the owner sheet](Harness/docs/SETUP-APPLE.md) §§1 and 9. Qualify Mac, iPhone and iPad in the same new run. No prior evidence transfers. The original handoff below predates Try 1.
@@ -477,6 +481,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 
 ## 10. Owner action ledger
 
+**Amendment 2.** The owner supplied the Try 3 observation. Codex ran only synthetic and local Linux checks. No private owner artifacts, live accounts, device execution or external submission were involved in the correction.
+
 **Amendment 1.** The owner performed the original Mac build and attachment. Codex used synthetic evidence on Linux and did not access private artifacts, execute an owner session or make an external submission.
 
 **X1 update (run `20261215-r2-5e44`).** Harness work and local checks only. No live action, owner account access or external submission. No attempt 3 run by the agent. The final handoff identifies the owner test commit separately. The following entry is historical.
@@ -484,6 +490,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`. It ran on 2026-11-30 (§6's note of 2026-12-14).
 
 ## 11. Next steps
+
+**After amendment 2.** Hand back for the owner's next fresh X1 try and wait for results. General development stays paused. No X1 credit, policy change or milestone advancement. All three Design A proposals in revision 17 §1.13 remain pending. The earlier instructions below are historical.
 
 **After amendment 1.** Hand back for the fresh X1 try and wait. General development remains paused. The three Design A policy questions remain pending. This harness correction authorizes no dependency, milestone or release decision. The instructions below record earlier handoffs.
 
