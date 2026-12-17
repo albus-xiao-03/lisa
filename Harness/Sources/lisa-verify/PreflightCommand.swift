@@ -73,6 +73,9 @@ struct PreflightCommand: ParsableCommand {
             "Action \(event["buildAction"].prefix(12)) · commit \(run.commit.prefix(12)) · fingerprint \(event["fingerprint"].prefix(12))"
         )
         print("\(event["reason"]). Installation \(q.sequence) · \(q.reason)")
+        if let message = try X1BundleAttribution.copyMessage(store.events(run), device: subject.rawValue) {
+            print(message)
+        }
         if q.releasable, let token = q.current { print("Installation token \(token)") }
     }
 
