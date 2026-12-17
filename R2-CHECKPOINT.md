@@ -260,6 +260,10 @@ The first outcomes passed, so M0 needed no production fix. Every run directory a
 
 ## 6. Pending owner sessions and experiments
 
+**X1 Attempt 3, amendment 3 (2026-12-17, Codex).** The owner reported a passing iPhone smoke action at `172292f9cd09` in Try 5 and an unchanged copy under the prepared iPad DerivedData. The harness refused the pre-build checkpoint. There was no iPad build or smoke failure. Preserve all prior tries, including both result trees. No corrected-source credit transfers.
+
+The owner authorized [D-78 amendment 3](plans/R2m-fix1-amendment3.md) alone. See M1-8g for the original reproduction and corrected Linux verification in `20261215-r2-5e44/x1/amendment3`. The build checkpoint binds verified copies, and independent smoke attribution, monitoring and return checks continue through publication. A-14's real layout, origin of the copy and Apple evidence reads remain open. Use the full handoff revision and the next unused number (6 if free) in the [owner sheet](Harness/docs/SETUP-APPLE.md) §§1 and 9. Qualify Mac, iPhone and iPad together. A copy notice alone grants no permission to build. Require the pending checkpoint. Earlier handoffs below are historical.
+
 **X1 Attempt 3, amendment 2 (2026-12-16, Codex).** At `3162064baca3` the owner reported Try 3 Mac attachment accepted under amendment 1, strict preflight ready, launch and expansion successful, then a failed XCTest identity assertion. The open test checkpoint and bundle did not establish ingestion. Keep all prior tries intact. Only the original trusted try can record its outstanding action under [the owner sheet](Harness/docs/SETUP-APPLE.md) §9.1. Otherwise use trusted status and diagnostics only.
 
 The owner authorized [D-78 amendment 2](plans/R2m-fix1-amendment2.md) for this harness correction alone. M1-8f records the shared runtime resolver, smoke and reader corrections, Linux checks and outstanding Apple evidence in run `20261215-r2-5e44`. Use the full corrected handoff commit, next unused try number (4 if unused) and §§1 and 9 of the sheet. Mac, iPhone and iPad all need fresh builds, smoke ingestion and qualification in that one run. The earlier handoffs below are historical.
@@ -481,6 +485,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 
 ## 10. Owner action ledger
 
+**Amendment 3.** The owner supplied the Try 5 observations. Codex used local synthetic inputs and Linux verification only. No historical owner evidence was accessed or changed. No live action, owner test, remote publication or transfer of verification credit occurred.
+
 **Amendment 2.** The owner supplied the Try 3 observation. Codex ran only synthetic and local Linux checks. No private owner artifacts, live accounts, device execution or external submission were involved in the correction.
 
 **Amendment 1.** The owner performed the original Mac build and attachment. Codex used synthetic evidence on Linux and did not access private artifacts, execute an owner session or make an external submission.
@@ -490,6 +496,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`. It ran on 2026-11-30 (§6's note of 2026-12-14).
 
 ## 11. Next steps
+
+**After amendment 3.** Hand back for the fresh X1 try and wait. General development and M3 stay paused. The three revision 17 §1.13 decisions remain pending. No X1 acceptance, dependency, milestone or release authorization follows. Development storage is nearly full. Preserve the verification run and review space before subsequent development. Earlier instructions below are historical.
 
 **After amendment 2.** Hand back for the owner's next fresh X1 try and wait for results. General development stays paused. No X1 credit, policy change or milestone advancement. All three Design A proposals in revision 17 §1.13 remain pending. The earlier instructions below are historical.
 
