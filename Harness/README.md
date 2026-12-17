@@ -19,7 +19,7 @@ Substitute the printed fixture run ID. Quickstart copies the [configuration exam
 ## X1 in order
 
 1. Use [§9.1](docs/SETUP-APPLE.md#91-start-a-new-try) from your main checkout with the requested full commit and a fresh try number. Preserve all previous tries. Use only the activation path verified for that try. Stop on failure. A rebuild of **any** destination requires a new try and redoing every destination.
-2. Qualify Mac, iPhone and iPad in order in this same run. Choose Xcode’s window or the CLI per destination. One accepted build per physical device. Use the corresponding test plan, strict preflight, smoke tests, installation checks and E-2 import. See §9.2 for checkpoints and recovery.
+2. Qualify Mac, iPhone and iPad in order in this same run. Choose Xcode’s window or the CLI per destination. One accepted build per physical device. Use the corresponding test plan, strict preflight, smoke tests, installation checks and E-2 import. See §9.2 for checkpoints and recovery. Both workflows require one logical Results control and independent selection and content checks. On iPad a matching nested pair can represent one control when no tab bar exists. Record a failed action, run report separately and stop qualification. Preserve private diagnostics. See [Try 6 recovery](docs/SETUP-APPLE.md#91-start-a-new-try) for multiple new results.
 3. Enter the proof roster and check permission before any paired round. Run the Design A diagnostics first for A and follow §9.3 for confirmation, full sweeps and any safety pause. A paused or incomplete sweep stays provisional. Run the Design B cleanup diagnostic separately. Exercise FETCH on each platform. Import current evidence throughout.
 4. Record real assumptions and any repair. Use §9.5 for a single four-file closeout and local revalidation. A technical assessment does not authorize a design or a release.
 
@@ -37,7 +37,7 @@ Prefix each CLI form with `swift run lisa-verify`. Replace placeholders, quote p
 | `report <run-id> --before-build <d>` | Inspect the fresh destination before Build For Testing. A verified historical copy earns no credit. Require the pending checkpoint for this device. On refusal keep DerivedData intact and follow [§9.2](docs/SETUP-APPLE.md#92-qualify-my-mac-then-the-iphone-then-the-ipad). |
 | `attach-build <run-id> <build-case> --log <file> --derived-data <folder> [--device <UDID>]` | Attach this build, including a failed build log. An external hand log is input only. After success verify the printed script equals `$TRY/$D/paths.sh` before sourcing. |
 | `preflight apple --app <app> --run <run-id> --case <build-case> [--device <UDID>]` | Check accepted signed product, destination, profile and fingerprint |
-| `report <run-id> --before-test <d>` | Checkpoint the next window Test Without Building |
+| `report <run-id> --before-test <d>` | Require a pending test checkpoint for exactly one window Test Without Building |
 | `read-xcresult <run-id> <build-case> [--xcresult <bundle>]` | Record all new results or one result. Read after each test action including failures. |
 | `read-xcresult <run-id> <build-case> --no-bundle --observed "<reason>"` | Record a confirmed ended window action which produced no bundle |
 | `read-xcresult <run-id> <build-case> --reconcile-window-test <checkpoint> --observed "<reason>"` | Reconcile one unambiguous truncated window result only after confirmed termination. See §9.2 for the distinct recovery rules. |
