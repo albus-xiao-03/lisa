@@ -114,6 +114,9 @@ public enum X1Closeout {
                 throw VerifyError.store("checkout disqualified. Use diagnostics")
             }
             try scan()
+            guard try !X1ResultCopy.blocked(store.events(run)) else {
+                throw VerifyError.store("result copy integrity unresolved. Use diagnostics")
+            }
             try X1RunSetup.bind(run, store: store)
             guard try VerifyAppleEvidence.folderID(parent) == identity else { throw VerifyError.store("try changed") }
         }
