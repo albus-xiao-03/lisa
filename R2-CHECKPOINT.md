@@ -260,6 +260,10 @@ The first outcomes passed, so M0 needed no production fix. Every run directory a
 
 ## 6. Pending owner sessions and experiments
 
+**X1 Attempt 3, amendment 5 (2026-12-17, Codex).** At `bd29b84a4244` the owner reported successful physical iPad navigation, iPad and iPhone smoke passes, installation matches and E-2 imports. In Try 8 Mac preflight was ready after accepted build but the old copy policy permanently blocked its test checkpoint. The redundant iPad copy was missing on Mac. The authoritative originals remained. Preserve that record. No Mac test or ingestion is due.
+
+The owner authorized only [D-78 amendment 5](plans/R2m-fix1-amendment5.md). M1-8i records the reproduction, corrected checks through `d8a4e89b5269` and evidence at `20261215-r2-5e44/x1/amendment5`. A-14 remains open. Follow [the owner sheet](Harness/docs/SETUP-APPLE.md) §9 at the final full handoff SHA for the next unused try (9 if free). Requalify all three in the same run. Preserve originals, never manipulate copies and record whether automatic retirement occurs.
+
 **X1 Attempt 3, amendment 4 (2026-12-17, Codex).** In Try 6 at `ddb70f1e554b` the owner reported three genuine iPad navigation failures after accepted build and ready preflight. A-11 failed for the observed nested sibling presentation. The admitted iPhone copy is separate. Ingestion was unconfirmed with one iPad test checkpoint. Preserve every output. Only the trusted original environment may record outstanding failures. Keep any checkpoint ambiguity and use [the owner sheet](Harness/docs/SETUP-APPLE.md) §9.1.
 
 The owner authorized [D-78 amendment 4](plans/R2m-fix1-amendment4.md) for this correction only. M1-8h records the original reproduction and Linux checks in `20261215-r2-5e44/x1/amendment4`. The change at `e27662044620` is confined to the shared smoke test. Use the final full handoff SHA and the next unused try number (7 if free). Require fresh Mac, iPhone and iPad evidence in one run. Actual Apple compilation, query, activation, selection, context, identity, retention, installation and ingestion remain open. Earlier handoffs below are historical.
@@ -489,6 +493,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 
 ## 10. Owner action ledger
 
+**Amendment 5.** Try 8 observations came from the owner. Only controlled synthetic fixtures were used here. Earlier invalidations stand. No owner execution, X1 credit, policy change or development resumption.
+
 **Amendment 4.** The owner supplied Try 6 observations. Codex used synthetic fixtures only. No owner environment, bundle, ledger, credentials or live service accessed. No owner tests, external publication or change of approval boundaries.
 
 **Amendment 3.** The owner supplied the Try 5 observations. Codex used local synthetic inputs and Linux verification only. No historical owner evidence was accessed or changed. No live action, owner test, remote publication or transfer of verification credit occurred.
@@ -502,6 +508,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`. It ran on 2026-11-30 (§6's note of 2026-12-14).
 
 ## 11. Next steps
+
+**After amendment 5.** Await fresh X1 owner results. General development and M3 remain paused. Keep all previous tries intact. The three Design A proposals still await separate decisions. Earlier handoffs below are historical.
 
 **After amendment 4.** Hand back for a fresh X1 try and await owner results. General development and M3 remain paused. All three revision 17 §1.13 questions remain pending. No X1 credit, dependency decision, milestone advancement or release approval. The checkout volume remains nearly full. Keep all verification artifacts intact. Earlier next steps below are historical.
 
