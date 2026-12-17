@@ -260,6 +260,10 @@ The first outcomes passed, so M0 needed no production fix. Every run directory a
 
 ## 6. Pending owner sessions and experiments
 
+**X1 Attempt 3, amendment 4 (2026-12-17, Codex).** In Try 6 at `ddb70f1e554b` the owner reported three genuine iPad navigation failures after accepted build and ready preflight. A-11 failed for the observed nested sibling presentation. The admitted iPhone copy is separate. Ingestion was unconfirmed with one iPad test checkpoint. Preserve every output. Only the trusted original environment may record outstanding failures. Keep any checkpoint ambiguity and use [the owner sheet](Harness/docs/SETUP-APPLE.md) §9.1.
+
+The owner authorized [D-78 amendment 4](plans/R2m-fix1-amendment4.md) for this correction only. M1-8h records the original reproduction and Linux checks in `20261215-r2-5e44/x1/amendment4`. The change at `e27662044620` is confined to the shared smoke test. Use the final full handoff SHA and the next unused try number (7 if free). Require fresh Mac, iPhone and iPad evidence in one run. Actual Apple compilation, query, activation, selection, context, identity, retention, installation and ingestion remain open. Earlier handoffs below are historical.
+
 **X1 Attempt 3, amendment 3 (2026-12-17, Codex).** The owner reported a passing iPhone smoke action at `172292f9cd09` in Try 5 and an unchanged copy under the prepared iPad DerivedData. The harness refused the pre-build checkpoint. There was no iPad build or smoke failure. Preserve all prior tries, including both result trees. No corrected-source credit transfers.
 
 The owner authorized [D-78 amendment 3](plans/R2m-fix1-amendment3.md) alone. See M1-8g for the original reproduction and corrected Linux verification in `20261215-r2-5e44/x1/amendment3`. The build checkpoint binds verified copies, and independent smoke attribution, monitoring and return checks continue through publication. A-14's real layout, origin of the copy and Apple evidence reads remain open. Use the full handoff revision and the next unused number (6 if free) in the [owner sheet](Harness/docs/SETUP-APPLE.md) §§1 and 9. Qualify Mac, iPhone and iPad together. A copy notice alone grants no permission to build. Require the pending checkpoint. Earlier handoffs below are historical.
@@ -485,6 +489,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 
 ## 10. Owner action ledger
 
+**Amendment 4.** The owner supplied Try 6 observations. Codex used synthetic fixtures only. No owner environment, bundle, ledger, credentials or live service accessed. No owner tests, external publication or change of approval boundaries.
+
 **Amendment 3.** The owner supplied the Try 5 observations. Codex used local synthetic inputs and Linux verification only. No historical owner evidence was accessed or changed. No live action, owner test, remote publication or transfer of verification credit occurred.
 
 **Amendment 2.** The owner supplied the Try 3 observation. Codex ran only synthetic and local Linux checks. No private owner artifacts, live accounts, device execution or external submission were involved in the correction.
@@ -496,6 +502,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`. It ran on 2026-11-30 (§6's note of 2026-12-14).
 
 ## 11. Next steps
+
+**After amendment 4.** Hand back for a fresh X1 try and await owner results. General development and M3 remain paused. All three revision 17 §1.13 questions remain pending. No X1 credit, dependency decision, milestone advancement or release approval. The checkout volume remains nearly full. Keep all verification artifacts intact. Earlier next steps below are historical.
 
 **After amendment 3.** Hand back for the fresh X1 try and wait. General development and M3 stay paused. The three revision 17 §1.13 decisions remain pending. No X1 acceptance, dependency, milestone or release authorization follows. Development storage is nearly full. Preserve the verification run and review space before subsequent development. Earlier instructions below are historical.
 
