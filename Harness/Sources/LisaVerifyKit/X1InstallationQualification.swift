@@ -35,7 +35,12 @@ public struct X1InstallationQualification: Sendable {
         return token
     }
     public init(_ run: VerifyRun, store: VerifyRunStore, device: String) throws {
-        let all = try store.events(run).filter { $0.device == device }
+        try X1ResultCopy.audit(run, store: store, filesystemOnly: true)
+        try self.init(run, store: store, device: device, events: store.events(run))
+    }
+
+    init(_ run: VerifyRun, store: VerifyRunStore, device: String, events: [X1Event]) throws {
+        let all = events.filter { $0.device == device }
         let builds = all.filter { $0.kind == "build" }
         let accepted = builds.filter { $0["status"] == "accepted" }
         let product = accepted.first
