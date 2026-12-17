@@ -169,6 +169,7 @@ extension VerifyReport {
         try FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() ?? Data()
     }
     public static func revalidate(_ run: VerifyRun, store: VerifyRunStore) throws -> String {
+        try X1ResultCopy.audit(run, store: store, filesystemOnly: true)
         let events = try store.events(run)
         guard let last = events.last(where: { $0.kind == "reservation" || $0.kind == "publication" }) else {
             return "No confirmed return set"
@@ -210,6 +211,7 @@ extension VerifyReport {
             lines.append(
                 "## \(d) · E-2 \(facts.object("e2").text("verdict")) · installation \(q.sequence) · \(q.reason) · smoke \(facts.object("smoke").text("verdict"))"
             )
+            if let message = try X1BundleAttribution.copyMessage(events, device: d) { lines.append(message) }
             let trials = n1.object("trials").object(d)
             lines.append(
                 "B trials · \(trials.number("distinctPins")) distinct confirmed · A-27 \(trials.yes("qualified") ? "qualified":trials.yes("defect") ? "defect":"incomplete")"
