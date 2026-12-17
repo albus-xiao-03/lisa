@@ -115,7 +115,8 @@ extension VerifyAppleEvidence {
     /// Both hand attachment and the in-process CLI issue a durable reservation before reading the log.
     public static func attach(
         _ run: VerifyRun, store: VerifyRunStore, target: X1LaunchTarget, device: String?, log: URL, dd: URL,
-        exit: Int?, cliReceipt: String? = nil, plans: () -> String = { "" }
+        exit: Int?, cliReceipt: String? = nil, read: X1BundleAttribution.Reader = { _ in .init() },
+        plans: () -> String = { "" }
     ) throws -> X1Event {
         try X1RunSetup.bind(run, store: store)
         try target.validate(device)
@@ -144,6 +145,7 @@ extension VerifyAppleEvidence {
         try store.append(X1Event("attachment", device: key, ["checkpoint": intent]), to: run)
         var facts: [String: String] = [:]
         do {
+            try X1ResultCopy.audit(run, store: store, read: read)
             let input = try existing(log, directory: false)
             let data = try stableBytes(input)
             guard dd.path == folder.appendingPathComponent("dd").path else {
@@ -155,6 +157,9 @@ extension VerifyAppleEvidence {
                 events: events)
             if target == .mac { facts["showTestPlans"] = plans() }
             if facts["status"] == "candidate" {
+                guard try !X1ResultCopy.blocked(store.events(run).filter { $0.device == key }) else {
+                    throw VerifyError.store("result copy integrity unresolved. Preserve diagnostics")
+                }
                 _ = try existing(dd, directory: true)
                 facts["plan"] = "unavailable"
                 let product = try VerifyTestRunFile.resolve(target, dd: dd, log: facts, commit: run.commit)
