@@ -39,7 +39,7 @@ public struct VerifyX1Credit {
             invalid || Set(issued.map { $0["token"] }).count != issued.count
             || Set(pairs.map(\.nonce)).count != pairs.count || events.contains { $0.kind == "conflict" }
         var q = [String: X1InstallationQualification]()
-        for d in devices { q[d] = try X1InstallationQualification(run, store: store, device: d) }
+        for d in devices { q[d] = try X1InstallationQualification(run, store: store, device: d, events: events) }
         qualifications = q
         results = try store.results(of: run.id)
         let data = try store.importedData(run.id, source: "evidence")
@@ -855,7 +855,11 @@ public struct VerifyX1Credit {
             }
             return row
         }
-        let copies = (try? X1ResultCopy.recorded(here)) ?? []
+        let copies = (try? X1ResultCopy.statuses(here)) ?? []
+        var counts = ["total": copies.count]
+        for state in ["verified", "retired", "unavailable", "invalid"] {
+            counts[state] = copies.filter { $0.state == state }.count
+        }
         let integrity = X1ResultCopy.blocker(here)
         let uncredited = results.filter { r in
             r.platform == X1InstallationQualification.platforms[d] && !matches(r, d, q.current)
@@ -878,9 +882,13 @@ public struct VerifyX1Credit {
             "e2": e2, "builds": builds, "permission": permissions, "uncreditedRecords": uncredited,
             "smoke": [
                 "verdict": summary.verdict, "unreadBundles": summary.unread, "runs": actions,
-                "historicalCopies": copies.map { ["source": $0.source, "bundle": $0.smokeID] },
-                "copyIntegrity": copies.isEmpty ? "none" : integrity?["state"] ?? "verified",
-                "copyReason": integrity?["reason"] ?? "",
+                "historicalCopies": copies.map {
+                    ["source": $0.copy.source, "bundle": $0.copy.smokeID, "state": $0.state, "reason": $0.reason]
+                },
+                "copyCounts": counts,
+                "copyIntegrity": copies.isEmpty
+                    ? "none" : integrity?["state"] ?? (counts["retired"] == 0 ? "verified" : "retired"),
+                "copyReason": copies.first { $0.state == integrity?["state"] }?.reason ?? "",
             ] as X1Object,
         ]
     }
