@@ -8,7 +8,7 @@ public enum X1BundleAttribution {
         VerifyAppleEvidence.pending(events, device: device, action: action)
     }
 
-    private static func inventory(_ build: X1Event) throws -> [String: String] {
+    private static func inventory(_ build: X1Event, monitored: [String] = []) throws -> [String: String] {
         let app = URL(fileURLWithPath: build["app"])
         let root = app.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -17,54 +17,52 @@ public enum X1BundleAttribution {
         guard root.path == dd.path || root.deletingLastPathComponent().path == dd.path,
             try VerifyAppleEvidence.folderID(folder) == build["folderID"]
         else { throw VerifyError.store("changed device binding") }
-        let fm = FileManager.default
-        var versions = [String: String]()
-        let roots = Set([
-            root.appendingPathComponent("Logs/Test").path, dd.appendingPathComponent("Logs/Test").path,
-            folder.appendingPathComponent("results").path,
-        ])
-        func walk(_ path: URL, _ prefix: String) throws -> [String] {
-            var rows = [String]()
-            for url in try fm.contentsOfDirectory(at: path, includingPropertiesForKeys: nil) {
-                let relative = prefix + url.lastPathComponent
-                let isDir = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
-                _ = try VerifyAppleEvidence.existing(url, directory: isDir)
-                if isDir {
-                    rows += try walk(url, relative + "/")
-                } else {
-                    rows.append(
-                        relative + "\t" + VerifyAppleEvidence.digest(try Data(contentsOf: url, options: .mappedIfSafe)))
-                }
-            }
-            return rows
+        var unavailable = [String]()
+        var versions = try X1ResultInventory.collect(folder, preparing: false) { path, issue in
+            let affected = monitored.filter { $0 == path || $0.hasPrefix(path + "/") }
+            guard !affected.isEmpty else { throw issue }
+            if issue == .unreadable { unavailable += affected }
         }
-        for path in roots.sorted() where fm.fileExists(atPath: path) {
-            let dir = try VerifyAppleEvidence.existing(URL(fileURLWithPath: path), directory: true)
-            for url in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-            where url.pathExtension == "xcresult" {
-                let id = try VerifyAppleEvidence.folderID(url)
-                let rows = try walk(url, "")
-                versions[url.path] =
-                    id + "|" + VerifyAppleEvidence.digest(Data(rows.sorted().joined(separator: "\n").utf8))
-            }
-        }
+        // Never turn a transient inability to inspect the source into a permanent disappearance.
+        for path in unavailable { versions[path] = "unavailable" }
         return versions
+    }
+
+    public static func auditCopies(_ run: VerifyRun, store: VerifyRunStore, read: Reader) throws {
+        try X1ResultCopy.audit(run, store: store, read: read)
+    }
+
+    public static func copyMessage(_ events: [X1Event], device: String) throws -> String? {
+        let here = events.filter { $0.device == device }
+        let copies = try X1ResultCopy.recorded(here)
+        guard !copies.isEmpty else { return nil }
+        let sources = Set(copies.map(\.source)).sorted().joined(separator: ", ")
+        let state = X1ResultCopy.blocker(here)
+        let status = state.map { "Blocked (\($0["reason"]))" } ?? "Verified"
+        let noun = copies.count == 1 ? "copy" : "copies"
+        return
+            "\(status) \(copies.count) pre-existing result \(noun) from \(sources). No \(device) action or verification credit attributed to \(copies.count == 1 ? "this copy" : "these copies")."
     }
 
     @discardableResult
     public static func checkpoint(
         _ run: VerifyRun, store: VerifyRunStore, device: String, action: String,
-        cli: [String: String] = [:]
+        cli: [String: String] = [:], read: Reader = { _ in .init() }
     ) throws -> String {
         try X1RunSetup.bind(run, store: store)
         guard let target = X1LaunchTarget(rawValue: device), ["build", "test"].contains(action) else {
             throw VerifyError.invalidInput("invalid action")
         }
         let folder = try X1RunSetup.deviceFolder(run, device: device)
+        try auditCopies(run, store: store, read: read)
         let events = try store.events(run)
+        guard !X1ResultCopy.blocked(events) else {
+            throw VerifyError.store("result integrity unresolved. No checkpoint issued. Preserve diagnostics")
+        }
         guard pending(events, device: device, action: action) == nil else {
             throw VerifyError.store("another action is pending")
         }
+        guard cli["copies"] == nil, cli.isEmpty || action == "test" else { throw VerifyError.store("invalid intent") }
         var values = cli
         values["action"] = action
         values["state"] = "open"
@@ -75,24 +73,13 @@ public enum X1BundleAttribution {
             guard let prepared = events.last(where: { $0.device == device && $0.kind == "prepared" }),
                 prepared["folderID"] == values["folderID"]
             else { throw VerifyError.store("prepare this window device first") }
-            let dd = folder.appendingPathComponent("dd")
-            if FileManager.default.fileExists(atPath: dd.path) {
-                _ = try VerifyAppleEvidence.existing(dd, directory: true)
-                // Opening a project may create indexing data before the owner builds.
-                let roots =
-                    [dd] + (try FileManager.default.contentsOfDirectory(at: dd, includingPropertiesForKeys: nil))
-                for root in roots {
-                    for subfolder in ["Build/Products", "Logs/Test"] {
-                        let path = root.appendingPathComponent(subfolder)
-                        guard FileManager.default.fileExists(atPath: path.path) else { continue }
-                        _ = try VerifyAppleEvidence.existing(path, directory: true)
-                        let items = try FileManager.default.contentsOfDirectory(atPath: path.path)
-                        guard !items.contains(where: { $0.hasSuffix(".xctestrun") || $0.hasSuffix(".xcresult") }),
-                            !FileManager.default.fileExists(
-                                atPath: path.appendingPathComponent(target.configuration + "/LisaProof.app").path)
-                        else { throw VerifyError.store("DerivedData already holds an action") }
-                    }
-                }
+            guard !events.contains(where: { $0.device == device && ["receipt", "checkpoint"].contains($0.kind) })
+            else { throw VerifyError.store("existing action or reservation") }
+            do {
+                try X1ResultCopy.admit(run, events: events, device: device, folder: folder, values: &values, read: read)
+            } catch let issue as X1ResultInventory.Issue {
+                throw VerifyError.store(
+                    issue.rawValue + ". No checkpoint issued. Preserve diagnostics and start a fresh try")
             }
         } else {
             let build = try VerifyAppleEvidence.accepted(events, device: device)
@@ -119,14 +106,24 @@ public enum X1BundleAttribution {
         build: X1Event, read: Reader
     ) throws -> [String: String] {
         let device = target.rawValue
-        let old = try store.events(run).filter { $0.device == device && $0.kind == "discovery" }
-        let current = try inventory(build)
+        let events = try store.events(run)
+        let here = events.filter { $0.device == device }
+        let monitored =
+            X1ResultCopy.blocked(events) ? try X1ResultCopy.recorded(events).flatMap { [$0.path, $0.original] } : []
+        let copies = try X1ResultCopy.recorded(here)
+        let old = here.filter { $0.kind == "discovery" }
+        let current = try inventory(build, monitored: monitored)
         for path in Set(old.map { $0["path"] }).union(current.keys).sorted() {
             let prior = old.last(where: { $0["path"] == path })
-            let version = current[path] ?? "absent"
+            let inaccessible = current[path] == "unavailable"
+            let version = inaccessible ? prior?["version"] ?? "unavailable" : current[path] ?? "absent"
+            // Preserve the before-test inventory, but never evaluate an admitted version as a local action.
+            if copies.contains(where: { $0.path == path && (inaccessible || $0.version == version) }) { continue }
             let key = content(version)
             var facts = [String: String]()
-            if version == "absent" {
+            if inaccessible {
+                facts = ["outcome": "unresolved-tooling", "reason": "unreadable result", "tooling": "true"]
+            } else if version == "absent" {
                 facts = ["outcome": "unresolved-tooling", "reason": "artifact disappeared", "tooling": "false"]
             } else {
                 facts = read(URL(fileURLWithPath: path)).evaluate(target, build: build, commit: run.commit)
@@ -146,16 +143,33 @@ public enum X1BundleAttribution {
             facts["firstFoundAt"] = prior?["firstFoundAt"] ?? VerifyClock.wallClock()
             try store.append(X1Event("discovery", device: device, facts), to: run)
         }
-        guard try inventory(build) == current else { throw VerifyError.store("result changed during scan") }
+        guard try inventory(build, monitored: monitored) == current else {
+            throw VerifyError.store("result changed during scan")
+        }
         return current
     }
 
     public static func scan(_ run: VerifyRun, store: VerifyRunStore, read: Reader) throws {
+        try X1ResultCopy.audit(run, store: store, filesystemOnly: true)
         for t in X1LaunchTarget.allCases {
             guard let build = try? VerifyAppleEvidence.accepted(store.events(run), device: t.rawValue, ready: false)
             else { continue }
-            _ = try discover(run, store: store, target: t, build: build, read: read)
+            do {
+                _ = try discover(run, store: store, target: t, build: build, read: read)
+            } catch {
+                // Only a lost bound device folder can prevent its whole inventory being read.
+                try auditCopies(run, store: store, read: read)
+                let events = try store.events(run)
+                guard X1ResultCopy.blocked(events),
+                    try X1ResultCopy.recorded(events).contains(where: {
+                        $0.source == t.rawValue || $0.path.hasPrefix(build["dd"] + "/")
+                    }),
+                    (try? VerifyAppleEvidence.folderID(URL(fileURLWithPath: build["dd"]).deletingLastPathComponent()))
+                        != build["folderID"]
+                else { throw error }
+            }
         }
+        try auditCopies(run, store: store, read: read)
     }
 
     private static func unread(_ events: [X1Event]) -> [X1Event] {
@@ -192,11 +206,17 @@ public enum X1BundleAttribution {
         request: Request, read: Reader
     ) throws -> [X1Event] {
         let device = target.rawValue
-        let build = try VerifyAppleEvidence.accepted(store.events(run), device: device)
+        try auditCopies(run, store: store, read: read)
+        let all = try store.events(run)
+        let build = try VerifyAppleEvidence.accepted(all, device: device)
         if case .one(let path) = request {
+            if try X1ResultCopy.recorded(all.filter { $0.device == device }).contains(where: { $0.path == path }) {
+                throw VerifyError.invalidInput("already inventoried historical copy. No checkpoint consumed")
+            }
             guard try inventory(build)[path] != nil else { throw VerifyError.invalidInput("unrelated bundle") }
         }
         let inventoryNow = try discover(run, store: store, target: target, build: build, read: read)
+        try X1ResultCopy.audit(run, store: store, filesystemOnly: true)
         let events = try store.events(run).filter { $0.device == device }
         let pending = pending(events, device: device, action: "test")
         let before =
@@ -348,7 +368,7 @@ public enum X1BundleAttribution {
         }
         .sorted { ($0["startedAt"], $0["actionID"]) < ($1["startedAt"], $1["actionID"]) }
         var links = [String: String]()
-        var open = pending(here, device: device, action: "test") != nil
+        var open = pending(here, device: device, action: "test") != nil || X1ResultCopy.blocked(here)
         // A previously ended launch cannot resolve a later intent, even after a clock jump.
         let intents = here.filter { $0.kind == "checkpoint" && $0["action"] == "test" }.map(\.id)
         func ordered(_ earlier: X1Event, _ later: X1Event) -> Bool {
