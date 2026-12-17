@@ -114,7 +114,7 @@ public enum X1CLIPipeline {
                 try check()
                 let build = try VerifyAppleEvidence.attach(
                     run, store: store, target: target, device: device, log: path, dd: dd,
-                    exit: status, cliReceipt: receipt.id, plans: tools.plans)
+                    exit: status, cliReceipt: receipt.id, read: tools.read, plans: tools.plans)
                 guard build["status"] == "accepted" else { throw VerifyError.invalidInput(build["reason"]) }
                 tools.report(build["script"])
                 stage = "preflight"
@@ -167,7 +167,7 @@ public enum X1CLIPipeline {
                 cli: [
                     "path": bundle.path, "logPath": logPath.path,
                     "command": args.map(X1RunSetup.quote).joined(separator: " "),
-                ])
+                ], read: tools.read)
             guard let intent = try store.events(run).first(where: { $0.id == intentID }) else {
                 throw VerifyError.store("lost test intent")
             }
