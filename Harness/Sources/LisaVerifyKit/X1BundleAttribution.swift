@@ -34,14 +34,22 @@ public enum X1BundleAttribution {
 
     public static func copyMessage(_ events: [X1Event], device: String) throws -> String? {
         let here = events.filter { $0.device == device }
-        let copies = try X1ResultCopy.recorded(here)
+        let items = try X1ResultCopy.statuses(here)
+        let copies = items.map(\.copy)
         guard !copies.isEmpty else { return nil }
         let sources = Set(copies.map(\.source)).sorted().joined(separator: ", ")
-        let state = X1ResultCopy.blocker(here)
-        let status = state.map { "Blocked (\($0["reason"]))" } ?? "Verified"
         let noun = copies.count == 1 ? "copy" : "copies"
+        if items.contains(where: { $0.state != "verified" }) {
+            let detail = items.map { "\($0.copy.source) \($0.state) (\($0.reason))" }.joined(separator: ", ")
+            let advice =
+                items.contains(where: { $0.state == "invalid" })
+                ? "Permanent block. Preserve diagnostics and start a fresh try."
+                : X1ResultCopy.blocked(here) ? "Stop. Restore access and run report." : "Copy integrity clear."
+            return
+                "\(device) · \(copies.count) historical \(noun) · \(detail). No additional action or credit. \(advice)"
+        }
         return
-            "\(status) \(copies.count) pre-existing result \(noun) from \(sources). No \(device) action or verification credit attributed to \(copies.count == 1 ? "this copy" : "these copies")."
+            "Verified \(copies.count) pre-existing result \(noun) from \(sources). No \(device) action or verification credit attributed to \(copies.count == 1 ? "this copy" : "these copies")."
     }
 
     @discardableResult
@@ -56,9 +64,13 @@ public enum X1BundleAttribution {
         let folder = try X1RunSetup.deviceFolder(run, device: device)
         try auditCopies(run, store: store, read: read)
         let events = try store.events(run)
-        guard !X1ResultCopy.blocked(events) else {
-            throw VerifyError.store("result integrity unresolved. No checkpoint issued. Preserve diagnostics")
+        func requireIntegrity(_ history: [X1Event]) throws {
+            if let failure = X1ResultCopy.blocker(history) {
+                let explanation = try copyMessage(history, device: failure.device) ?? "Preserve diagnostics."
+                throw VerifyError.store("result integrity unresolved. No checkpoint issued. " + explanation)
+            }
         }
+        try requireIntegrity(events)
         guard pending(events, device: device, action: action) == nil else {
             throw VerifyError.store("another action is pending")
         }
@@ -92,6 +104,8 @@ public enum X1BundleAttribution {
                 && events.contains { $0.device == device && $0.kind == "installed" && $0["token"] == prior }
             values["token"] = try X1InstallationQualification.issue(run, store: store, device: device, replace: rotate)
         }
+        try X1ResultCopy.audit(run, store: store, filesystemOnly: true)
+        try requireIntegrity(store.events(run))
         let item = X1Event("checkpoint", device: device, values)
         try store.append(item, to: run)
         return item.id
@@ -110,7 +124,7 @@ public enum X1BundleAttribution {
         let here = events.filter { $0.device == device }
         let monitored =
             X1ResultCopy.blocked(events) ? try X1ResultCopy.recorded(events).flatMap { [$0.path, $0.original] } : []
-        let copies = try X1ResultCopy.recorded(here)
+        let copies = try X1ResultCopy.statuses(here)
         let old = here.filter { $0.kind == "discovery" }
         let current = try inventory(build, monitored: monitored)
         for path in Set(old.map { $0["path"] }).union(current.keys).sorted() {
@@ -118,7 +132,10 @@ public enum X1BundleAttribution {
             let inaccessible = current[path] == "unavailable"
             let version = inaccessible ? prior?["version"] ?? "unavailable" : current[path] ?? "absent"
             // Preserve the before-test inventory, but never evaluate an admitted version as a local action.
-            if copies.contains(where: { $0.path == path && (inaccessible || $0.version == version) }) { continue }
+            let historical = copies.first { $0.copy.path == path }
+            if let historical, inaccessible || (!historical.retired && historical.copy.version == version) {
+                continue
+            }
             let key = content(version)
             var facts = [String: String]()
             if inaccessible {
@@ -131,6 +148,8 @@ public enum X1BundleAttribution {
             facts["version"] = version
             facts["digest"] = key
             facts["path"] = path
+            // Read any real reappearance, including an apparent restoration of the old inode.
+            if historical?.retired == true { facts["replaced"] = "true" }
             if let prior,
                 version == "absent"
                     || prior["version"].split(separator: "|").first != version.split(separator: "|").first
@@ -222,7 +241,15 @@ public enum X1BundleAttribution {
         let before =
             try pending.map { try JSONDecoder().decode([String: String].self, from: Data($0["before"].utf8)) } ?? [:]
         let added = Set(inventoryNow.keys).subtracting(before.keys)
-        let stable = before.allSatisfy { inventoryNow[$0.key] == $0.value }
+        let copies = try X1ResultCopy.statuses(events)
+        let stable =
+            !X1ResultCopy.blocked(events) && !copies.contains { added.contains($0.copy.path) }
+            && before.allSatisfy { path, version in
+                if let current = inventoryNow[path] { return current == version }
+                return copies.contains {
+                    $0.state == "retired" && $0.copy.path == path && $0.copy.version == version
+                }
+            }
         let records = events.filter { $0.kind == "smoke" }
         let intents = events.filter { $0.kind == "checkpoint" && $0["action"] == "test" }
         let window = pending?["source"] == "window" ? pending : nil
@@ -317,6 +344,15 @@ public enum X1BundleAttribution {
         case .all: break
         }
 
+        // Keep a lone new pass discoverable until the original can be verified. Never defer adverse evidence.
+        if window != nil, X1ResultCopy.blocker(events)?["state"] == "unavailable",
+            candidates.count == 1, let candidate = candidates.first, candidate["outcome"] == "passed",
+            added.count == 1, added.contains(candidate["path"]), association(candidate["path"]) == nil
+        {
+            throw VerifyError.store(
+                "historical evidence unavailable. Checkpoint remains open. Restore access, run report and repeat ingestion only"
+            )
+        }
         for d in candidates {
             var facts = d.values
             let path = d["path"]
