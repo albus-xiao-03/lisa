@@ -855,6 +855,8 @@ public struct VerifyX1Credit {
             }
             return row
         }
+        let copies = (try? X1ResultCopy.recorded(here)) ?? []
+        let integrity = X1ResultCopy.blocker(here)
         let uncredited = results.filter { r in
             r.platform == X1InstallationQualification.platforms[d] && !matches(r, d, q.current)
         }.map { record -> [String: String] in
@@ -874,7 +876,12 @@ public struct VerifyX1Credit {
         }
         return [
             "e2": e2, "builds": builds, "permission": permissions, "uncreditedRecords": uncredited,
-            "smoke": ["verdict": summary.verdict, "unreadBundles": summary.unread, "runs": actions] as X1Object,
+            "smoke": [
+                "verdict": summary.verdict, "unreadBundles": summary.unread, "runs": actions,
+                "historicalCopies": copies.map { ["source": $0.source, "bundle": $0.smokeID] },
+                "copyIntegrity": copies.isEmpty ? "none" : integrity?["state"] ?? "verified",
+                "copyReason": integrity?["reason"] ?? "",
+            ] as X1Object,
         ]
     }
 
