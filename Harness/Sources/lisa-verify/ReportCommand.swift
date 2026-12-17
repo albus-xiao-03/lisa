@@ -44,7 +44,13 @@ struct ReportCommand: ParsableCommand {
                 }
                 try ReadXcresultCommand.scan(run, store: store)
                 let action = beforeTest == nil ? "build" : "test"
-                let id = try X1BundleAttribution.checkpoint(run, store: store, device: device, action: action)
+                let id = try X1BundleAttribution.checkpoint(
+                    run, store: store, device: device, action: action, read: ReadXcresultCommand.read)
+                if action == "build",
+                    let message = try X1BundleAttribution.copyMessage(store.events(run), device: device)
+                {
+                    print(message)
+                }
                 print("Pending \(device) \(action) checkpoint \(id)")
                 return
             }
