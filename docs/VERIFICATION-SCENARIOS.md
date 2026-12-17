@@ -333,6 +333,32 @@ The resolver (`0e9a36423daf`), UI (`84ef495c54df`) and manifest reader (`e2d6dff
 
 **[Apple, open]** Require a fresh owner try with the corrected commit. Confirm actual accessibility content and navigation, XCTest retention, xcresulttool export and ingestion on Mac, iPhone and iPad. Keep historical evidence and all X1 qualification gates separate. The owner report supports amendment 1 for the observed Mac export only.
 
+### M1-8g X1 Attempt 3 Try 5 and D-78 amendment 3 (2026-12-17)
+
+**[Owner observation]** At `172292f9cd09fb7c492905fb74f064f5aefa7aea` the owner reported an accepted iPhone build, ready preflight, matching runtime and expansion evidence, an ingested smoke pass, installed comparison and diagnostic import. Before the first iPad build its prepared DerivedData already held a separate 38-file copy matching the recorded iPhone result. The iPad checkpoint was refused. No iPad build or smoke verdict followed. Keep Try 5 intact. The copy mechanism is unknown.
+
+**[Linux-run, synthetic]** Codex exercised the production evaluator, command methods, store, discovery, adjudication, qualification and return paths on Debian x86_64 with Swift 6.4.2. Git setup, Apple tools, signing, installation and device records were simulated. The original refused the copy and recorded no iPad checkpoint. An unclassified copy introduced after a separate build produced a wrong-destination discovery. With the [amendment](../plans/R2m-fix1-amendment3.md), the exact single-copy reproduction admitted the iPad checkpoint. A new process reopened the store and held the action on a reader outage. Verified rereads allowed the independent iPad action. Both real fixture actions had their own test checkpoint, passed after separate E-2 evidence and remained distinct across repeated reports. A later change blocked qualification. The three-device case also exercised publication.
+
+| Executed cases | Observed outcomes |
+|---|---|
+| AM3-01–06 | Empty and ordinary indexing layouts admitted. Three historical copies including two of the iPhone action and one Mac result admitted without extra runs. |
+| AM3-07–14 | Existing app, test-run file, mixed artifacts, unrelated filename match, altered bytes, conflicting action and equal-size, equal-time substitution refused without a checkpoint. |
+| AM3-15–24 | Foreign run, try or commit, absent association, discovery alone, adverse or unresolved source, lost or replaced source, differing destination, configuration, runner, plan, selection or attachments, unreadable result, competing ownership, previous same-device result and tree edits refused. |
+| AM3-25–28 | Link, redirected ancestor, hard link, FIFO and type changes refused. Source and candidate mutations injected during the reader call prevented admission. Reopening preserved the association. |
+| AM3-29–36 | Change, loss, identical replacement and restoration remained blocking. A later copy produced ordinary mismatch evidence. Direct and per-project roots remained monitored outside the resolved product root. Repeated scans left the journal and generation stable. |
+| AM3-37–45 | Copies alone or explicit selection left the pending test intact. Only the independent output matched. Failure, crash, wrong build, absent runtime attachment, competing outputs, absence, truncated-output reconciliation, strictly later resolution and subsequent adverse discovery retained their distinct outcomes. |
+| AM3-46–48 | A synthetic current set became superseded after modification. Fresh publication was blocked and scoped diagnostic exports passed alias and canary checks. Normal, interrupted and recovered CLI paths retained one build. A prepared destination refused CLI entry before execution. |
+| AM3-49 | The preceding amendments retained their outcomes in the regression pass below. |
+| AM3-50 | All three simulated devices reached separate E-2 and smoke PASS with three genuine actions and no duplicate credit. No N-1, E-1 or owner conclusion follows. |
+
+**Controls and recovery.** The unchanged controls passed. Three isolated mutations of production Swift were caught for accepting conflicting action identity, limiting the correction to admission and suppressing a genuine crash. A permission outage on an original file initially looked like disappearance. After correction, source file and copied directory outages withheld credit, diagnostics remained available and access restoration recovered without a false replacement. A parent changed to a file stayed blocking.
+
+**Regression sequence.** The integrated v3 pass included the build, preflight and smoke suite (311 checks including S4–S20), 88 amendment 1 scenarios, six public CLI cases, amendment 2's XCTest spy and downstream checks, setup and blocked-window recovery. Linux exclusive-rename controls exercised collisions, interruption, generation drift, membership changes and fresh publication. The final v4 adjustment was confined to unavailable paths and ancestor types in the inventory and attribution files. The debug build with tests, strict harness lint, R1 (376 tests in 66 suites), S-24 (9/9), full AM3 driver, separate replay, permission tests, three mutations and C2 (48 command forms) passed on the final implementation. The earlier full legacy drivers ran before that last adjustment.
+
+**Evidence.** Under `.tmp/r2/20261215-r2-5e44/x1/amendment3/` see `checks.txt`, `before-1.log`, `all4.log`, `replay4.log`, `outage4.log`, `mut4.log` and the regression logs. The driver, log and version index `manifest.sha256` has SHA-256 `5ccf01d161d7caad18fedc1e8432ab098018f5f1480aaf964f055b7cc4e368c7`. Source commits run from `085a4ff9e584` through `ff2d99f4a246`. No persistent test targets were added.
+
+**[Apple, open]** Verify the real destination transition, filesystem layout and stability, independent xcresulttool reads and attachments, signing, installation, E-2 and smoke on all three devices and Mac publication. Use a fresh try at the corrected commit. Do not stage a copy by hand. If the condition does not recur, report it as unobserved.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
