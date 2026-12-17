@@ -19,11 +19,15 @@ struct AttachBuildCommand: ParsableCommand {
         }
     }
 
-    func attach(_ run: VerifyRun, store: VerifyRunStore, plans: () -> String) throws {
+    func attach(
+        _ run: VerifyRun, store: VerifyRunStore, read: X1BundleAttribution.Reader = ReadXcresultCommand.read,
+        plans: () -> String
+    ) throws {
         let target = try X1LaunchTarget(caseID: caseID)
         let result = try VerifyAppleEvidence.attach(
             run, store: store, target: target, device: device,
-            log: URL(fileURLWithPath: log), dd: URL(fileURLWithPath: derivedData), exit: exitStatus, plans: plans)
+            log: URL(fileURLWithPath: log), dd: URL(fileURLWithPath: derivedData), exit: exitStatus, read: read,
+            plans: plans)
         print(
             "Build checkpoint consumed. \(result["attribution"]), destination \(result["destination"]), \(result["class"])."
         )
