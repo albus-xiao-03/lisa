@@ -125,13 +125,17 @@ public struct X1InstallationQualification: Sendable {
         qualifiedIDs = identities
         qualified = valid
         disputed = conflict
-        releasable = intact && mayRelease && ready && !conflict
+        let copiesBlocked = X1ResultCopy.blocked(all)
+        releasable = !copiesBlocked && intact && mayRelease && ready && !conflict
         if fail {
             verdict = "FAIL"
             reason = "attributed compile, link or self-check failure"
         } else if !intact || conflict {
             verdict = "evidence mismatch"
             reason = intact ? "disputed installation or product" : "broken installation journal"
+        } else if copiesBlocked {
+            verdict = "waiting"
+            reason = "historical result integrity unresolved"
         } else if ready, let latest, valid[latest] != nil {
             verdict = "PASS"
             reason = "current installation qualified"
