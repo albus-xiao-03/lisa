@@ -50,6 +50,7 @@ enum HarnessInfo {
         }
         let clean = try X1TestPlanWatch.sample(run, store: store)
         try X1RunSetup.bind(run, store: store)
+        try X1BundleAttribution.auditCopies(run, store: store, read: ReadXcresultCommand.read)
         guard clean else {
             throw VerifyError.store("checkout evidence invalid. Preserve diagnostics and start a new try")
         }
