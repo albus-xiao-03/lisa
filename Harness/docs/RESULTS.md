@@ -71,6 +71,14 @@ The scoped return keeps the build status and a redacted reason, including accept
 
 Within an issuance an eligible FAIL outranks PASS. New issuances supersede ordinary outcomes in their own scope immediately, including when no evidence has arrived. Historical decisive failures, confirmed B cleanup defects and applicable platform violations remain visible. Unqualified or unsupported records earn no positive credit. A note from `observe` cannot change that verdict.
 
+### Historical copies at a destination change
+
+Under [D-78 amendment 3](../../plans/R2m-fix1-amendment3.md) the first window build checkpoint can bind pre-existing result copies under direct or per-project `dd/Logs/Test`. In Try 5 the same recorded iPhone result appeared under iPad DerivedData. The mechanism is unknown. The check uses the original run, try, commit, other destination, accepted build, test checkpoint, discovery and ingested pass. Both physically distinct trees must remain stable with identical relative inventories and bytes. The reader verifies each against **the source build**, including action, destination, plan, selection and all three attachments. A filename or hash alone proves no ownership. This check gives neither device new credit and never substitutes for installation qualification.
+
+The private checkpoint retains each pair of paths and filesystem versions. The device smoke section exposes only `historicalCopies` with source category and scoped original bundle alias, `copyIntegrity` and a safe `copyReason`. The before-test snapshot includes each copy. Only the exact admitted version is excluded from destination discovery. Later arrivals follow ordinary rules, including wrong-device and delayed failure checks. A copy cannot resolve an incident.
+
+Reports and exports rescan. A tool outage holds dependent qualification until a successful recheck. Confirmed loss, change, replacement, unsafe location or conflicting attribution stays blocking in this try. Both conditions supersede earlier sets and prevent new publication while blocked. Keep diagnostics and follow [§9.5](SETUP-APPLE.md#95-at-the-end-of-a-try). An unchanged scan creates no new copy event.
+
 ### Smoke evidence and recovery
 
 [D-78 amendment 2](../../plans/R2m-fix1-amendment2.md) separates runtime extraction from build attachment and preflight. After navigation to Results, XCTest waits up to five seconds for the designated static text. It requires exactly one `buildIdentityText` and reads its label and string value. One or both must supply the same full hyphenated action UUID, 40-hex commit and 64-hex fingerprint separated by single ASCII spaces. Empty or absent companions are allowed. The only other permitted text is the exact visible caption with all three matching 12-character prefixes. Missing or ambiguous elements, unavailable text, malformed payloads and conflicts have separate failure messages.
