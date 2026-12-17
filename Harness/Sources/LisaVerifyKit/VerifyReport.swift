@@ -194,6 +194,8 @@ extension VerifyReport {
     }
 
     public static func x1(_ run: VerifyRun, store: VerifyRunStore, cases: [VerifyCase]) throws -> String {
+        // Only the current run is locked. Sibling projections below read immutable history.
+        try X1ResultCopy.audit(run, store: store, filesystemOnly: true)
         let credit = try VerifyX1Credit(run: run, store: store, cases: cases)
         let summary = credit.evaluate()
         let n1 = summary.object("n1")
