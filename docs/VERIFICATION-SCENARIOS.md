@@ -385,6 +385,50 @@ The Linux debug build, strict shared-source lint, R1 (376 tests in 66 suites), S
 
 **Apple, open.** Use the full handoff revision in a fresh try. Verify Apple SDK compilation, runner idiom, direct queries, branch identity and hit testing, one actual activation, A-9 selection, A-10 header and fields, complete identity extraction and A-16 retention and ingestion. Verify installation and E-2 on all three devices. No simulator or physical run here.
 
+### M1-8i X1 Attempt 3 Try 8 and D-78 amendment 5 (2026-12-17)
+
+**Baseline and observation.** The owner tested `bd29b84a4244e984760b92e2039d451ba95b7234`. Physical iPad smoke including amendment 4 and the iPhone smoke passed. Both installed comparisons and E-2 imports succeeded. The Mac attached and reached application readiness. The old rule permanently blocked a missing iPad copy on Mac despite intact originals. No Mac test checkpoint or smoke result followed from the refusal. No historical reinterpretation. [Amendment 5](../plans/R2m-fix1-amendment5.md) changes only eligible redundant disappearance. See D-78.
+
+**Execution.** Codex used Debian 13 x86_64, Swift 6.4.2, real temporary files and the production Swift readers, commands, qualification, journal, report, export and publication logic. Apple result data, signing, device responses, runtime evidence, Git bindings, XCUITest and exclusive publication primitive were simulated. The Try 8 fixture moved only its generated redundant bundle out of the observed slot. The original binary reported installation 1 with unresolved integrity, permanently invalidated copy 0 and refused the Mac test checkpoint. On the correction through `d8a4e89b5269` the iPad copy on Mac retired. The iPhone copy on Mac and iPad copy on iPhone stayed verified. The same Mac issuance became eligible. Exactly three genuine smoke actions qualified with independent synthetic installation evidence. Four members validated and restoration invalidated the set. No N-1, E-1 or owner credit.
+
+| Cases | Observed outcome |
+|---|---|
+| AM5-01–10 | Normal and present states unchanged. Single, mixed and multiple disappearances handled independently. Loss during admission refused. No invented admission. Duplicate reference blocked. |
+| AM5-11–22 | Original loss, replacement, modification and attribution contradictions blocked even with surviving copies. Unavailable interpretation held until restored. |
+| AM5-23–38 | Confirmed missing leaf retired. Empty, partial, changed, redirected, wrong-type and substituted objects and concurrent content changes blocked. Permission denial and a separately injected listing failure withheld. Generic change gave no exemption. |
+| AM5-39–52 | New-process replay, interrupted reader, both audit orders, repeated scans, restoration, reuse, mixed invalidity, legacy invalidation and recovery passed. |
+| AM5-53–65 | Only an exact copy delta allowed. Kept pending, explicit refusal, no-bundle, reconciliation, chronology, ambiguity, failure, crash, mismatch and late discovery outcomes. |
+| AM5-66–74, 80 | One current token, three independent passes, obsolete set superseded, mid-write race refused, stable republication current, blocked diagnostics available and canaries absent. |
+| AM5-75–79 | Amendment 1’s 88 attachments and six public CLI cases, amendment 2 UI and ingestion, amendment 3 including loss of the original, restart, CLI recovery and Try 5, amendment 4’s 67 UI cases, exact inventory and downstream cases passed. No earlier regression expectation edited. The Try 8 driver alone compares the superseded redundant-loss policy to retirement. |
+
+**Controls.** The driver checks 68 numbered cases directly, seven more in Try 8 and five by prior suites. Seventeen additional cases covered sibling writes, retired-path outages, interrupted journal, expansion conflict, reuse during an outage, permanent precedence, delayed pass ingestion, immediate failures, other inventory losses, read-only sibling history and exact counts. Ten isolated mutations were caught for missing parents, generic change, original loss, partial deletion, replaced parents, clearing invalidity, reuse, hiding failure, ambiguous attribution and stale publication. The first admission-race fixture missed its callback because directory URLs differed. It now compares paths. Two extra tests exposed spurious discovery on an inaccessible retired path and permanent invalidation for a sibling write. Both now hold until a full recheck. Two test mutations initially failed to compile and the ambiguity mutation tripped an earlier assertion than the script expected. Corrected the test tooling and confirmed detection.
+
+**Commands and evidence.** From the project root use `X=.tmp/r2/20261215-r2-5e44/x1`, `T=$X/amendment5`, `H=$X/amendment3`, `F=$X/amendment4`, `S=$(realpath .build/r2-replay)`, `P=$S/debug`, `B=$S/am5-compiler`. Scripts use exported absolute paths, prior suite directories, the CLI sources and the existing build volume for compiler and generated runtime output. The write-once evidence names below identify actual runs. Use fresh names for any later replay.
+
+```sh
+BASELINE=yes bash "$T/run.sh" original "$H/Fixture2.swift" "$T/Pair.swift" "$T/Try.swift"
+swift build --scratch-path "$S" --build-tests --only-use-versions-from-resolved-file -j 8
+swift-format lint --strict "${files[@]}"
+swift test --skip-build --scratch-path "$S" --only-use-versions-from-resolved-file
+"$P/lisa-verify" run --mode fixture --home "$B/runtime/s24"
+bash "$T/final.sh"
+JOBS=93,94,96,97,95 bash "$T/run.sh" extra5 "$H/Fixture2.swift" "$T/Pair.swift" "$T/Cases6.swift"
+python3 -B "$T/mut2.py" neg
+python3 -B "$T/mut3.py" caught 64
+python3 -B "$T/enumeration.py" listing
+bash "$T/old.sh" final
+bash "$T/platform2.sh" final
+python3 -B "$T/public/cli.py" "$B/runtime/public"
+bash -n Harness/scripts/x1-start-try.sh
+python3 -B "$X/handbook/c2-2.py" "$P/lisa-verify" "$T/c2"
+python3 -B "$X/dry2.py" "$T/dry"
+python3 -B "$T/evidence.py"
+```
+
+`files` comprised the eight paths in `v3.sha`. Debug build, strict lint, 376 tests in 66 suites, S-24 (9/9), 311 parent build/preflight/smoke checks, C2 (54 command forms and 24 X1 entries), K3 synthetic registration and rejection passed. See `original.gz`, `corrected.gz`, `final*.gz`, `extra4.gz`, `extra5.gz`, `mut*.gz`, `listing.gz`, `checks.log` and `manifest.sha256` (SHA-256 `6f0dbb28a882488997a060fdf1587d658fde3fdab64c58ceaf74ed8e922d4ea3`). The manifest covers 237 verification files before recording this entry.
+
+**Outstanding.** No Darwin build, Xcode, simulator or device operation here. Confirm the corrected revision on all three destinations in a fresh run. Record any natural retirement or its absence. No manual reproduction. A-14 remains open.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
