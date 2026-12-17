@@ -1314,6 +1314,14 @@ The owner authorized [amendment 2](../plans/R2m-fix1-amendment2.md) at `a9f4074d
 
 Require exactly one identified static text after the bounded wait. Resolve a complete payload from its label and string value alone. Every nonempty string must agree exactly with that payload or its recognized visible caption. Keep one original full string with `.keepAlways`, with no repair or trimming through ingestion. Preserve independent exact comparison to the accepted action, commit and fingerprint and both expansion checks. Failure diagnostics stay private. M1-8f records Linux evidence and the remaining owner checks. No historical credit or general development authorization follows.
 
+### D-78 amendment 3 — Pre-build copies of recorded smoke actions (2026-12-17)
+
+The owner authorized [amendment 3](../plans/R2m-fix1-amendment3.md) (`dbc1851e2d77`, dated 2026-12-16) for the X1 harness. In Attempt 3 Try 5 a distinct copy of the recorded iPhone result occupied the new iPad DerivedData before its first build. A-14 remains open for the actual Xcode transition, including the origin of the copy. Do not infer ownership from that timing.
+
+Only the initial window build checkpoint may bind a copy. Under the run lock, require one original passed, checkpointed, ingested app-build action from a different destination in this run, try and revision. Require the unchanged source, distinct stable directory identities, equal complete tree digests and independent matching interpretations against the accepted original build. Keep each binding inside that checkpoint. Existing products, test-run artifacts, unverified results and competing actions still block admission. Installation and E-2 remain separate.
+
+Preserve the copies in before-test inventories. Exclude only the recorded locations and versions from new destination actions. They earn no credit and consume no test intent. Revalidate both sides through publication, retaining confirmed changes and disputes even after restoration. Unavailability holds qualification until verified again. Preserve actual failures and allow redacted diagnostics while blocked. See M1-8g and the [owner sheet](../Harness/docs/SETUP-APPLE.md) §9.
+
 ## D-79 — X1 proof evidence, coverage and closeout (R2 M1, §§8.7, 8.9.3, 10.5–10.6, 10.8–10.9)
 
 Adopt [R2m-fix1 revision 17](../plans/R2m-fix1.md) §4 D-79 and §§11–12 for the proof and harness. They refine D-54. An owner's selected scenario or a local aggregate alone cannot establish paired behavior, exercised conditions or complete measurements. The following numbers match D-79 in that revision.
