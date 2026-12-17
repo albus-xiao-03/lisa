@@ -34,7 +34,7 @@ Prefix each CLI form with `swift run lisa-verify`. Replace placeholders, quote p
 | `record-generation <run-id>` | Start script only, after XcodeGen and before ready |
 | `x1-status --try <folder> [--env-path]` | From a trusted matching checkout check activation, recover missing activation for a complete setup or obtain a diagnostic route. The script uses `--env-path` for the validated path alone. |
 | `report <run-id> --prepare-window <d> --try <folder>` | Reserve a fresh window destination folder and print its DerivedData path |
-| `report <run-id> --before-build <d>` | Checkpoint the next window Build For Testing |
+| `report <run-id> --before-build <d>` | Inspect the fresh destination before Build For Testing. A verified historical copy earns no credit. Require the pending checkpoint for this device. On refusal keep DerivedData intact and follow [§9.2](docs/SETUP-APPLE.md#92-qualify-my-mac-then-the-iphone-then-the-ipad). |
 | `attach-build <run-id> <build-case> --log <file> --derived-data <folder> [--device <UDID>]` | Attach this build, including a failed build log. An external hand log is input only. After success verify the printed script equals `$TRY/$D/paths.sh` before sourcing. |
 | `preflight apple --app <app> --run <run-id> --case <build-case> [--device <UDID>]` | Check accepted signed product, destination, profile and fingerprint |
 | `report <run-id> --before-test <d>` | Checkpoint the next window Test Without Building |
