@@ -1330,6 +1330,14 @@ Keep the Mac toolbar, click and value check. Require a single working convention
 
 This changes discovery, without conferring credit. Record all failed actions even when attribution to one checkpoint is ambiguous. Preserve the private diagnostic quartet. See M1-8h and [owner instructions](../Harness/docs/SETUP-APPLE.md) §§9.1–9.2. A-9, A-10, A-16 and operation of the revised query remain open on the iPad.
 
+### D-78 amendment 5 — Authority of an original after a redundant copy disappears (2026-12-17)
+
+The owner authorized [amendment 5](../plans/R2m-fix1-amendment5.md) (`45d8095e24ab`) for new X1 runs. Amendment 3 §7.2 correctly blocked Try 8 under its old rule. Requiring permanent availability of redundant evidence was a specification defect. Only the authoritative original supports the attributed action. Keep amendments 1, 2 and 4 and the rest of amendment 3.
+
+Bind both directory chains at admission. Only a stable, absent final entry under the same readable parents can retire, after rechecking the original tree, source attribution and interpreted evidence. Append a decision per build intent and copy index. A filesystem-only observation may impose a hold. Only full verification can complete retirement or lift a hold. Preserve every permanent block. Any reuse of a retired location invalidates it, including restoration of the same object. Continue reading genuine adverse results.
+
+Retirement grants no credit, consumes no action, rotates no token and never proves a no-output claim. A pending test can tolerate only that exact missing inventory version. Keep ordinary chronology and uniqueness. Any transition supersedes earlier publications. Keep private paths and identities out of returns. Try 8 remains historical. The cause and timing of disappearance remain open under A-14. No policy, transport or development decision follows.
+
 ## D-79 — X1 proof evidence, coverage and closeout (R2 M1, §§8.7, 8.9.3, 10.5–10.6, 10.8–10.9)
 
 Adopt [R2m-fix1 revision 17](../plans/R2m-fix1.md) §4 D-79 and §§11–12 for the proof and harness. They refine D-54. An owner's selected scenario or a local aggregate alone cannot establish paired behavior, exercised conditions or complete measurements. The following numbers match D-79 in that revision.
