@@ -14,6 +14,8 @@ public struct VerifyX1Return {
 
     public init(_ run: VerifyRun, store: VerifyRunStore, cases: [VerifyCase], tryRoot: String? = nil) throws {
         guard run.isX1 else { throw VerifyError.store("requires an owner X1 run") }
+        // Only the current run is locked. Sibling projections below read immutable history.
+        try X1ResultCopy.audit(run, store: store, filesystemOnly: true)
         let credit = try VerifyX1Credit(run: run, store: store, cases: cases)
         self.credit = credit
         let folder = run.x1.map { URL(fileURLWithPath: $0.folder) }
