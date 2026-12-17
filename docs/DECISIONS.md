@@ -1322,6 +1322,14 @@ Only the initial window build checkpoint may bind a copy. Under the run lock, re
 
 Preserve the copies in before-test inventories. Exclude only the recorded locations and versions from new destination actions. They earn no credit and consume no test intent. Revalidate both sides through publication, retaining confirmed changes and disputes even after restoration. Unavailability holds qualification until verified again. Preserve actual failures and allow redacted diagnostics while blocked. See M1-8g and the [owner sheet](../Harness/docs/SETUP-APPLE.md) §9.
 
+### D-78 amendment 4 — Logical Results navigation (2026-12-17)
+
+The owner authorized [amendment 4](../plans/R2m-fix1-amendment4.md) (`1c04c9cfe150`) for X1 only. Attempt 3 Try 6 disproved A-11 for the observed physical iPad. Four sibling button branches appeared outside any tab bar. Execute revision 17 §15’s hierarchy contingency in the watched smoke test. Keep the two methods, all functional assertions, the existing proof UI and amendments 1–3.
+
+Keep the Mac toolbar, click and value check. Require a single working conventional bar when present on mobile. Only the iPad idiom without a bar may use a generic container. Count direct sibling branches, one per exact area with one selected destination. Reject competing groups and unaccounted buttons. A single direct nested button may represent its parent only with agreeing label, identifier, overlapping frame and consistent selection. No deeper button ownership is inferred. Choose the enabled, hittable outer Results button first, otherwise its verified child. Tap once. Reacquire mobile controls within a bounded wait and require the same presentation and area identifiers with positive Results selection. Independently check the header, both fields, runtime payload and expansion.
+
+This changes discovery, without conferring credit. Record all failed actions even when attribution to one checkpoint is ambiguous. Preserve the private diagnostic quartet. See M1-8h and [owner instructions](../Harness/docs/SETUP-APPLE.md) §§9.1–9.2. A-9, A-10, A-16 and operation of the revised query remain open on the iPad.
+
 ## D-79 — X1 proof evidence, coverage and closeout (R2 M1, §§8.7, 8.9.3, 10.5–10.6, 10.8–10.9)
 
 Adopt [R2m-fix1 revision 17](../plans/R2m-fix1.md) §4 D-79 and §§11–12 for the proof and harness. They refine D-54. An owner's selected scenario or a local aggregate alone cannot establish paired behavior, exercised conditions or complete measurements. The following numbers match D-79 in that revision.
