@@ -359,6 +359,32 @@ The resolver (`0e9a36423daf`), UI (`84ef495c54df`) and manifest reader (`e2d6dff
 
 **[Apple, open]** Verify the real destination transition, filesystem layout and stability, independent xcresulttool reads and attachments, signing, installation, E-2 and smoke on all three devices and Mac publication. Use a fresh try at the corrected commit. Do not stage a copy by hand. If the condition does not recur, report it as unobserved.
 
+### M1-8h X1 Attempt 3 Try 6 and D-78 amendment 4 (2026-12-17)
+
+**Owner observation.** At `ddb70f1e554bce468c6ec3da56812bcd1c2a71d1` the owner reported accepted iPad build, ready preflight, banner and expansion success. Three physical iPad executions failed in the same mobile navigation query. The hierarchy had four sibling button pairs and no tab bar. A-11 failed for this presentation. There was a separate recognized iPhone copy, one iPad test checkpoint and no established ingestion of the three failures. No conclusion about post-tap behavior, runtime identity, product failure or X1 acceptance follows. Preserve Try 6.
+
+**Linux, synthetic accessibility and production evidence paths.** Codex ran Swift 6.4.2 on Debian 13 x86_64. The original source with synthetic XCTest reproduced the four missing areas and zero Results candidates. The same fixture exercised the corrected watched source at `e276620446200bb810c8708993a3aae997e63f02`. UIKit idiom, structured queries, frames, activation, selection updates, accessibility values, Apple tools and device facts were simulated. The Mac branch was selected for a separate Linux build. The combined driver renamed the original and Mac classes to link them alongside the corrected mobile test. Actual smoke methods produced the attachment strings. The driver supplied synthetic exports and result metadata to the production reader, store, evaluator and report and return paths.
+
+| Cases in [amendment 4](../plans/R2m-fix1-amendment4.md) | Executed result |
+|---|---|
+| AM4-01–10 | Mac toolbar, conventional phone and tablet, flat and nested iPad groups, geometry variations and unrelated controls passed. No presentation failed. |
+| AM4-11–24 | Each missing area, independent duplicate, competing group, ordinary buttons without selection, contradictory child, shared frames or identifiers and broken conventional bars failed. A single paired branch counted once. An outside Results button was excluded. |
+| AM4-25–36 | Exactly one click or tap. Outer or inner alone worked, both preferred outer. Neither or ambiguous failed before activation. Rebuilt and delayed selection passed. Stuck and timeout failed. |
+| AM4-37–48 | Independent selection, header, both fields, banner, exact identity and expansion checks distinguished each omission or conflict. Value-only identity and complete execution passed. |
+| AM4-49–53 | Three exact mandatory attachments, private quartet on early and later failures, structured pre/post inventory and retention before add passed. Static method comparison found the original two methods and verifier names. |
+| AM4-54–55 | A real assertion path in the spy failed selection despite matching attachments. The reader retained failure. A complete wrong runtime fingerprint produced mismatch. |
+| AM4-56–58 | The preceding suites passed as detailed below. |
+| AM4-59 | Three original failures ingested as distinct, unbound iPad actions with FAIL, one pending checkpoint and unchanged iPhone PASS. Repeat ingestion added nothing. |
+| AM4-60 | Independent Mac, iPhone and iPad smoke actions reached PASS after separate synthetic installation and E-2, with no extra credit for the iPhone copy. Report and redacted projections agreed. No N-1 or E-1 conclusion. |
+
+**Controls and regressions.** All 52 UI cases and 15 boundary cases passed. Review tightened sibling accounting, selection sampling and operability before the final pass. Nine isolated source mutations were caught against passing controls. They used global buttons, first group only, label or frame merging, a second tap, omitted selection, content in place of selection, omitted runtime attachment and lost hierarchy diagnostics. A separate timer check observed delayed success and the five-second no-selection bound. The initial syntax-only frontend invocation omitted Swift 6 regular expression mode and rejected the existing identity literals. With the target language and regex switches both conditional branches parsed. No Apple SDK type-check occurred.
+
+The Linux debug build, strict shared-source lint, R1 (376 tests in 66 suites), S-24 (9/9), build/preflight/smoke driver (311 checks), amendment 1 (88 scenarios and six public CLI cases), amendment 2 UI and downstream suite and amendment 3 suite, restart, temporary outage and recovery passed. These include failure and crash precedence, delayed evidence, scope and canary checks and publication invalidation. C2 checked 51 command forms against parser metadata and eight shell blocks.
+
+**Evidence.** Under `.tmp/r2/20261215-r2-5e44/x1/amendment4/` see `checks.txt`, `before2.log`, `cases-final.log`, `static.log`, `mut-final.log`, `end.log`, `additional2.log` and the regression logs. The driver, version and log manifest `manifest.sha256` has SHA-256 `8055f7a4d3bdfa339ca15acc9139f7a089ca33329135437a94bdde90e22f2d78`. The existing build volume held compiler and program-generated runtime output. No historical owner data was used.
+
+**Apple, open.** Use the full handoff revision in a fresh try. Verify Apple SDK compilation, runner idiom, direct queries, branch identity and hit testing, one actual activation, A-9 selection, A-10 header and fields, complete identity extraction and A-16 retention and ingestion. Verify installation and E-2 on all three devices. No simulator or physical run here.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
