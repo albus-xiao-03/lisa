@@ -8,6 +8,12 @@ if [[ $# != 2 || ! $n =~ ^[1-9][0-9]*$ || ! $sha =~ ^[0-9a-f]{40}$ ]]; then
     echo "Expected a positive try number and full lowercase commit." >&2
     exit 2
 fi
+# Hold the same shared home lock as lisa-verify from before the first ledger write.
+exec 9<"$HOME"
+/usr/bin/perl -MFcntl=:flock -e 'open(my $h, "<&=9") or die "Missing home descriptor\n"; flock($h, LOCK_SH|LOCK_NB) or die "Cleanup busy\n"'
+for marker in "$HOME"/.lisa-x1-discard-*; do
+    if [[ -e "$marker" || -L "$marker" ]]; then echo "Cleanup pending. See CLEANUP.md" >&2; exit 2; fi
+done
 main=$(pwd -P)
 root=${LISA_X1_TRY_ROOT:-$HOME/LisaVerify/x1a3}
 base=${LISA_X1_WORKTREE_ROOT:-$HOME}
