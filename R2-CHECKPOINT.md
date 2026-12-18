@@ -260,6 +260,8 @@ The first outcomes passed, so M0 needed no production fix. Every run directory a
 
 ## 6. Pending owner sessions and experiments
 
+**Attempt 3, Try 16 and amendment 6 (2026-12-18, Codex).** Baseline `1a143ce2e4eedc87c6072315b0ec584e96f84449` on feature/distributive. The owner reported a successful iPhone build, preflight, smoke pending qualification and installed match, followed by a foreign recovery or enrollment error. Exact surviving material unknown. [Amendment 6](plans/R2m-fix1-amendment6.md) recorded separately at `5851c92779be`. Cleanup implementation through `5807b6d1b048`. See D-78, D-79, M1-8j and the [owner procedure](Harness/docs/CLEANUP.md). Run `20261215-r2-5e44/x1/amendment6` covers AM6-01–80 on Linux with simulated platform effects, prior suites, 376 package tests and nine fixture cases. Apple builds, signing, persistent item handling, old Git and Xcode layouts, devices, simulators and actual disposal remain unverified. No owner qualification.
+
 **X1 Attempt 3, amendment 5 (2026-12-17, Codex).** At `bd29b84a4244` the owner reported successful physical iPad navigation, iPad and iPhone smoke passes, installation matches and E-2 imports. In Try 8 Mac preflight was ready after accepted build but the old copy policy permanently blocked its test checkpoint. The redundant iPad copy was missing on Mac. The authoritative originals remained. Preserve that record. No Mac test or ingestion is due.
 
 The owner authorized only [D-78 amendment 5](plans/R2m-fix1-amendment5.md). M1-8i records the reproduction, corrected checks through `d8a4e89b5269` and evidence at `20261215-r2-5e44/x1/amendment5`. A-14 remains open. Follow [the owner sheet](Harness/docs/SETUP-APPLE.md) §9 at the final full handoff SHA for the next unused try (9 if free). Requalify all three in the same run. Preserve originals, never manipulate copies and record whether automatic retirement occurs.
@@ -493,6 +495,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 
 ## 10. Owner action ledger
 
+**Amendment 6 (2026-12-18).** Owner authorized implementation and isolated development verification only. The owner separately approved relocation of one inactive SwiftPM module cache to the existing build volume. Codex compared all 224 entries before and after replacing only the cache path with a link. Actual owner-test data, Keychain, devices and historical evidence were not used or changed. No GitHub operation or real cleanup. Only the owner may confirm disposal.
+
 **Amendment 5.** Try 8 observations came from the owner. Only controlled synthetic fixtures were used here. Earlier invalidations stand. No owner execution, X1 credit, policy change or development resumption.
 
 **Amendment 4.** The owner supplied Try 6 observations. Codex used synthetic fixtures only. No owner environment, bundle, ledger, credentials or live service accessed. No owner tests, external publication or change of approval boundaries.
@@ -508,6 +512,8 @@ Before it, **`33b0322`** (`ReplicaStore.swift`, D-61). A full debug build with t
 No live action or external submission has been requested or performed in this run. **Owner check requested:** X1 (§6), on the owner's devices only. It involves no account, provider or real action, so the action ledger records none. Its first attempt failed at the build (reported 2026-11-26), before any device ran. Attempt 2 is requested at `795b4f3`. It ran on 2026-11-30 (§6's note of 2026-12-14).
 
 ## 11. Next steps
+
+**After amendment 6 (2026-12-18).** Pause. The owner intends to review the delivery and personally execute comprehensive decommissioning. Earlier verification handoffs below are historical. Do not resume Try 16, begin another try or continue M3 or general development. Preserve the pending Design A decisions. Await separate instructions.
 
 **After amendment 5.** Await fresh X1 owner results. General development and M3 remain paused. Keep all previous tries intact. The three Design A proposals still await separate decisions. Earlier handoffs below are historical.
 
