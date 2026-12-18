@@ -5,6 +5,8 @@ import SwiftUI
 struct ProofRootView: View {
     @Environment(ProofModel.self) private var model
 
+    @State private var help = false
+
     var body: some View {
         VStack(spacing: 0) {
             Text("PROOF ONLY — synthetic identities, never a production app")
@@ -12,6 +14,14 @@ struct ProofRootView: View {
                 .frame(maxWidth: .infinity)
                 .padding(6)
                 .background(.orange)
+            Button("Cleanup instructions") { help = true }.font(.caption)
+                .alert("Discard proof data", isPresented: $help) {
+                    Button("Close", role: .cancel) {}
+                } message: {
+                    Text(
+                        "Use lisa-verify cleanup --all on the Mac first. After confirming abandonment, quit this app and run the LisaProofCleanup scheme in Xcode. No enrollment is required."
+                    )
+                }
             if !model.message.isEmpty {
                 Text(model.message).font(.caption).padding(4)
             }
