@@ -4,6 +4,8 @@
      (nearby runs only in the foreground, plan §8.7). Documents are visible in Files so the owner can export results. -->
 <plist version="1.0">
 <dict>
+	<key>LisaProofKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)org.example.lisa.proof</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
