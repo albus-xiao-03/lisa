@@ -111,6 +111,8 @@ Expect a new **STOPPED DISCARD** confirmation and a recheck before removal. Requ
 
 ### 11. External copies and residuals
 
+The default export selection includes the ignored `OwnerTests-Results/` in the primary checkout. Older Report navigator build text needs proof target evidence. Historical test bundles require a recognized file inventory and an independent read of the X1 plan, proof runner and smoke methods. Generic filenames alone never select evidence. Tracked material, mixed contents and unknown formats require separate review. Preserve any unrelated files.
+
 Review Files, Finder, AirDrop transfers, iCloud Drive, other backups and any copies shared outside these roots. Check provenance before using the owner's normal deletion controls. Review unrecognized outputs and separately managed Xcode caches or logs. The harness does not inspect accounts, backups, arbitrary personal folders, inaccessible containers or system-managed logs. Report **UNVERIFIED** or **OWNER ACTION REQUIRED** where necessary. No provider-side credential reset is included. Privacy permissions may persist and first-use prompts may not recur.
 
 ### 12. Final independent check
