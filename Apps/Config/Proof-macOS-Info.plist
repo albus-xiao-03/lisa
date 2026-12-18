@@ -3,6 +3,8 @@
 <!-- PROOF ONLY: Lisa Proof for the Mac (X1, plan §10.6). Local network privacy applies from macOS 15 (TN3179). -->
 <plist version="1.0">
 <dict>
+	<key>LisaProofKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)org.example.lisa.proof</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
