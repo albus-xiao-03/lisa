@@ -168,7 +168,7 @@ struct CleanupInventory: Equatable {
     }
 
     mutating func exports(_ root: CleanupNode, scope: CleanupScope, tools: any CleanupPlatform, depth: Int = 0) throws {
-        if root.directory {
+        if root.directory && !root.name.hasSuffix(".xcresult") {
             guard depth < 8 else { throw CleanupNode.Issue.unsafe }
             for name in try root.names() {
                 if name.hasPrefix(".") {
@@ -178,7 +178,7 @@ struct CleanupInventory: Equatable {
                 guard let entry = try CleanupNode.find(root.path + "/" + name) else { throw CleanupNode.Issue.changed }
                 try exports(entry, scope: scope, tools: tools, depth: depth + 1)
             }
-        } else if try Self.exported(root) {
+        } else if try root.directory || Self.exported(root) || CleanupArchive.buildLog(root) {
             if root.path.hasPrefix(scope.repo + "/") {
                 let relative = String(root.path.dropFirst(scope.repo.count + 1))
                 guard relative.hasPrefix("OwnerTests-Results/"),
@@ -188,8 +188,16 @@ struct CleanupInventory: Equatable {
                     return
                 }
             }
-            add(root, "redacted exports")
-        } else if root.name.hasSuffix(".jsonl") || root.name.hasSuffix(".json") {
+            if root.directory {
+                do {
+                    for file in try CleanupArchive.bundle(root, tools: tools) {
+                        add(file, "archived proof test entries")
+                    }
+                } catch { residuals.insert("unverified historical test bundle preserved") }
+            } else {
+                add(root, "proof exports and build reports")
+            }
+        } else {
             residuals.insert("unverified external export preserved")
         }
     }
