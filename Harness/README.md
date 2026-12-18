@@ -1,5 +1,7 @@
 # Lisa owner-verification harness
 
+**Current owner operation, amendment 6.** General verification is paused. Use [the owner decommissioning guide](docs/CLEANUP.md) from the primary checkout. Start with `swift run lisa-verify cleanup --all`. App deletion alone gives no Keychain guarantee. The verification workflow below is reference material.
+
 For **X1 attempt 3** begin with [Apple setup and the owner sheet](docs/SETUP-APPLE.md). Keep this guide open as a command reference. Only the owner runs Apple or live sessions. Keep all raw data on your own devices.
 
 ## Prerequisites and first fixture run
@@ -71,7 +73,10 @@ Prefix each CLI form with `swift run lisa-verify`. Replace placeholders, quote p
 | `pair-session <case> --devices <pair> --condition <condition> [--run <id>]` | Pair outside X1 |
 | `observe <run-id> <case> --status <status> --observed "<text>" [--evidence <file>]` | Record an observation and optional evidence digest |
 | `resume <run-id>`, `retry <run-id> <case>`, `actions <run-id>`, `authorize-retry <action-id>` | Continue a run, rerun a fixture, list actions or authorize one more attempt for an ambiguous action |
-| `cleanup <run-id>` | [Remove local run data](docs/CLEANUP.md). Preserve all X1 tries and evidence. |
+| `cleanup <run-id>` | Remove one local run, confirming its ID or using single-run `--yes`. Ordinary X1 evidence preservation still applies. |
+| `cleanup --all` | Preview selected host resources and review participating destinations. See [cleanup](docs/CLEANUP.md) for historical aliases, exports and shared product selection. |
+| `cleanup --all --apply` | Confirm permanent abandonment, retain deployment support, then separately confirm host disposal with a `--cleared` declaration per destination. |
+| `cleanup --all --authorize-device <challenge>` | After host abandonment, get the response for a fresh LisaProofCleanup inspection. |
 
 ## What to share
 
