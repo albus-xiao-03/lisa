@@ -429,6 +429,129 @@ python3 -B "$T/evidence.py"
 
 **Outstanding.** No Darwin build, Xcode, simulator or device operation here. Confirm the corrected revision on all three destinations in a fresh run. Record any natural retirement or its absence. No manual reproduction. A-14 remains open.
 
+### M1-8j Owner-test cleanup and Try 16 (2026-12-18)
+
+[Amendment 6](../plans/R2m-fix1-amendment6.md) at `5851c92779be`, implementation through `5807b6d1b048`. The owner reported successful iPhone smoke pending qualification and an installed match before the Try 16 recovery failure. The following tests reproduced possible filesystem and logical consequences. They cannot establish what survived the historical uninstall. No owner records were inspected or used as fixtures.
+
+**Scope of PASS.** Swift 6.4.2, Debian 13 x86_64. D uses the portable proof lifecycle, real isolated preferences and files and simulated protected storage. H uses the production kit with real temporary directories, locks and synthetic run metadata. Git metadata and subprocess effects, hardware reachability and device installation are simulated. C executes the built CLI directly against disposable homes. R covers the prior suites described below. None establishes physical cleanup.
+
+| Case | Driver | Observed |
+|---|---|---|
+| AM6-01 | D | PASS · Empty container and successful empty class queries |
+| AM6-02 | D | PASS · All enrolled and local records removed |
+| AM6-03 | D | PASS · Surviving items found with empty container |
+| AM6-04 | D | PASS · No items reported after simulated uninstall |
+| AM6-05 | D | PASS · Orphan enrolled TLS key removed |
+| AM6-06 | D | PASS · Pin alone removed |
+| AM6-07 | D | PASS · Setup removed without journal |
+| AM6-08 | D | PASS · Malformed recovery file removed without decoding |
+| AM6-09 | D | PASS · Inconsistent enrollment metadata discarded, foreign guard exercised in 80 |
+| AM6-10 | D | PASS · Absent per-run files did not hide credentials |
+| AM6-11 | D | PASS · Absent installation journal did not prevent discovery |
+| AM6-12 | D | PASS · Historical identifier tested with isolated preference domain and shared group |
+| AM6-13 | D | PASS · Unavailable signing group blocked the result |
+| AM6-14 | D | PASS · Separate historical containers inspected with shared synthetic items |
+| AM6-15 | D | PASS · Refusing startup bypassed only through explicit cleanup launch |
+| AM6-16 | D | PASS · Verification factory never invoked |
+| AM6-17 | D | PASS · All five exact service accounts removed |
+| AM6-18 | D | PASS · Two-account subset removed |
+| AM6-19 | D | PASS · Enrolled slot removed |
+| AM6-20 | D | PASS · Unenrolled slot removed |
+| AM6-21 | D | PASS · Three distinct orphan trials removed |
+| AM6-22 | D | PASS · Journal-free enumeration removed trials |
+| AM6-23 | D | PASS · Orphan certificates removed |
+| AM6-24 | D | PASS · Private key independently removed |
+| AM6-25 | D | PASS · Duplicate trial certificates removed by independent references |
+| AM6-26 | D | PASS · Near-match names rejected |
+| AM6-27 | D | PASS · Foreign service, key type, certificate and group preserved |
+| AM6-28 | D | PASS · Locked status withheld success |
+| AM6-29 | D | PASS · Missing entitlement and authorization refusal distinguished |
+| AM6-30 | D | PASS · Unexpected query failure withheld success |
+| AM6-31 | D | PASS · Sticky item caught on re-query |
+| AM6-32 | D | PASS · Second inspection and removal remained empty |
+| AM6-33 | D | PASS · Two historical run trees cleaned |
+| AM6-34 | D | PASS · All five persistent preferences cleared |
+| AM6-35 | D | PASS · Incomplete JSONL removed within owned subtree |
+| AM6-36 | D | PASS · Unknown file blocked disposal |
+| AM6-37 | D | PASS · Symbolic link rejected and target survived |
+| AM6-38 | D | PASS · New recovery file invalidated confirmation |
+| AM6-39 | D | PASS · Interrupted key removal resumed from remaining records |
+| AM6-40 | D | PASS · Relaunch in cleanup mode remained empty |
+| AM6-41 | H | PASS · Mixed device and fixture directories cleared |
+| AM6-42 | H | PASS · Ledger-bound try removed without run |
+| AM6-43 | H | PASS · Failed worktree-stage try removed |
+| AM6-44 | H | PASS · Independent custom roots respected |
+| AM6-45 | H | PASS · Proven detached checkout selected, simulated Git removed it |
+| AM6-46 | H | PASS · Missing checkout with corroborated stale registration selected |
+| AM6-47 | H | PASS · Dirty checkout protected |
+| AM6-48 | H | PASS · Locked checkout protected and unrelated primary retained |
+| AM6-49 | H | PASS · Dedicated workspace with proof product and test result removed |
+| AM6-50 | H | PASS · Mixed dedicated tree refused, explicit shared selection preserved ordinary product |
+| AM6-51 | H | PASS · Recognized repository and selected exports removed |
+| AM6-52 | H | PASS · Unattributed names preserved and flagged |
+| AM6-53 | H | PASS · Original configuration and signing canaries survived |
+| AM6-54 | H | PASS · Malformed run metadata refused |
+| AM6-55 | H | PASS · Alias refused and replaced ancestor detected |
+| AM6-56 | H | PASS · Forged worktree path refused |
+| AM6-57 | H | PASS · Host responses coordinated three simulated installations |
+| AM6-58 | H | PASS · Discovered simulator alias required even after uninstall |
+| AM6-59 | H | PASS · Offline alias withheld host finalization |
+| AM6-60 | H | PASS · Missing app state did not clear historical destination |
+| AM6-61 | H | PASS · Missing clearance followed by full declaration resumed |
+| AM6-62 | H | PASS · Preview left inventory unchanged |
+| AM6-63 | H | PASS · Cancellation preserved data |
+| AM6-64 | H | PASS · Post-confirmation file addition stopped execution |
+| AM6-65 | H | PASS · Shared verification lease excluded cleanup |
+| AM6-66 | H | PASS · Second cleanup lease refused |
+| AM6-67 | H | PASS · Git interruption and interruption after a real unlink recovered |
+| AM6-68 | H | PASS · Previous response rejected |
+| AM6-69 | C | PASS · Single-run removal preserved sibling |
+| AM6-70 | C | PASS · Wrong input cancelled, exact ID and single-run yes worked |
+| AM6-71 | H | PASS · Failed action discarded with environment |
+| AM6-72 | H | PASS · Permanent invalidation discarded without reclassification |
+| AM6-73 | H | PASS · Retired copy history discarded without new action |
+| AM6-74 | H | PASS · Partial cleanup refused export and cached credit |
+| AM6-75 | H | PASS · Verification lease excluded racing cleanup |
+| AM6-76 | H | PASS · Prior installation eligibility unavailable after withdrawal |
+| AM6-77 | H | PASS · Fresh synthetic record empty of old events and verdicts |
+| AM6-78 | H | PASS · Secret and path canaries absent from cleanup messages |
+| AM6-79 | R | PASS · Prior suites passed with existing adjudication |
+| AM6-80 | D | PASS · Surviving material, startup refusals, independent disposal, reinspection and simulated fresh start |
+
+**Try 16 and controls.** D uses `device4.log` and `adapter2.log`. The former exercises the production launch selector and disposal logic. The temporary driver extracts three foreign-state checks from ProofModel with simulated inputs. It discards local enrollment, retains synthetic credentials and keys, verifies refusal, enters cleanup without invoking the ordinary factory, confirms a fresh response, reinspects after deletion and exercises a simulated ordinary factory. The adapter check substitutes Security functions and Info lookup. It checks query fields, persistent-reference dispatch, statuses and class reinspection. The DER check uses the real encoder with synthetic signature effects. No SwiftUI execution, Secure Enclave, Apple SDK, Xcode launch or actual identity initialization was involved.
+
+H uses `host05.log`, `safety01.log` and `integrated2.log`. C uses `cli04.log` and `add3.log`. The archive1 fixture selected an older build report and recognized X1 test bundle using simulated xcresulttool output. Unrelated counterparts survived. The integrated driver passes challenges between the real host coordinator and device logic with synthetic vaults, stops after the first selected host unlink and resumes. The lease test models a publication writer. The real CLI also refused a concurrent command. Negative fixtures include a changed parent, hard link, untrusted paths, shared product, cold orphan, dirty checkout, absent clearance, sticky Keychain item, stale response and stale in-memory qualification.
+
+**Existing boundaries.** The package passed 376 tests in 66 suites and the S-24 fixture passed nine cases. BPS, CLI setup, K3 and C2 passed. C2 checked 54 command forms, 47 static Apple interaction labels and controls and 24 X1 guide entries. Amendment 1 passed 88 attachment scenarios and six CLI cases. Amendment 2 exercised the resolver, UI and evidence reader. Amendment 3 exercised the full inventory driver, interruption, replay and independent attribution. Amendment 4 exercised 67 synthetic UI cases and integration. Amendment 5 passed 68 direct cases, the three-destination Try 8 and prior-suite coverage, 17 extras, injected enumeration failure and ten detected mutations. No governing expectation changed for ordinary verification.
+
+**Reproduction record.** Temporary infrastructure is in `.tmp/r2/20261215-r2-5e44/x1/amendment6`. Use fresh output names for any further authorized testing. The run used exported absolute directory variables from M1-8i with `V=$X/amendment5`, `T=$X/amendment6`, `C=Apps/Proof/Cleanup` and `B=$S/am6-compiler`. The compiler and previous fixture drivers used their existing program-output volume. All cleanup targets were new synthetic resources. The commands included the following.
+
+```sh
+swift build --scratch-path "$S" --build-tests --only-use-versions-from-resolved-file -j 8
+swift test --skip-build --scratch-path "$S" --only-use-versions-from-resolved-file
+"$P/lisa-verify" run --mode fixture --home "$T/s24last"
+bash "$T/device2.sh" device4
+bash "$T/adapter.sh" adapter2
+bash "$T/host.sh" host05 host2
+bash "$T/host.sh" safety01 safety
+bash "$T/host.sh" archive1 archive
+bash "$T/cross.sh" integrated2 combined
+python3 -B "$T/cli6.py" cli04
+python3 -B "$T/extra-cli.py" add3
+bash "$T/old.sh" current
+bash "$T/platform.sh" first
+bash "$T/rerun.sh"
+python3 -B "$V/enumeration.py" enumeration
+python3 -B "$V/mut3.py" amended
+T="$T/extra4" python3 -B "$T/public/cli.py" "$B/runtime/public4"
+bash -n Harness/scripts/x1-start-try.sh
+python3 -B "$X/dry2.py" "$T/dry"
+python3 -B "$X/handbook/c2-2.py" "$P/lisa-verify" "$T/c2docs"
+swiftc -frontend -parse -swift-version 6 -D LISA_PROOF_CONTAINER "$C"/*.swift Apps/Proof/App/{LisaProofApp,ProofRootView}.swift "$K"/Cleanup{Node,Consent}.swift
+```
+
+**Corrections during verification.** Extra blank line removed before recording the amendment. The initial parser invocation omitted Swift 6 regex mode. The first build caught a throwing conditional. The public CLI replay first encountered an occupied fixture path, then exposed a Perl descriptor scoping error in the setup lock. The first temporary startup extract had an unmatched brace. Fresh runs passed after correction. Unrecognized external files remain flagged as residuals. The associated negative test checks preservation and reporting. Formatting and changed-file lint passed. Real Apple signing, container locks, Keychain attributes and deletion, Git and Xcode layouts, simulator deployment, device-side cleanup, uninstall and owner review remain unverified. No X1 credit.
+
 ### M1-9 The owner-verification harness core and S-24 at M1 (plan §10.8; R2-DEV-02)
 
 - **Code** (`Harness/`, linked by no product, `Package.resolved` unchanged):
