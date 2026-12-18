@@ -8,13 +8,41 @@ import Foundation
 import LisaVerifyKit
 
 struct CleanupCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "cleanup", abstract: "Remove a run's local data.")
+    static let configuration = CommandConfiguration(
+        commandName: "cleanup", abstract: "Remove one local run or preview comprehensive proof cleanup.")
 
-    @Argument(help: "The run ID.") var runID: String
+    @Argument(help: "The run ID.") var runID: String?
+    @Flag(help: "Preview owner-test decommissioning.") var all = false
+    @Flag(help: "Request interactive abandonment or resume. Requires --all.") var apply = false
+    @Option(help: "Historical alias such as sim-1 or iphone-2. Repeat for each additional device.") var destination:
+        [String] = []
+    @Option(help: "Local cleanup and uninstall reported by owner. Repeat for each alias.") var cleared: [String] = []
+    @Option(help: "Additional dedicated absolute export path. Repeat as needed.") var exports: [String] = []
     @Flag(help: "Remove without asking (otherwise type the run ID to confirm).") var yes = false
+    @Option(help: "Respond to a LisaProofCleanup challenge after host abandonment.") var authorizeDevice: String?
+    @Flag(help: "Abandon verification for device cleanup only. Retain blocked host resources.") var devicesFirst = false
+    @Option(help: "Explicit shared Xcode project DerivedData root. Only identified proof products are selected.")
+    var derivedData: [String] = []
     @OptionGroup var storeOptions: StoreOptions
 
     func run() throws {
+        if all {
+            guard runID == nil, !yes, !devicesFirst || (apply && cleared.isEmpty), cleared.isEmpty || apply else {
+                throw ValidationError("Use --all separately. --yes only applies to one run.")
+            }
+            guard
+                try OwnerCleanup.run(
+                    home: storeOptions.home, destinations: destination, exports: exports,
+                    cleared: cleared, apply: apply, challenge: authorizeDevice, shared: derivedData,
+                    devicesFirst: devicesFirst)
+            else { throw ExitCode.failure }
+            return
+        }
+        guard let runID, !devicesFirst, derivedData.isEmpty, authorizeDevice == nil, !apply, destination.isEmpty,
+            cleared.isEmpty, exports.isEmpty
+        else {
+            throw ValidationError("Specify one run ID or use --all.")
+        }
         let store = storeOptions.store
         let run = try VerifyRunID(runID)
         let lock = try X1RunLock(store: store, id: run)
