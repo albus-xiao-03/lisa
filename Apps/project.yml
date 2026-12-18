@@ -109,6 +109,8 @@ targets:
       macOS: "15.0"
     sources:
       - path: Proof
+      - path: ../Harness/Sources/LisaVerifyKit/CleanupNode.swift
+      - path: ../Harness/Sources/LisaVerifyKit/CleanupConsent.swift
     dependencies:
       - package: Lisa
         product: LisaTrust
@@ -123,6 +125,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.albusxiao.lisa.proof
         PRODUCT_NAME: LisaProof
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LISA_PROOF_CONTAINER"
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         "INFOPLIST_FILE[sdk=iphoneos*]": Config/Proof-iOS-Info.plist
@@ -201,3 +204,11 @@ schemes:
         - path: OwnerVerification/TestPlans/X1-macOS.xctestplan
           defaultPlan: true
         - path: OwnerVerification/TestPlans/X1-iOS.xctestplan
+  LisaProofCleanup:
+    build:
+      targets:
+        LisaProof: all
+    run:
+      config: Debug
+      commandLineArguments:
+        "--lisa-proof-cleanup": true
