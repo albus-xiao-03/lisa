@@ -1,5 +1,11 @@
 # Apple setup and session X1
 
+**Owner decommissioning after Try 16.** Use [CLEANUP.md](CLEANUP.md) instead of the execution sheet below. The owner reported a matching iPhone product and a smoke pass pending qualification. Startup then refused enrollment or recovery with `foreign`. Deletion can leave Keychain records. There is no established single cause. Preserve ordinary recovery checks. Do not retry qualification by reinstalling, replacing the token or repeating the test.
+
+The **LisaProofCleanup** scheme builds the same proof target. Confirm the enabled Run argument `--lisa-proof-cleanup` before deployment. Only this argument selects the cleanup startup. The orange banner’s **Cleanup instructions** remains available in normal mode even if Results is locked. See the guide for the two host confirmations, historical bundle and signing group, local device reinspection and runner removal. No X1 activation, test plan or enrollment is required for decommissioning.
+
+The remaining sections describe ordinary verification only. The current owner operation grants no permission to start it.
+
 Use **Lisa Proof** (scheme `LisaProof`) on your physical Mac, iPhone and iPad. This synthetic proof app never ships. X1 measures the portable modules and their smoke tests (E-2), nearby transport (N-1), and safe public fetching without Core (E-1). Apple builds, permissions, signing, networking, Keychain behavior and actual Xcode tool output need owner observation.
 
 **Start here.** Read §1, then follow the [attempt 3 sheet](#9-attempt-3-owner-sheet) in order. §§2–8 are references for that sheet. In particular, wait for §9.3 before setting up the roster. Keep all logs, raw device files, signing details and identifiers local. Use synthetic labels. Only share redacted returns under §9.5.
