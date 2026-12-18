@@ -198,6 +198,8 @@ extension VerifyRunStore {
         return rows
     }
     public func events(_ run: VerifyRun) throws -> [X1Event] {
+        // A cached run cannot supply installation or publication credit once its metadata is decommissioned.
+        _ = try load(run.id)
         var result = try ["apple-evidence", "attempts"].flatMap {
             try Self.lines(X1Event.self, directory(of: run.id).appendingPathComponent($0 + ".jsonl"))
         }
