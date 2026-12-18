@@ -2,9 +2,27 @@
 // `swift run lisa-verify <command>`; its run store is `~/LisaVerify` (or `--home`).
 
 import ArgumentParser
+import LisaVerifyKit
 
 @main
 struct LisaVerifyCommand: AsyncParsableCommand {
+    static func main() async {
+        do {
+            var command = try await asyncParseAsRoot()
+            if let cleanup = command as? CleanupCommand, cleanup.all {
+                try cleanup.run()
+                return
+            }
+            let gate = try CleanupGate(comprehensive: false)
+            defer { withExtendedLifetime(gate) {} }
+            if var asynchronous = command as? AsyncParsableCommand {
+                try await asynchronous.run()
+            } else {
+                try command.run()
+            }
+        } catch { exit(withError: error) }
+    }
+
     static let configuration = CommandConfiguration(
         commandName: "lisa-verify",
         abstract: "Lisa's owner-verification harness: cases, paired sessions, observations, imports, reports, exports.",
