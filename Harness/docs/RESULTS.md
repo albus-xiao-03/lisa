@@ -1,5 +1,11 @@
 # Results
 
+## Intentional decommissioning
+
+[Comprehensive owner cleanup](CLEANUP.md) permanently abandons the selected environment. Preview and cancellation before the first confirmation preserve it. After the first confirmation a private abandonment marker blocks ordinary harness use and the run metadata is withdrawn from lookup. A cached run cannot confer current installation or publication credit. Never share an earlier set for sign-off, including after interruption. Resume cleanup with the same scope. Do not repair, ingest or reuse discarded evidence.
+
+A failed action, permanent integrity violation and amendment 5 retirement retain their meanings until disposal. Cleanup issues no verdict and cannot qualify an installation or demonstrate the paired A-27 trial. Only local protected-storage checks establish absence within an accessible signing group and container. Host device declarations are owner reports. Historical groups, exports, backups, OS privacy decisions, logs and caches require separate accounting. See the guide for residuals and recovery.
+
 ## `results.jsonl`
 
 Each line is a JSON object with sorted keys. A case can have multiple observations, attempts and Finish records.
