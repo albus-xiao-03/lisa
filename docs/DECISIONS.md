@@ -1338,6 +1338,12 @@ Bind both directory chains at admission. Only a stable, absent final entry under
 
 Retirement grants no credit, consumes no action, rotates no token and never proves a no-output claim. A pending test can tolerate only that exact missing inventory version. Keep ordinary chronology and uniqueness. Any transition supersedes earlier publications. Keep private paths and identities out of returns. Try 8 remains historical. The cause and timing of disappearance remain open under A-14. No policy, transport or development decision follows.
 
+### D-78 amendment 6 — Owner-controlled decommissioning (2026-12-18)
+
+The owner authorized [amendment 6](../plans/R2m-fix1-amendment6.md) at `5851c92779be`. Under D-54 and R2 §10.8 the synthetic proof identity can outlive its installation. At `1a143ce2e4ee` the owner reported a successful Try 16 iPhone build, strict preflight, smoke pending qualification and matching installed product. Recovery then stopped with `foreign`. Unreconciled trial items, a present enrolled TLS key without its saved pin or inconsistent device IDs could reach that check. The observation does not identify which condition occurred. [Apple's guidance on uninstall](https://developer.apple.com/forums/thread/36442) precludes relying on deletion to remove Keychain state.
+
+Keep ordinary recovery fail-closed. Select the proof-only cleanup scheme before constructing the verification model. Use the authorized data-protection group across historical bundle IDs. Identify each service account, tagged private key and exact self-signed template certificate independently. Delete individual persistent items after reinspection. Query every class again. Each installation and signing group needs its own check. Treat missing authority as unresolved. The shared host gate excludes verification, including publication, during decommissioning. The first confirmation pins the scope and destinations and withdraws run metadata before the protected operation. Retain deployment support until the owner reports all destinations. Final removal uses a fresh confirmation and fresh inventory under the gate. [Owner procedure](../Harness/docs/CLEANUP.md).
+
 ## D-79 — X1 proof evidence, coverage and closeout (R2 M1, §§8.7, 8.9.3, 10.5–10.6, 10.8–10.9)
 
 Adopt [R2m-fix1 revision 17](../plans/R2m-fix1.md) §4 D-79 and §§11–12 for the proof and harness. They refine D-54. An owner's selected scenario or a local aggregate alone cannot establish paired behavior, exercised conditions or complete measurements. The following numbers match D-79 in that revision.
@@ -1358,3 +1364,7 @@ Adopt [R2m-fix1 revision 17](../plans/R2m-fix1.md) §4 D-79 and §§11–12 for 
 14. Require both participants' actual opening and closing conditions for the same exercise and direction. Separate intended interruptions and restoration from an unexpected change. A catalogue label cannot supply that evidence.
 
 All three policy proposals in revision 17 §1.13 remain pending. No exception changes a sweep, treats an undecided result as failure or permits early conclusion. Stop unsafe work and disclose omissions. Harness coverage confers no adoption, M6, dependency approval, X4 or release decision.
+
+### D-79 amendment 6 — Abandonment and former evidence (2026-12-18)
+
+Only deliberate comprehensive decommissioning creates the disposal exception to preservation, including amendment 5 §15. A discarded environment cannot support verification. Withdrawing run metadata preserves the distinction between abandonment and adjudication. No retained set is current after abandonment. Neither missing evidence nor an interruption restores prior eligibility. Unchanged rules govern single-run removal, outcome precedence, authoritative originals, retired copies, replacement installations and the witnessed A-27 trial. An owner clearance is a local coordination statement with no evidentiary weight. D-54 isolation still excludes production credentials and developer signing assets. No change to the three policy proposals or X1 acceptance.
