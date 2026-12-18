@@ -5,6 +5,11 @@ import LisaCrypto
 protocol CleanupPlatform {
     func git(_ args: [String], in root: String) throws -> String
     func reachability() -> [String: String]
+    func archivedTests(_ path: String) throws -> Data?
+}
+
+extension CleanupPlatform {
+    func archivedTests(_ path: String) throws -> Data? { nil }
 }
 
 struct CleanupTools: CleanupPlatform {
@@ -25,6 +30,10 @@ struct CleanupTools: CleanupPlatform {
             throw CleanupNode.Issue.unavailable
         }
         return output
+    }
+
+    func archivedTests(_ path: String) throws -> Data? {
+        Data(try run("xcrun", ["xcresulttool", "get", "test-results", "tests", "--path", path], "/").utf8)
     }
 
     func git(_ args: [String], in root: String) throws -> String {
