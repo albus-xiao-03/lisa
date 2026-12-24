@@ -34,6 +34,7 @@ let package = Package(
         .library(name: "LisaReplicaStore", targets: ["LisaReplicaStore"]),
         .library(name: "LisaSyncEngine", targets: ["LisaSyncEngine"]),
         .library(name: "LisaCoreLedger", targets: ["LisaCoreLedger"]),
+        .library(name: "LisaCoreDomain", targets: ["LisaCoreDomain"]),
         .library(name: "LisaDelivery", targets: ["LisaDelivery"]),
         .library(name: "LisaDevices", targets: ["LisaDevices"]),
         .library(name: "LisaOwnerData", targets: ["LisaOwnerData"]),
@@ -124,6 +125,14 @@ let package = Package(
             name: "LisaCoreLedger",
             dependencies: [
                 "LisaStore", "LisaSQLite", "LisaPorts", "LisaSyncProtocol", "LisaTrust", "LisaMerge", "LisaCrypto",
+            ]),
+        // R2 Core domain routing (plan §3.3): Core's own record changes become decided ledger operations, and devices'
+        // decided changes project into Core's domain records, in one transaction.
+        .target(
+            name: "LisaCoreDomain",
+            dependencies: [
+                "LisaCoreLedger", "LisaStore", "LisaPorts", "LisaDomain", "LisaTime", "LisaOwnerData", "LisaMerge",
+                "LisaSyncProtocol",
             ]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
