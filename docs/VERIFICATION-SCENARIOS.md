@@ -209,16 +209,16 @@ Rows are added as scenarios are implemented and run. A dash (—) means no run i
 | Scenario | Stage (plan §§9–10) | Executor | Status | Run records |
 |---|---|---|---|---|
 | S-01–03 frozen typed client, queue file and CLI against every §5 route | M3/M9 | Agent (Linux) with M0-08/10/11 inputs | — | — |
-| S-04/05 enrollment preflight, retry and cancellation | M1/M3, X2, X4 | Agent, then owner | — | — |
+| S-04/05 enrollment preflight, retry and cancellation | M1/M3, X2, X4 | Agent, then owner | M1 contract portion PASS (fixture-pass, agent, Linux). M3, X2 and X4 open | §6 M1-06: M1-CRYPTO, M1-OWNER-TEXT, M1-MESSAGES |
 | S-06–08 concurrent snapshots, cursor races, zone changes, 3 MiB note | M2/M3/M5 | Agent | — | — |
-| S-09/10 and N-A restore with witnesses, fencing and re-anchoring | M3/M4, M8, X7 | Agent, rootless environment, owner | — | — |
+| S-09/10 and N-A restore with witnesses, fencing and re-anchoring | M3/M4, M8, X7 | Agent, rootless environment, owner | Open. The trust and recovery-head contract vectors it relies on PASS (fixture-pass, agent, Linux); no restore has run | §6 M1-06: M1-TRUST, M1-MESSAGES |
 | S-11/12 claims at backup cut and handoff interruptions (KF-1/KF-2 observations) | M3/M8 | Agent | — | — |
 | S-13 and N-B frozen startup, encrypted exports and rollback guards | M5/M9, X7 | Agent, owner | — | — |
 | S-14/15 destination suite and actual publication | M7/X5, M4 | Agent, owner, operator | — | — |
-| S-16/17 limits and real disk full | M1–M3/M6 | Agent, rootless environment (E-4) | — | — |
+| S-16/17 limits and real disk full | M1–M3/M6 | Agent, rootless environment (E-4) | S-16 M1 contract portion PASS (fixture-pass, agent, Linux): encoded bounds at and one over their limits, invalid UTF-8 and malformed encodings. Allocation was not measured. M2, M3 and M6 portions and S-17 open | §6 M1-06: M1-CODEC, M1-MESSAGES, M1-L32 |
 | S-18/19 duplicate intent and deletion canaries | M2/M3/M5/M7–M9 | Agent | — | — |
 | S-20 heartbeat, lock, volume and signal | M3/M4 | Agent, rootless environment | — | — |
-| S-21–24 controlled request counts and owner-harness checks | M1 onward | Agent, owner | — | — |
+| S-21–24 controlled request counts and owner-harness checks | M1 onward | Agent, owner | S-24 PASS at M1 (harness-ready, agent, Linux; 14 cases). The owner's own S-24 run (§7) and S-21–23 (M7–M8) open | §6 M1-06, M1-07, M1-08 |
 | F-01, F-01a provisional deletion and final non-application | M2/M3, M5/M6/M8/M9 | Agent, owner (X) | — | — |
 | F-02 separate consent and pending enrollment | M3/M5/M6 | Agent, owner (X2–X4) | — | — |
 | F-03 unwitnessed restores | M3/M4, M8, X7 | Agent, rootless environment, owner | — | — |
@@ -227,3 +227,116 @@ Rows are added as scenarios are implemented and run. A dash (—) means no run i
 | F-06 concurrent planning intent | M2/M3/M5/M6, M8/M9 | Agent, owner (X3/X4) | — | — |
 | L36/DEL-02 three-client partition demonstration | M6/M9 | Agent | — | — |
 | LIMIT-03 performance evidence | M2/M5/M6/M9, X4/X7 | Agent, owner | — | — |
+
+## 6. M1 contracts and owner harness — run `20261224-m1`
+
+**Revision**
+- Branch `feature/distributive`, HEAD `a023754c9a7171c40c98991c10bb476f164d2ee8`. The working tree was clean before and after every run.
+- Tree fingerprint `22eb87841bd553c8c3c357e05da4f2facecaa8391137410d348a9f27e8b2824f`, 928 files.
+- `Package.resolved` is unchanged (`9608e8e0…`). No dependency was added. P-08 is a proposal only (`docs/DECISIONS.md` R2-DEC-08).
+
+**Toolchain:** as in §2, plus OpenSSL 3.5.10 at `/usr/bin/openssl` and Python 3.14.11 for the vector generator.
+
+**Executor:** the agent, in the existing Linux sandbox.
+- Fixture mode only: synthetic data and in-process controlled targets.
+- No network connection, account or credential was used.
+
+**Evidence categories.**
+- **Implemented and locally verified (Linux):** the codecs, the message catalogue, the trust decisions and the owner harness.
+- **Controlled substitutes:** the in-process targets of the S-24 cases.
+- **Not run:**
+  - integration with a Core, TLS or a network transport (no endpoint exists at M1);
+  - Apple platforms (E-2, §7);
+  - physical devices, live providers and owner-operated sessions.
+
+| ID | Purpose | Command | Expected | Observed | Evidence (under `.tmp/r2/20261224-m1/`) |
+|---|---|---|---|---|---|
+| M1-01 | Committed, unchanged inputs | `git status --porcelain=v1 --untracked-files=all`, the §1 fingerprint and `sha256sum Package.resolved` | Clean tree; pins unchanged | 0 status lines before and after. Fingerprint `22eb8784…2824f`, 928 files. Lockfile `9608e8e0…` | `logs/149-tree-state.log`, `logs/164-tree-state-after.log` |
+| M1-02 | Whole package from an empty build directory (R2-L01, M1 tree) | `swift build --force-resolved-versions --build-tests [-c release] --scratch-path <new directory>`. Dependencies came from the local SwiftPM cache at the pinned revisions | Exit 0, no warnings | Debug: exit 0 in 72.51 s. Release: exit 0 in 151.93 s. 0 warnings and 0 errors in both | `logs/166-clean-full-debug-build.log`, `logs/169-clean-full-release-build.log` |
+| M1-03 | R1 suite on the M1 tree (R2-L02) | `<products>/LisaTests-test-runner --testing-library swift-testing` | 376 tests in 66 suites pass | **PASS** in debug and release, from the working build and from the M1-02 builds | `logs/151-…`, `logs/157-…`, `logs/167-…`, `logs/170-…` |
+| M1-04 | Incremental builds | `swift build --force-resolved-versions --build-tests -j 6`, then with `-c release -j 10` | Exit 0, no warnings | Exit 0 and 0 warnings (4.08 s and 113.16 s) | `logs/150-debug-build.log`, `logs/156-release-build.log` |
+| M1-05 | Lint, now including `Harness` | `swift format lint --strict --configuration .swift-format -r Sources Apps Tests Harness` | 0 findings | **PASS**: 0 findings, exit 0 | `logs/155-lint.log` |
+| M1-06 | Owner harness, every case: contracts, the L05, L16 and L32 contract portions, and S-24 | `lisa-verify run --state <new directory> --executor agent --revision a023754c…` | 24 PASS | **PASS** in all five runs (debug, release, the M1-08 build and both M1-02 builds). Each run: 10 contract cases at fixture-pass and 14 S-24 cases at harness-ready. Case list digest `823893db…` | `logs/152-…`, `logs/153-debug-harness-report.md`, `logs/158-…`, `logs/160-…`, `logs/168-…`, `logs/171-…`; `harness-state-33`, `-34`, `-35`, `-37`, `-38` |
+| M1-07 | Preflight writes and sends nothing | `lisa-verify preflight --state <absent directory>` | Exit 0; nothing created | Exit 0. The state directory was not created | `logs/154-preflight.log` |
+| M1-08 | Independent harness build | `swift build --force-resolved-versions --product lisa-verify --scratch-path <new directory>` | Exit 0, no warnings | Exit 0 in 18.37 s, 0 warnings | `logs/159-clean-harness-build.log`, `clean-build-06/` |
+| M1-09 | Frozen vectors | `python3 -I -B Harness/Fixtures/vectors/generate.py --work <new directory> --out … --replace`. It uses the Python standard library and the OpenSSL command line, independently of the Swift code | The manifest matches; every vector gives its expected result | 221 vectors in 13 families. SHA-256 `6bcb81a7…0f74` (536,226 bytes), the same as `MANIFEST.sha256`. The file holds no private key or PEM block. Per case: CODEC 52, CRYPTO 37, OWNER-TEXT 38, MESSAGES 49, NEGOTIATION 17, TRUST 27, L05 2, L16 23 and L32 11, all as expected | `logs/120-vector-generation.log`, `harness-vectors-work-07/` (synthetic keys), `logs/153-…` |
+| M1-10 | Tampered fixtures are refused | `preflight` and `run --case M1-CODEC` against a copy of the fixtures whose vector file was edited after its manifest was written. This was run on an earlier, uncommitted vector file; S24-CATALOGUE repeats the check in every run (M1-06) | Refused before any vector is used | Preflight FAIL on the manifest check (exit 1). M1-CODEC FAIL: the vector file does not match the manifest. The redacted export of that run was written | `logs/68-tampered-fixtures.log`, `logs/70-tampered-fixtures.log`, `fixtures-tampered-01/`, `harness-export-02.json` |
+| M1-11 | Temporary contract tests (not deliverables) | `swift test` in `contract-tests-03/` against the vectors | All pass | 54 tests in 10 suites passed | `logs/161-…`, `logs/162-test-contract-tests.log` |
+| M1-12 | Reverse cross-check: Swift output verified by Python and OpenSSL | `python3 -I -B verify.py out-01/swift-signed-09.json out-01/verify-work-09`, in `crosscheck/` | 0 failures | 0 of 9 failures | `logs/163-crosscheck-verify.log` |
+| M1-13 | Review fixes and mutation check (R2-DEC-09) | The pre-fix trust and label code, in a separate package copy, against the new vectors | The new vectors detect each flaw | Pre-fix M1-TRUST FAIL on TR-18, TR-19 and TR-21. Pre-fix M1-CRYPTO stopped with "Illegal instruction" (exit 132) on a purpose label. With the fixes: 24 PASS | `mutation-01/`, `logs/93-…` to `logs/96-…` |
+| M1-14 | Requirement and scenario tags follow plan §§10 and 12 | Review of every vector's and case's tags against the plan's definitions | Each tag names what the case verifies | Corrected in `71b684cc`–`c573ec3d` (vectors and contract cases) and `a023754c` (M1-XC). `lisa-verify guide` and the report show the corrected tags | `logs/124-m1-commits-tags.log`, `logs/146-guide-xc.log`, `logs/147-m1-commit-xc.log` |
+| M1-15 | `cleanup --confirm` removal | — | — | **BLOCKED_PERMISSION.** Not executed: every harness state directory here is a temporary file that must not be deleted (`CONSTRICTION.md`). The S-24 cases verify cleanup planning only (R2-DEC-07). The owner can run it on their own state directory | — |
+| M1-16 | P-08 recheck | Read-only public fetches of the `swift-certificates` 1.21.1 tag, manifest and licence | Matches the plan | Tag 1.21.1 at `84f03faf…`. Tools version 6.1, Apache 2.0. Compatible with the current swift-crypto and swift-asn1 pins. Nothing was added | `logs/72-p08-recheck.txt` |
+| M1-17 | E-2: the M1 modules on Apple platforms | §7 | — | **NOT_RUN_ENVIRONMENT.** It needs the owner's Mac with Xcode | — |
+
+**Failure classification (plan §10).**
+- No regression was found in the R1 suite, the builds or lint.
+- These defects in the agent's own M1 work were found and fixed. Each is recorded with its evidence:
+  - six review findings in the trust and label code (R2-DEC-09, M1-13);
+  - requirement and scenario tags that did not match the plan's definitions (M1-14);
+  - one line-length lint finding, fixed before the first commit (`logs/100-lint.log`, `logs/101-lint.log`).
+- Agent-side incidents:
+  - `python3 -m py_compile` wrote a `__pycache__` directory into `Harness/Fixtures/vectors/`, despite `-B`. It was moved to `stray-pycache-01/`, not deleted, and never committed.
+  - `regression-03.sh` was prepared, superseded and never run.
+- Earlier regression runs are kept with their logs:
+  - run 01 and run 02 on the uncommitted M1 work;
+  - run 04 at `de49db3c`;
+  - run 05 at `c573ec3d`.
+
+  Runs 06 and 07, at `a023754c`, are the M1 result.
+
+## 7. E-2 — the M1 modules on Apple platforms (owner, Mac with Xcode)
+
+E-2 starts at M1 with the real modules and stays due through X3 (plan §9 M1 exit; addendum R2-ADD1-09).
+- **At M1 it covers:**
+  - the portable modules `LisaCrypto`, `LisaSyncProtocol` and `LisaTrust`;
+  - `LisaTime`, which they use;
+  - the `lisa-verify` harness on macOS.
+- **Later:** the replica store's SQLite module map joins E-2 at M2, and the real clients join at M5 (X3).
+
+Record every result, including failures, with the executor "owner, Mac with Xcode".
+
+1. **Create the input tree.** From commit `a023754c9a7171c40c98991c10bb476f164d2ee8`, create the exact tree in an empty directory, as in §3 step 1:
+
+   ```sh
+   git -C <repository> -c core.autocrlf=false archive --format=tar a023754c9a7171c40c98991c10bb476f164d2ee8 \
+     | tar -x -C <empty-directory>
+   ```
+
+   Run the §1 fingerprint there. Expect `22eb87841bd553c8c3c357e05da4f2facecaa8391137410d348a9f27e8b2824f` and 928 files. If the tree does not match, do not build it; record the mismatch.
+2. **Record the environment:** `sw_vers`, `xcodebuild -version`, `xcodebuild -showsdks` and `swift --version`. The package needs Swift tools 6.2 or later.
+3. **Build with SwiftPM on macOS.** In that tree, run:
+
+   ```sh
+   swift build --force-resolved-versions --product LisaTrust
+   swift build --force-resolved-versions --product lisa-verify
+   ```
+
+4. **Build with Xcode for each platform.** Run `xcodebuild -list` and use the `LisaTrust` scheme it lists. That scheme builds its dependencies too.
+
+   ```sh
+   xcodebuild -scheme LisaTrust -destination 'generic/platform=macOS' build
+   xcodebuild -scheme LisaTrust -destination 'generic/platform=iOS' build
+   xcodebuild -scheme LisaTrust -destination 'generic/platform=iOS Simulator' build
+   ```
+
+   - **iPadOS.** iPadOS uses the iOS SDK, so the generic iOS destination builds these modules for iPhone and iPad alike.
+   - **Scope.** Build only these modules. The R1 targets that use Linux system libraries are not part of E-2 at M1.
+   - **Signing.** It does not apply, because only libraries are built. It applies once app targets exist (M5).
+5. **Run the owner harness on the Mac.**
+
+   ```sh
+   swift run lisa-verify preflight
+   swift run lisa-verify run --revision a023754c9a7171c40c98991c10bb476f164d2ee8
+   swift run lisa-verify report --run <run-id>
+   swift run lisa-verify export --run <run-id> --out lisa-verify-<run-id>.json
+   ```
+
+   - **Expected result:** 24 PASS, as on Linux.
+   - **OpenSSL.** On macOS, `/usr/bin/openssl` is usually LibreSSL. M1-XC uses `openssl dgst -sha256 -verify`. Record what the case observes.
+6. **Record each result.** For every build and run, record:
+   - the versions;
+   - the exact command;
+   - the full log and the result, including every error.
+
+   Do not change sources to make a build pass: a failure is the E-2 result. Share harness results only through `lisa-verify export`, which writes redacted fields.
