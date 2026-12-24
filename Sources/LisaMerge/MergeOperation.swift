@@ -203,6 +203,10 @@ public enum MergeRouting {
         }
     }
 
+    /// The planning register a planning action writes: its work's placement on one date, for one occurrence and one
+    /// split part. `nil` for any other operation.
+    public static func planKey(of operation: MergeOperation) -> PlanKey? { PlanningFacts(operation)?.key }
+
     /// The operations a resolution names; the replica routes it to their entity once one of them is known.
     public static func resolutionCandidates(of operation: MergeOperation) -> [OperationID] {
         guard operation.type == OperationType(.conflict, .resolve),
