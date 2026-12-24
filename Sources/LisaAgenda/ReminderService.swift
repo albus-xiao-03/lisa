@@ -284,15 +284,63 @@ public final class ReminderService: Sendable {
     @discardableResult
     public func cancelAll(subjectKey: String, reason: String) throws -> Int {
         let now = clock.now()
-        return try store.write { tx in
-            let reminders = try tx.find(Reminder.self, RecordQuery.all.filter("subject_key", equals: subjectKey))
-            var cancelled = 0
-            for reminder in reminders where !reminder.state.isTerminal {
-                try Self.cancel(reminder, reason: reason, at: now, in: tx)
-                cancelled += 1
-            }
-            return cancelled
+        return try store.write { tx in try Self.cancelAll(subjectKey: subjectKey, reason: reason, at: now, in: tx) }
+    }
+
+    /// Cancels every unfinished reminder of a subject inside the caller's transaction, as
+    /// `cancelAll(subjectKey:reason:)` does, and returns how many it cancelled.
+    @discardableResult
+    public static func cancelAll(subjectKey: String, reason: String, at now: Date, in tx: any RecordWriting) throws
+        -> Int
+    {
+        let reminders = try tx.find(Reminder.self, RecordQuery.all.filter("subject_key", equals: subjectKey))
+        var cancelled = 0
+        for reminder in reminders where !reminder.state.isTerminal {
+            try cancel(reminder, reason: reason, at: now, in: tx)
+            cancelled += 1
         }
+        return cancelled
+    }
+
+    /// Records an owner's action on a reminder that was decided elsewhere, such as a paired device's canonical action
+    /// at Core (R2): the reminder takes `state` (acknowledged, dismissed or snoozed, with the due time following a
+    /// snooze), and its notifications and pending deliveries are resolved and audited as `act` does. A finished
+    /// reminder is left as it is and `nil` is returned; so is one already in `state`.
+    @discardableResult
+    public static func record(
+        _ state: ReminderState, on reminder: Reminder, by principal: Principal, at now: Date, in tx: any RecordWriting
+    ) throws -> Reminder? {
+        guard !reminder.state.isTerminal, reminder.state != state else { return nil }
+        let action: ReminderAction
+        var updated = reminder
+        switch state {
+        case .acknowledged: action = .acknowledge
+        case .dismissed: action = .dismiss
+        case .snoozed(let until):
+            action = .snooze
+            updated.dueAt = until
+        case .scheduled, .delivered, .completed, .cancelled, .suppressed:
+            return nil
+        }
+        updated.state = state
+        updated.updatedAt = now
+        let saved = try tx.update(updated)
+        let reason =
+            switch action {
+            case .acknowledge: "acknowledged"
+            case .snooze: "snoozed"
+            case .dismiss: "dismissed"
+            case .complete: "completed"
+            }
+        try NotificationService.resolve(
+            subjectKeys: [NotificationSubject.reminder(reminder.id).key], reason: reason, at: now, in: tx)
+        try DeliveryOutbox.suppressPending(
+            payloadKey: "reminder:\(reminder.id.rawValue)", reason: reason, at: now, in: tx)
+        try tx.insert(
+            AuditEvent(
+                action: "reminder.\(action.rawValue)", actor: principal, at: now, affected: [reminder.id.rawValue],
+                outcome: .succeeded, detail: "state=\(saved.state.name)"))
+        return saved
     }
 
     /// Reconciles reminders missed while the host was down (REM-04): obsolete ones are suppressed, past deadline
