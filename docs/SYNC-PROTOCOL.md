@@ -537,6 +537,34 @@ the deciding transaction. R2-DEC-13 records why each rule below was chosen.
 - **Core's own agenda actions** stay R1-local in M3: Core decides no canonical operation for its plans, reminders or
   proposals.
 
+### Member authentication and checkpoints (M3c1)
+
+R2-DEC-14 records why each rule below was chosen.
+
+- **Two proofs.** A member request is authenticated by both of these:
+  - its 256-bit device credential. Core stores only the credential's SHA-256 verifier, in migration v7's
+    `ledger_member_credentials`, one per installation and unique;
+  - the TLS client leaf its connection proved possession of. The SHA-256 of the leaf's SPKI must equal one of the
+    installation's `transport_leaves` in the current roster, and that binding's `not_after_ms` must be later than
+    Core's clock.
+- **Outcomes.** The installation must be active in the current roster; a revoked one is refused as `revoked`. A
+  malformed or unknown credential, a missing or unbound leaf and an expired binding are `unauthenticated`.
+  Loopback, a VPN address and a reverse proxy confer nothing.
+- **Admission.** An admission stores the verifier with the roster change. A verifier or installation that already
+  has one refuses the admission and changes nothing.
+- **Checkpoints.** Core keeps each installation's latest report for its scope (migration v7, `ledger_checkpoints`):
+  the epoch, the position through which the device durably installed, and when Core received it.
+  - Only an active member reports, for itself, for Core's scope and current epoch, at a position from the epoch
+    start to the head. Other reports are refused and change nothing.
+  - A lower report replaces a higher one, as after a device restores its own backup.
+  - Reading changes or a snapshot never records a report.
+
+| Ledger error | Protocol code | HTTP |
+|---|---|---|
+| `unauthenticated` | `unauthenticated` | 401 |
+| `revoked` | `revoked` | 403 |
+| `epochMismatch` | `epoch_mismatch` | 409 |
+
 ## Verification
 
 - **M2.**
@@ -547,7 +575,7 @@ the deciding transaction. R2-DEC-13 records why each rule below was chosen.
 - **M3 (in progress).** Scratch suites under `.tmp/r2/20261224-m3/` run the following, on real Core databases:
   - the 32 M2 engine scenarios against the durable Core ledger in place of the simulated Core, plus a preference
     removal that reaches real member replicas;
-  - 35 ledger tests;
+  - 41 ledger tests, six of them of member authentication and checkpoints (M3c1);
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
