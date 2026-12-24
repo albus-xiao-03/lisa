@@ -1530,3 +1530,119 @@ Requirement IDs are R2 requirements unless marked R1.
     - the 53 authority tests (logs 158–159) and the 33 engine scenarios (logs 160–161), rebuilt on the M3c1
       source.
 - **Requirements:** TRUST-02, TRUST-04, SYNC-05, API-02, API-03.
+
+## R2-DEC-15 — M3c2 and M3c3: client leaves on the TLS listener and Core's `/v2` member API
+
+- **Origin.**
+  - Plan §5.1 lists Core's `/v2` routes. It also requires:
+    - application authentication on the device listener, even inside the VPN;
+    - that loopback confers no authority;
+    - request limits by route and `no-store` responses;
+    - that a checkpoint never advances on request receipt.
+  - Plan §4.1 binds each device's TLS client leaf in the roster and requires roster membership and verified
+    certificate policy at each data handshake. R2-DEC-14 gave the ledger's part.
+  - M3c2 is the TLS listener's part and M3c3 the router over the ledger. These choices were made on 2026-12-24. None
+    changes the architecture or adds a dependency.
+  - `docs/SYNC-PROTOCOL.md` ("Core's member API (M3c2, M3c3)") states them as rules.
+- **Decided.**
+  - **Client leaves (M3c2).** A native TLS listener can request client certificates
+    (`APIClientCertificates.requested`).
+    - It asks for a certificate in every handshake, names no certificate authority, and completes the handshake
+      with or without one.
+    - It does not validate the chain: a device leaf is self-signed, and the roster, not an authority, binds it.
+      BoringSSL still verifies the client's CertificateVerify signature with the leaf's key (checked in the pinned
+      source), so a connection carries a leaf only when its client holds the leaf's private key.
+    - The connection reads the leaf once, at its first complete request: its SPKI DER and validity, as
+      `APIPeer.clientLeaf` (`LisaAPIContract.APIClientLeaf`, free of NIO).
+    - A listener that does not request certificates, a plain listener and a reverse proxy carry no leaf, so member
+      routes refuse every request on them.
+  - **Router (M3c3).** `CoreDeviceAPI`, in the new target `LisaCoreAPI`, answers the eight member routes from the
+    ledger and opens no socket. Checks run in this order: route, method, both proofs, body, then the route's query
+    and document. A response's status always equals its code's HTTP status.
+    - An unknown `/v2` route is `unsupported_feature` (426). The protocol has no not-found code, and an unknown
+      route is a feature this Core does not serve. The refusal names no part of the path, so nothing a caller sends
+      is reflected before it is authenticated.
+    - A wrong method is `invalid_value`. A GET with a body is `invalid_value`. A body above the route's bound is
+      `limit_exceeded`, judged only after authentication. The bounds are 4 KiB for a checkpoint, 64 KiB for a
+      lookup and the transport bound for a submission.
+    - Query parameters are strict. Integers are decimal without sign or leading zeros, at most 16 digits.
+  - **Authentication at the router.**
+    - The credential travels as `Authorization: Bearer`, in unpadded base64url; the scheme is compared without case.
+    - The leaf's key must parse as P-256, even when the roster binds its digest: only a P-256 device key is a
+      device leaf.
+    - Core's clock must be within the leaf's validity. The start may be up to `certificateClockSkewSeconds` ahead
+      (default 300) for devices whose clocks run fast, while the end has no grace.
+    - Then the ledger checks both proofs (R2-DEC-14).
+  - **Transport documents.** They are canonical JSON like every R2 message, but unsigned. Each carries signed
+    statements as their exact canonical bytes, and every statement is verified on its own, so the documents need no
+    signature of their own. Their authority is the authenticated connection's.
+  - **No separate snapshot manifest.** Plan §5.1 lists `snapshot/manifest` and `snapshot/chunks`. Each signed
+    snapshot page already carries its cut and the position it reaches (R2-DEC-11), and a request without `cut`
+    starts a new cut at the head. A manifest would add a round trip and nothing a device verifies, so
+    `/v2/snapshot/manifest` is not served.
+  - **Health.** It carries redacted readiness by capability (`admission`, `coverage`) and only the requester's own
+    last checkpoint, so the device can tell its lag. It names no other installation and holds no owner content.
+  - **Refusals.** Every refusal is an error document `{code, detail, retry}`.
+    - `retry` follows the status: 401 `after_reauthentication`, 403 `stop`, 409 `after_refresh`, 429, 503 and 507
+      `later` (with `Retry-After: 5`), and anything else `never`. A 401 carries `WWW-Authenticate: Bearer`.
+    - Closed admission is `temporarily_unavailable`, and reads are still served.
+    - An internal failure is `temporarily_unavailable`, "Core cannot serve this request now". It is logged as a
+      warning, by route and error kind only.
+    - Other refusals are logged at debug level, by route and code.
+  - **Checkpoints.** `POST /v2/checkpoints` answers `204`. Reading changes or snapshots never records a report.
+  - **Settings.** `legacy` (`open` or `closed`, as capabilities reports it) and `certificateClockSkewSeconds`
+    (zero or more). Anything else refuses to build the API.
+- **Defects found and fixed before commit.**
+  - The first router test run (log 181) stopped on an arithmetic overflow trap. The transport documents decoded
+    statements with a byte bound of `Int.max`, and the field reader's base64 bound overflowed. A single final
+    non-application lookup would have stopped Core. A named 64 MiB ceiling replaced it, and the document's decoding
+    limits stay the binding bound.
+  - While the tests were written, the router answered a GET with a body as `limit_exceeded`, because the size check
+    ran first, and an unknown route's refusal repeated its path. Both were changed to the rules above.
+- **Recorded limitations.**
+  - Per-handshake certificate policy (key usage, extended key usage, basic constraints and the self-signature)
+    needs an X.509 parser, which is P-08 (swift-certificates), pending the owner's decision. Until then:
+    - the handshake proves possession of the leaf's key;
+    - the router checks the key type and the validity window;
+    - the roster binds the exact SPKI, and the credential is also required.
+  - R1 Apple clients answer a client-certificate request with default handling. That they then continue without a
+    certificate follows URLSession's documented behaviour, but it is not verified on an Apple platform
+    (NOT_RUN_ENVIRONMENT).
+  - No host serves the router yet; M3c5 composes it.
+  - `handle` runs short synchronous ledger transactions, so its caller must run it where blocking briefly is
+    allowed, never on a NIO event loop.
+  - Failed authentication is not counted per source (R2-DEC-14).
+- **Obligations on later milestones.**
+  - **M3c4.** A device-side HTTPS `CoreLink` over these documents. It presents the device's client leaf, pins
+    Core's server SPKI, bounds every response, follows each refusal's `retry` and reports checkpoints only after
+    durable installation.
+  - **M3c5.** Compose the router on a native TLS listener that requests client certificates, off the event loop.
+    Refuse `/v2` on plain and reverse-proxy listeners. Raise the body bound for `/v2` only, keeping v1's limits.
+  - **M3d.** The enrollment routes. **M3e.** Readiness `coverage` and the epoch rules.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`.
+  - **M3c2.**
+    - `tls-tests-01/` (logs 164–165) failed twice, on errors in the tests' own checks. curl's `-o` applied to the
+      first URL only, and `s_client` prints "No client certificate CA names sent" even without a certificate
+      request.
+    - `tls-tests-02/` (logs 166–167): six tests over real TLS on loopback, with certificates made by OpenSSL and the
+      OpenSSL and curl clients. They cover TLS 1.2 and 1.3, concurrent connections, a connection without a
+      certificate, RSA and expired leaves passed on for the router to judge, no CA names, and no leaf on a
+      listener that does not request one, on plain loopback or behind a reverse proxy.
+    - `mutations-06/` (logs 168–170): three mutations, each failing a test, every file restored.
+    - Regression before the M3c2 commits (`regression-m3c2-01/run.sh`, logs 171–177): lint, the debug build
+      without warnings, the R1 suite of 376 tests in 66 suites, the harness with 28 PASS, and `tls-tests-02/`.
+  - **M3c3.**
+    - `router-tests-01/` (logs 180–183): 18 tests in 4 suites on real Core databases. They cover the router's
+      authentication, routes and bounds, every member route verified as a device verifies its statements,
+      availability, and redaction. Log 181 is the overflow above; logs 182–183 the run after the fix.
+    - `mutations-07/` (logs 184–206): 23 mutations of the router, its refusals and a transport document. Each failed
+      at least one test, and every file was restored byte for byte. Under r07 a test then stopped on an unguarded
+      index after its expectations had failed. `router-tests-02/` is a copy that requires lengths before indexing.
+    - Regression before the M3c3 commits (`regression-m3c3-01/run.sh`, logs 207–221):
+      - lint;
+      - the debug build with tests, without warnings;
+      - the R1 suite, 376 tests in 66 suites;
+      - the owner harness, 28 PASS;
+      - rebuilt on the final source: `router-tests-02/` (18 tests), `tls-tests-02/` (6), `ledger-tests-03/` (41),
+        `authority-tests-08/` (53) and `ledger-engine-tests-03/` (33).
+- **Requirements:** TRUST-02, TRUST-04, SYNC-05, API-01, API-02, API-03, SEC-03.
