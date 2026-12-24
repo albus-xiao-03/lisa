@@ -1,7 +1,9 @@
-<!-- Significant implementation decisions and assumptions for Lisa R1, with their evidence. -->
+<!-- Significant implementation decisions and assumptions for Lisa R1 and R2, with their evidence. -->
 # Lisa — Implementation Decisions
 
 This file records significant architectural choices and assumptions, as R1 §1 requires. The plan (`plans/R1.md`, revision 3) holds the overall design; entries here add the evidence and details settled during implementation. Each entry names the requirements it serves.
+
+The R2 entries are under [R2 decisions](#r2-decisions) at the end. The R1 entries D-01 to D-52 are unchanged and describe R1 only.
 
 ## D-01 — Module layout and dependency direction
 
@@ -780,3 +782,92 @@ This file records significant architectural choices and assumptions, as R1 §1 r
   - the remaining time is planned as further parts around the held one, with IDs that never repeat a held block's;
   - when the remaining time does not fit, it is reported as unscheduled with the minutes left;
   - a task that is not splittable stays as the owner placed it.
+
+## R2 decisions
+
+These entries record decisions for R2. The authorities are:
+- the [R2 specification](../specs/R2.md), as amended by the approved [R2 addendum 1](../specs/R2-addendum-1.md);
+- the [R2 implementation plan](../plans/R2.md), replacement revision 3.
+
+The entries use the prefix R2-DEC so their numbers do not collide with:
+- the R1 entries above;
+- the plan's own decision records (O-, P-, E-, N-, X- and KF- identifiers).
+
+Requirement IDs are R2 requirements unless marked R1.
+
+## R2-DEC-01 — Governing authority and the start of implementation
+
+- **Decision:** R2 is implemented under plan replacement revision 3. The plan's status line (plan line 5) still reads "Approved by the human owner on 18 December 2026. No authorization to execute."
+  - The owner's written instruction of 24 December 2026 declared revision 3 approved and stated that the declaration supersedes any pending approval statement left in the plan. It authorized implementation from M0 through M9, with local commits of one file each.
+  - The same instruction directed that the plan not be rewritten, so `plans/R2.md` is left as it is. This entry, `R2-CHECKPOINT.md` and the requirements matrix record that the plan's status line is superseded.
+  - Approval (18 December) and the instruction to start (24 December) were separate decisions. No M0 work began before the instruction.
+- **Evidence:**
+  - commit `21c547ef` records the owner's approval of revision 3;
+  - the first M0 commit is `251e767f` (24 December 2026);
+  - the M0 baseline logs are in `.tmp/r2/20261224-m0/logs/`, all written on 24 December 2026.
+- **Requirements:** ADD1-01, ADD1-11, GOV-02.
+
+## R2-DEC-02 — X1 and N-1 are decisions, not results
+
+- **Decision:** the owner terminated the X1 selection exercise and selected the N-1 architecture. Design B nearby transport is the only design.
+  - Both are recorded as owner decisions only. Neither is a test result, a qualification or a waiver.
+  - No preliminary selection work is done.
+  - Design A is retired, together with its pairwise pre-shared keys, the shared discovery secret, the comparison work and the proof application.
+  - Production failures are corrected and the affected cases retested. Only the owner can change the architecture.
+- **Requirements:** ADD1-03, ADD1-07.
+
+## R2-DEC-03 — Retained owner decisions and owner checks still pending
+
+- **Retained (plan §2):**
+  - O-1, O-2 and O-7.
+  - O-3, O-10, O-11 and P-02/03/05: a digest-pinned Swift 6.4.2 trixie builder and a slim runtime. The first authorized rootless work is at M2 and the production image at M4.
+  - O-4, O-5 and P-07: v1 compatibility frozen per route, with no ledger bypass. The R1 tests and support stay unchanged.
+  - O-6 and its extension (R2-DEC-05).
+  - O-8 and O-9.
+  - P-09a.
+  - KF-1 and KF-2 stay open and deferred, without waiver.
+- **Pending before use:**
+  - **P-08.** The `swift-certificates` dependency (exact 1.21.1, commit `84f03fafeca28c19f5fc4b528df3d22ce8896bd7`) is not added. At M1 the exact change goes to the owner for explicit approval. Work that needs certificates waits for that approval.
+  - **O-3.** Before any use of a Docker daemon, check that the earlier rootless grant matches the actual engine and context. If they differ, ask for permission or use an authorized external rootless environment. M0 did not use a Docker daemon.
+- **Reserved for the owner:**
+  - the Apple Developer account, signing, registrations and provisioning profiles;
+  - APNs, real services, credentials and physical devices;
+  - Apple-platform builds and deployment.
+- **Requirements:** ADD1-10, GOV-02, DEV-04.
+
+## R2-DEC-04 — How the R1 baseline was frozen at M0
+
+- **Decision:** the R1 baseline is commit `21c547ef`. Its tree was copied, without `.git` or `.tmp`, to `.tmp/r2/20261224-m0/freeze/source/`.
+  - Tree fingerprint: `b69f3f1b8b72f2d70dfcba74fd14494969997f792c7972e77c62d4cb3f716929`, 873 files, the same as the working tree.
+  - The copy was built with `--force-resolved-versions` in debug and release. `Package.resolved` was unchanged by those builds.
+  - The R1 drivers for the CLI, the typed client and the offline queue are a separate temporary SwiftPM package. It depends on the frozen copy by path.
+  - R1 itself produced the synthetic v4 databases, backups, queue files and replay inputs, through its own CLI and client library. None were written by hand.
+  - Two datasets are the baseline inputs:
+    - `a3` uses the default configuration;
+    - `d1` sets the quiet hours to 00:00–00:00 and the overdue reminder time to 00:00, so dry-run deliveries occur even though the data was generated at night.
+
+    The earlier attempts `a1` and `a2` are kept as failed attempts.
+  - The digests of products, fixtures and datasets are in `docs/VERIFICATION-SCENARIOS.md` §2 and in `.tmp/r2/20261224-m0/`.
+  - For the owner's Mac build (E-12), the clean tree at that commit is archived as `.tmp/r2/20261224-m0/e12/lisa-r1-21c547ef-tree.tar` (SHA-256 `3e7e0511c57b3760ae51db1c5551501fcfc4e2571a54318ec645e5b267a74656`). `docs/VERIFICATION-SCENARIOS.md` §3 gives the owner the procedure.
+- **Requirements:** GOV-01, MIG-01, ADD1-08, DEV-02.
+
+## R2-DEC-05 — Test resources (O-6)
+
+- **Decision:**
+  - `Tests/LisaTests/` stays unchanged.
+  - Temporary checks and harnesses go in a fresh `.tmp/r2/<run-id>/` directory. Each is a separate SwiftPM package that depends on the repository or the frozen copy by path. They are never committed and never deleted.
+  - The persistent owner harness (`Harness/` and `Apps/OwnerVerification`) is written independently. It is not copied from temporary work.
+  - No other persistent package-wide test suite is added.
+  - Executed scenarios are recorded in `docs/VERIFICATION-SCENARIOS.md`. Each result names its executor and environment.
+- **Requirements:** DEV-02, ADD1-09, GOV-04.
+
+## R2-DEC-06 — R1 baseline findings recorded without change
+
+- **`lisa doctor`.** Its `api` check always ends with "(the network server is not in this build)" (`Sources/LisaCLI/DoctorCommand.swift:63`). That is stale: the `LisaCLI` target links `LisaAPIServer`. The text is left unchanged at M0. Any correction belongs to the stage that changes `LisaCLI` and will be recorded there.
+- **Anonymous health requests.** An anonymous `GET /v1/health` returns 401 in R1, as `docs/API.md` documents. The M0 drivers expect that result.
+- **Missing environment record.** Plan §2 says to preserve `.tmp/r2/20261218-env/`, but that directory does not exist in this clone. It was not reconstructed. M0 recorded the system libraries again in `.tmp/r2/20261224-m0/probes/`.
+- **Known R1 gaps.** These are carried in the requirements matrix:
+  - R1 NOTIFY-03 is partial: device-side stale cleanup is missing;
+  - the Apple targets have never been compiled;
+  - the identifiers `TEAMID0000` and `org.example.lisa.*` are placeholders.
+- **Requirements:** GOV-01, GOV-04, O-4/O-5 (R1 support unchanged).
