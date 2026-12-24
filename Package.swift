@@ -35,6 +35,7 @@ let package = Package(
         .library(name: "LisaSyncEngine", targets: ["LisaSyncEngine"]),
         .library(name: "LisaCoreLedger", targets: ["LisaCoreLedger"]),
         .library(name: "LisaCoreDomain", targets: ["LisaCoreDomain"]),
+        .library(name: "LisaCoreAPI", targets: ["LisaCoreAPI"]),
         .library(name: "LisaDelivery", targets: ["LisaDelivery"]),
         .library(name: "LisaDevices", targets: ["LisaDevices"]),
         .library(name: "LisaOwnerData", targets: ["LisaOwnerData"]),
@@ -134,6 +135,10 @@ let package = Package(
                 "LisaCoreLedger", "LisaStore", "LisaPorts", "LisaDomain", "LisaTime", "LisaOwnerData", "LisaMerge",
                 "LisaSyncProtocol", "LisaAgenda", "LisaPlanning",
             ]),
+        // R2 Core's `/v2` member API (plan §5.1): authenticated routes over the Core ledger.
+        .target(
+            name: "LisaCoreAPI",
+            dependencies: ["LisaCoreLedger", "LisaSyncProtocol", "LisaCrypto", "LisaAPIContract", "LisaLogging"]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
         .target(
