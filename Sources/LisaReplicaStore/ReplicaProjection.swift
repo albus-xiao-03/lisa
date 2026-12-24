@@ -1,7 +1,7 @@
 // The effective view of an entity (R2 plan §3.3 step 5, §3.4): the installed canonical base plus residual work,
 // reduced by LisaMerge. Residual work is every undecided operation that is ready, not revoked and not under review,
 // and every operation Core accepted that the base does not yet account for. Holds and tombstones hide an item from
-// reads and the index.
+// reads and the index, and a tombstoned item's view keeps no content.
 
 import Foundation
 import LisaMerge
@@ -50,6 +50,15 @@ extension ReplicaStore {
         rerouted: Bool = false
     ) throws {
         let keyValues: [SQLiteValue] = [.text(key.type.rawValue), .text(key.id.rawValue)]
+        // A committed deletion leaves no content in the view (plan §3.4 "Committed deletion"): a tombstoned item's
+        // view is empty and hidden, so no read returns what was deleted. Nothing is reduced for it again; its stale
+        // edits were set aside for review when the tombstone installed or when they arrived.
+        if try Self.isTombstoned(session, key) {
+            try storeView(
+                session, key: key, generation: generation, state: EntityState(key: key), pending: 0, basePosition: nil,
+                baseRevision: nil, followUp: followUp)
+            return
+        }
         let baseRow = try session.query(
             "SELECT position, revision, state FROM canonical_entities WHERE generation = ? AND entity_type = ? AND entity_id = ?",
             [.integer(generation)] + keyValues
@@ -116,6 +125,18 @@ extension ReplicaStore {
                 session, key: key, generation: generation, epoch: epoch, followUp: followUp, rerouted: true)
             return
         }
+        try storeView(
+            session, key: key, generation: generation, state: reduction.state, pending: reduction.applied.count,
+            basePosition: basePosition, baseRevision: baseRow?[1].integer, followUp: followUp)
+    }
+
+    /// Stores one entity's view in `generation` with its conflicts and search row and, for the installed generation,
+    /// queues the follow-up work its change invalidates. Holds and tombstones hide the item.
+    func storeView(
+        _ session: SQLiteSession, key: EntityKey, generation: Int64, state: EntityState, pending: Int,
+        basePosition: Int64?, baseRevision: Int64?, followUp: Bool
+    ) throws {
+        let keyValues: [SQLiteValue] = [.text(key.type.rawValue), .text(key.id.rawValue)]
         let held = try !session.query(
             "SELECT 1 FROM holds WHERE entity_type = ? AND entity_id = ? LIMIT 1", keyValues
         ).isEmpty
@@ -137,8 +158,8 @@ extension ReplicaStore {
             """,
             [.integer(generation)] + keyValues + [
                 .blob(CanonicalJSON.encode(state.canonical)), .integer(visible ? 1 : 0), .integer(held ? 1 : 0),
-                .integer(tombstoned ? 1 : 0), .integer(Int64(reduction.applied.count)),
-                basePosition.map { .integer($0) } ?? .null, baseRow?[1].integer.map { .integer($0) } ?? .null,
+                .integer(tombstoned ? 1 : 0), .integer(Int64(pending)),
+                basePosition.map { .integer($0) } ?? .null, baseRevision.map { .integer($0) } ?? .null,
             ])
         _ = try session.query(
             "DELETE FROM conflicts WHERE generation = ? AND entity_type = ? AND entity_id = ?",
