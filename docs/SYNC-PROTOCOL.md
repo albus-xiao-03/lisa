@@ -5,9 +5,10 @@
 > negotiation and the trust decisions. M2 adds the reducers, the durable replica and the sync engine ("Replica and
 > engine rules (M2)" below, and `docs/REPLICA.md`). All of it is implemented and verified on Linux (see
 > "Verification" below). The engine talks to Core and to peers only through ports, which M2 exercises over
-> simulated links. M3 adds the durable Core ledger (`LisaCoreLedger`, "Core ledger rules (M3)" below). The HTTPS
-> endpoints arrive later in M3, and the nearby transport in M6. Until then, a feature name in this document is
-> vocabulary, not a running service. The governing texts are `specs/R2.md`, `specs/R2-addendum-1.md` and
+> simulated links. M3 adds the durable Core ledger (`LisaCoreLedger`, "Core ledger rules (M3)" below) and Core's
+> `/v2` member API (`LisaCoreAPI`, "Core's member API (M3c2, M3c3)" below). No host serves that API until later in
+> M3, and the nearby transport arrives in M6. Until then, a feature name in this document is vocabulary, not a
+> running service. The governing texts are `specs/R2.md`, `specs/R2-addendum-1.md` and
 > `plans/R2.md` §3–§4.
 
 ## Modules
@@ -169,6 +170,16 @@ Field lists are exact. Fields marked `?` are optional and present only when mean
 | TLS anchors | Core | ca_digest, certificates, expires_ms, issued_ms, key_id, leaf_pins, origin |
 | Assignment | Core | assignment, dataset, device, epoch, expires_ms, fire_ms, generation, interruption, issued_ms, key_id, occurrence, subject_id, subject_type |
 | Capabilities | — | dataset, epoch, features, head_confirmation, head_position, legacy, limits{batch_bytes, batch_operations, payload_bytes}, protocols, readiness, required_features, schemas |
+| Health | — | dataset, epoch, head_position, readiness, checkpoint?{epoch, position} |
+| Submission | — | links, operations |
+| Submission response | — | replies |
+| Statement reply | — | kind `receipt` {statement}, `waiting` {statement}, `unknown`, or `deferred` {reason} |
+| Lookup | — | kind `decision` {digest, operation}, or `final_non_application` {lookup} |
+| Final non-application answer | — | kind `proof` {statement}, `decided` {statement}, or `unavailable` {reason} |
+| Changes answer | — | kind `batch` {batch}, or `snapshot_required` |
+| Snapshot answer | — | kind `page` {page}, or `cut_unavailable` |
+| Checkpoint report | — | epoch, position, scope |
+| Error | — | code, detail, retry |
 | Nearby hello | — | dataset, features, installation, nonce, protocol, required_features, role, schemas, trust{epoch, head_confirmation, head_position, roster_digest, roster_version} |
 | Greeting | Member | dataset, exporter, features, key_id, protocol, receiver, receiver_nonce, receiver_trust, role, sender, sender_nonce, sender_trust, sent_ms |
 | Bootstrap challenge | Core | challenge, dataset, enrollment_id, expires_ms, key_id, nonce |
@@ -565,6 +576,65 @@ R2-DEC-14 records why each rule below was chosen.
 | `revoked` | `revoked` | 403 |
 | `epochMismatch` | `epoch_mismatch` | 409 |
 
+### Core's member API (M3c2, M3c3)
+
+`LisaCoreAPI` answers members' `/v2` requests from the Core ledger; it opens no socket. R2-DEC-15 records why each
+rule below was chosen.
+
+- **Listener.** Member routes need Lisa's native TLS listener set to request client certificates
+  (`APIClientCertificates.requested`).
+  - Every handshake asks for a certificate, names no certificate authority, and proceeds with or without one. The
+    chain is not validated, since a device leaf is self-signed and the roster binds it. TLS still verifies the
+    client's CertificateVerify signature, so a connection carries a leaf only when its client holds the leaf's key.
+  - The connection reads the leaf's SPKI and validity once, at its first request, and gives them to every request.
+  - A listener that does not request certificates, a plain listener and a reverse proxy carry no leaf. Every
+    member request on them is `unauthenticated`.
+- **Authentication.** `Authorization: Bearer <credential>`, the 32-byte credential in unpadded base64url; the
+  scheme is compared without case. The leaf's key must be P-256, and Core's clock must be within the leaf's
+  validity, whose start may be up to `certificateClockSkewSeconds` (default 300) ahead. The ledger then checks
+  both proofs (M3c1).
+- **Order of checks.** Route, method, authentication, body, then the route's query and document. An
+  unauthenticated caller learns only whether a route and method exist.
+
+| Route | Method | Body | Answer |
+|---|---|---|---|
+| `/v2/capabilities` | GET | none | Capabilities |
+| `/v2/health` | GET | none | Health: readiness and the requester's own last checkpoint |
+| `/v2/trust?since=` | GET | none | Trust update; `since` names a held Core key, for the continuity from it |
+| `/v2/operations` | POST | the transport bound | Submission response: one statement reply per operation, in order |
+| `/v2/receipts/lookup` | POST | 64 KiB | A statement reply for `decision`; a final non-application answer otherwise |
+| `/v2/changes?scope=&epoch=&after=&limit=` | GET | none | Changes answer: a signed batch, or `snapshot_required` |
+| `/v2/snapshot/chunks?scope=&after=&cut=&limit=` | GET | none | Snapshot answer: a signed page, or `cut_unavailable`. Without `cut`, a new cut at the head |
+| `/v2/checkpoints` | POST | 4 KiB | `204`; the report is recorded |
+
+- **Queries.** An undefined parameter is `unknown_field` and a missing one `missing_field`. Positions and limits
+  are decimal integers without sign or leading zeros, at most 16 digits. `limit` is 1 to the batch bound, which
+  is also its default.
+- **Transport documents.** Canonical JSON like every R2 message, but unsigned. They carry signed statements as their
+  exact canonical bytes in unpadded base64url, and each statement is verified on its own. They decode within
+  `ProtocolLimits.transportJSON`: a full batch in base64url plus 16 KiB, depth 4, at most a batch's operations per
+  list and 16 fields per object.
+- **Answers.** `200` with `Content-Type: application/json`, or `204` for a checkpoint, always with
+  `Cache-Control: no-store`.
+- **Refusals.** Every refusal is an error document with its code's HTTP status.
+  - `retry` says what the caller may do: `never` (400, 413, 426), `after_reauthentication` (401), `stop` (403),
+    `after_refresh` (409) or `later` (429, 503, 507, with `Retry-After: 5`). A 401 carries
+    `WWW-Authenticate: Bearer`.
+  - An unknown `/v2` route is `unsupported_feature`, and the refusal names no part of the path. A wrong method and a
+    GET with a body are `invalid_value`. A body above the route's bound is `limit_exceeded`.
+  - Closed admission refuses submissions as `temporarily_unavailable`; reads are still served.
+  - An internal failure is `temporarily_unavailable`, "Core cannot serve this request now".
+  - A detail never carries a credential, a verifier or owner content. Core logs a refusal by route and code, and an
+    internal failure by route and error kind.
+
+| Ledger error | Protocol code | HTTP |
+|---|---|---|
+| `forbidden` | `forbidden` | 403 |
+| `limitExceeded` | `limit_exceeded` | 413 |
+| `invalidRequest` | `invalid_value` | 400 |
+| `admissionClosed` | `temporarily_unavailable` | 503 |
+| `notInitialized`, `alreadyInitialized`, `signerUnavailable`, `corrupt`, `coreWriteRefused` | `temporarily_unavailable` | 503 |
+
 ## Verification
 
 - **M2.**
@@ -576,6 +646,9 @@ R2-DEC-14 records why each rule below was chosen.
   - the 32 M2 engine scenarios against the durable Core ledger in place of the simulated Core, plus a preference
     removal that reaches real member replicas;
   - 41 ledger tests, six of them of member authentication and checkpoints (M3c1);
+  - six tests of client leaves on the TLS listener, with certificates made by OpenSSL and the OpenSSL and curl
+    command-line clients (M3c2);
+  - 18 tests of Core's `/v2` member API (M3c3);
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
