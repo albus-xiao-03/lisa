@@ -246,7 +246,8 @@ public struct WriterLink: SignedBody, Hashable {
     public let dataset: DatasetID
     public let installation: InstallationID
     public let incarnation: IncarnationID
-    /// The previous writer and its last durable sequence; absent for an installation's first writer.
+    /// The installation's latest earlier writer that committed an operation, and its last durable sequence; absent
+    /// when no earlier writer did. A writer that committed nothing is never named, since its link was never signed.
     public let predecessor: IncarnationID?
     public let predecessorLastSequence: Int64?
     public let startedMilliseconds: Int64
