@@ -871,3 +871,164 @@ Requirement IDs are R2 requirements unless marked R1.
   - the Apple targets have never been compiled;
   - the identifiers `TEAMID0000` and `org.example.lisa.*` are placeholders.
 - **Requirements:** GOV-01, GOV-04, O-4/O-5 (R1 support unchanged).
+
+## R2-DEC-07 — M1 contract and harness design choices
+
+- **Ports arrive with their first users.**
+  - M1 defines the two ports its contract needs, both in `LisaCrypto`:
+    - `P256SigningKeyHandle`, an asynchronous signer, so that Keychain and Secure Enclave keys can plug in later;
+    - `P256AgreementKeyHandle`, ECDH followed by HKDF-SHA256.
+  - The R2 storage, transport and HTTP ports are defined at M2 and M3, together with their first implementations.
+    No port is declared without a user, so the product contains no placeholder.
+  - `LisaPorts` is unchanged at M1.
+- **Pure decisions.** `LisaSyncProtocol` and `LisaTrust` perform no I/O and read no clock. Every decision takes the
+  current time as an argument.
+- **Defined features are not served features.**
+  - `ProtocolFeature.defined` names the nine features protocol 2 defines.
+  - An endpoint advertises only what its running subsystems serve, through
+    `FeatureOffer.local(supported:required:)`, which refuses undefined names.
+  - When Core lists several protocols, a member negotiates protocol 2 if it is listed.
+  - At M1 no endpoint exists, so no feature is advertised anywhere.
+- **Export-key possession in pairing.**
+  - Each party also commits to a one-attempt P-256 agreement key, and every key of the two parties must be distinct.
+  - Each pairing confirmation carries `export_proof`. It is HMAC-SHA256 over the transcript digest, under a key derived
+    by HKDF-SHA256 from ECDH between the party's export key and the peer's agreement key. The salt is the session
+    identifier. The info is `lisa-export-possession-v1`, a zero byte, then the role.
+  - Core checks the confirmation's two signatures. The peer, which holds its own agreement key, checks the proof.
+- **Harness scope at M1.**
+  - Fixture mode only, with synthetic inputs.
+  - Controlled targets are in-process actors with durable state. Controlled network servers (`LisaVerifyServers`)
+    are added at the first milestone whose cases need them.
+  - The `cleanup --confirm` removal path is implemented. It was not executed during development, because every
+    harness state directory there is a temporary file that must not be deleted (`CONSTRICTION.md`). The S-24 cases
+    verify cleanup planning only.
+- **Vectors.**
+  - The frozen vectors come from `Harness/Fixtures/vectors/generate.py`, which uses Python's standard library and
+    the OpenSSL command line and shares no code with the Swift implementation.
+  - Their digest is pinned in `MANIFEST.sha256`. Every contract case refuses a vector file that does not match it.
+  - The synthetic private keys of each generation stay in a work directory under `.tmp/r2/20261224-m1/`.
+- **Requirements:** SYNC-01–05, TRUST-01–05, API-01, ADD1-03/04/06, DEV-02, GOV-04.
+
+## R2-DEC-08 — P-08 dependency proposal submitted for the owner's decision
+
+- **Status:** proposed, not applied. `Package.swift` and `Package.resolved` do not contain this dependency. Applying
+  it needs the owner's explicit approval (plan §4.1, P-08; `CONSTRICTION.md`).
+- **Proposal.** Add `https://github.com/apple/swift-certificates.git` at exactly 1.21.1, commit
+  `84f03fafeca28c19f5fc4b528df3d22ce8896bd7`. Only a focused `LisaCertificates` module uses it, for certificate
+  parsing, signing requests and issuance on the certificate path. No other module depends on it.
+- **Exact `Package.swift` change:**
+
+  ```diff
+       products: [
+  +        .library(name: "LisaCertificates", targets: ["LisaCertificates"]),
+       ...
+       dependencies: [
+           .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.37.6"),
+  +        // Approved by the owner on <date> (plan P-08): X.509 for LisaCertificates only.
+  +        .package(url: "https://github.com/apple/swift-certificates.git", exact: "1.21.1"),
+       ],
+       targets: [
+  +        .target(
+  +            name: "LisaCertificates",
+  +            dependencies: ["LisaCrypto", .product(name: "X509", package: "swift-certificates")]),
+  ```
+
+- **Exact `Package.resolved` (version 3) change.**
+  - One pin is added between `swift-atomics` and `swift-collections`:
+
+    ```json
+        {
+          "identity" : "swift-certificates",
+          "kind" : "remoteSourceControl",
+          "location" : "https://github.com/apple/swift-certificates.git",
+          "state" : {
+            "revision" : "84f03fafeca28c19f5fc4b528df3d22ce8896bd7",
+            "version" : "1.21.1"
+          }
+        },
+    ```
+
+  - SwiftPM recomputes `originHash` from the new dependency list.
+  - The other eight pins stay as they are. The package needs swift-crypto `3.12.3..<6.0.0` and swift-asn1 from
+    `1.1.0`, which the current 5.1.1 and 1.7.4 satisfy. No further package is fetched.
+- **Evidence.**
+  - Plan line 159 holds the original source-level assessment.
+  - On 2026-12-24 a read-only public fetch confirmed the following:
+    - The release page shows tag 1.21.1 at commit `84f03fafeca28c19f5fc4b528df3d22ce8896bd7`.
+    - The manifest at that commit declares tools 6.1, swift-crypto `"3.12.3"..<"6.0.0"` and swift-asn1
+      `from: "1.1.0"`. The single product `X509` depends on `_CertificateInternals`, `SwiftASN1`, `Crypto` and
+      `_CryptoExtras`.
+    - The manifest switches to local path dependencies when `SWIFTCI_USE_LOCAL_DEPS` is set. Lisa builds must not
+      set that variable.
+    - `LICENSE.txt` at that commit is the Apache License 2.0, without a runtime library exception.
+  - No `git` remote operation was used. The fetched facts are recorded in
+    `.tmp/r2/20261224-m1/logs/72-p08-recheck.txt`.
+- **Consequences.**
+  - If approved, the M3 certificate path (enrollment certificate binding and Core TLS issuance in CA mode) uses
+    `X509`. The package graph gains one pin. The build gains `X509` and the modules it depends on
+    (`_CertificateInternals`, swift-crypto's `_CryptoExtras` and swift-asn1's `SwiftASN1`).
+  - Until approved, M1 and M2 proceed unchanged. They need no certificates.
+  - Certificate-dependent work waits at M3 entry. Independent M3 work continues.
+- **Alternatives.**
+  - Approve as proposed.
+  - Defer the decision to M3 entry.
+  - Decline. Certificate handling would then need hand-written DER and ASN.1 code, which is more security-sensitive
+    custom code. This is not recommended.
+- **Recommendation:** approve as proposed, before M3.
+- **Decision needed from the owner:** approve, defer or decline the exact change above. If approved, the comment's
+  `<date>` becomes the approval date.
+- **Requirements:** ADD1-10, TRUST-01, TRUST-02.
+
+## R2-DEC-09 — Trust review fixes before the first M1 commit
+
+- **Origin.** On 2026-12-24 an independent, read-only review of the security-critical M1 files reported seven
+  findings. Each one was checked against the code. Six were confirmed and fixed before the first M1 commit. The
+  seventh is intended behaviour.
+- **Fixed.**
+  - **A retired Core key could install a new epoch.**
+    - Before the fix, `TrustEvaluator.evaluate` trusted every key in the held history. In a new epoch it checked
+      only that the signer's validity covered the roster's position, and positions may rewind there.
+    - A key retired by an earlier rotation could therefore sign a new-epoch roster and its recovery head, and so
+      change members, keys, pins or the export key.
+    - Now a new-epoch roster must be signed by its history's open (current) key: the held current key, or a
+      successor proven by continuity.
+    - Within the held epoch the existing rule stands, because positions only move forward there.
+  - **A held head was refused after a Core rotation.**
+    - A head is signed by its roster's signer. A held head forwarded again byte for byte is now kept.
+    - Any other head for the same confirmation must be signed by the roster's signer and must repeat the held head's
+      lineage and replay manifest.
+  - **A continuity statement's epoch was not checked.** Each statement must now come from the installed lineage.
+  - **Dead check removed.** The digest lookup for a version above the held one could never match.
+  - **`SigningPurpose.init(_:)` crashed on a label without a name**, such as `lisa-v1` or `lisa-verify`. The
+    computed range had a lower bound above its upper bound. The check now works on bytes and refuses such labels.
+  - **Names were compared by Unicode equivalence.**
+    - The introduction's candidate name is now compared byte for byte with the transcript's. "Zoë" in precomposed
+      and in decomposed form are two different names.
+    - The TLS host check also compares bytes. This is defensive, since valid hosts are ASCII.
+- **Kept as intended.** `MemberAuthorization.operation` accepts any key in the origin's key history, as plan line 111
+  requires ("known key history"). The M3 ledger bounds old incarnations through writer links
+  (`predecessor_last_sequence`) and current revocation.
+- **Obligations on later milestones.**
+  - **M3 Core:**
+    - After rotating its signing key, Core re-issues its current recovery head under the new key, with the same
+      lineage and replay manifest, and serves the current head with every roster.
+    - A replica that holds only a pre-rotation head refreshes it from Core before presenting first trust to a new
+      device.
+  - **M3 and M9 restore:** a new epoch starts at or after the current signing key's first position, and never during
+    an announced rotation. The first roster of a new epoch is therefore signed by the open key.
+  - **M2 and M3 engine:**
+    - A positional Core statement (receipt, batch, proof) is still verified with the key valid at its position. Plan
+      line 200 keeps old keys for historic receipts.
+    - A statement about an operation that the replica submitted after verifying position p must be at a position
+      after p. A retired key therefore cannot vouch for newer work.
+- **Evidence.**
+  - **New vectors.** Seven trust vectors, TR-16 to TR-22: rotation, rotation without continuity, continuity from
+    another lineage, the retired-key attack, re-issued heads, forwarded heads and keys before the anchor. Sixteen
+    purpose-label vectors, PUR-A01–A04 and PUR-R01–R12. There are 221 frozen vectors in all.
+  - **Harness.** Run `m1-review-fixes-01`: 24 PASS.
+  - **Mutation check.** The same vectors were run against the pre-fix code in a scratch copy:
+    - M1-TRUST fails on TR-18, TR-19 and TR-21. In TR-19 the new-epoch roster signed by the retired key installs.
+    - M1-CRYPTO crashes on the label vectors (`SIGILL`, exit 132).
+  - **Temporary contract tests.** 54 tests in 10 suites passed, including the equivalent-name and label checks.
+  - Logs 90–101 are under `.tmp/r2/20261224-m1/logs/`.
+- **Requirements:** TRUST-01–05, SYNC-01, ADD1-06.
