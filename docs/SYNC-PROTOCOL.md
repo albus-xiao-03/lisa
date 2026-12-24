@@ -391,6 +391,7 @@ R2-DEC-11 records why each rule below was chosen.
 | `unknown_target` | No item can be determined for the work. |
 | `merge_refused`, `unresolved_reference` | The reducer refuses the work or cannot resolve what it names. |
 | `state_too_large` | The item's state after the work would not fit one batch. |
+| `invalid_value` | Core cannot use a value of the work: a preference value its owner settings refuse, or a channel choice that would turn on a channel the host has off. |
 
 ### Batches, snapshots and expiry
 
@@ -414,6 +415,69 @@ R2-DEC-11 records why each rule below was chosen.
 - A final non-application proof is issued only under the conditions R2-DEC-11 lists. A recorded decision is
   returned instead, and every answer is read-only.
 
+### Core's own changes and the domain projection (M3b)
+
+`LisaCoreDomain` connects the ledger to Core's R1 records. R2-DEC-12 records why each rule below was chosen.
+
+- **Core's writer.**
+  - Every canonical change Core makes itself is a schema-1 operation that Core signs under its own writer.
+  - The writer's origin is random, fixed for the dataset and never a roster member. A device's work under it is
+    deferred as `unauthorized`.
+  - Every start of Core is a new writer incarnation that names its predecessor and the predecessor's last sequence,
+    so no dot repeats, even after a restore.
+- **Routing.** Core's services write through `LedgerRecordStore`. Each write transaction is also a ledger
+  transaction. When a task, idea, capture or synced preference record is inserted, changed or deleted, Core decides
+  its own operations for the same change in that transaction.
+  - Only changed fields travel. An update observes every current candidate of the fields it sets, so it supersedes
+    them. Untouched fields keep their candidates and conflicts.
+  - **Task status.**
+    - Completion and cancellation are terminals.
+    - Leaving one is an explicit `reopen` that names every effective terminal.
+    - The active states use the status register.
+  - **Tags.** Each new tag gets its own `add_tag`. A `remove_tag` names the additions of the tag it removes, at most
+    64 per operation.
+  - **Captures.** A saved capture never changes. A change to one of its synced fields is refused.
+  - **Preferences.** Only device-writable keys replicate, and only an effective value (explicit, or inferred and
+    confirmed). Core-administered keys never replicate.
+  - **Dependencies.** Core decides its own operation at once, against everything current, so its dependencies are
+    informational. They are, in order, creations, named operations and observed versions, cut at the
+    immediate-edge bound.
+  - **Refusal.** If Core refuses its own change, the whole service transaction rolls back, domain write included.
+    Core refuses a change that would be rejected, that has no effect on a deleted item, that arrives while
+    admission is closed, or that holds a value that cannot travel.
+- **Wire bounds.**
+  - A title or summary travels as its longest whole-character prefix within 512 bytes. Core keeps the whole text,
+    and a device's value equal to that prefix keeps it whole.
+  - Other content over its bound is refused, never cut: notes (16 KiB), an idea's original text and a capture's
+    text (48 KiB), URLs (2 KiB) and tags (at most 32, each 1–64 bytes).
+- **Removing a preference.**
+  - Schema 1 has no verb that clears a preference. When the owner deletes a synced preference at Core, as R1
+    allows, Core publishes the preference's empty state as an ordinary entity record. This is the one canonical
+    change Core makes without an operation.
+  - The removed values leave the change log, and the operations that set them keep no signed content, as for a
+    deletion.
+  - The key stays usable. A set decided afterwards sets the value again, even one a device made before it learned
+    of the removal.
+  - The empty state is not a `removal` record. A `removal` means leaving a scope's window, and replicas would then
+    show their own earlier accepted value again.
+- **Projecting devices' work.** In the deciding transaction, a device's accepted operation updates Core's records.
+  - Only fields whose register changed are written.
+  - For a conflicted register, Core keeps its record's value when it is a candidate, otherwise it takes the first
+    candidate in display order. The choice carries no authority: the conflict stays until the owner resolves it.
+  - A device's edit counts as the owner's correction. A material change advances the item's change sequence.
+  - A device's capture becomes Core's capture once. Shared text and links also become the news item R1 makes.
+  - A committed deletion deletes Core's record, marks briefs that cite it stale and is audited under the device.
+  - A device's preference becomes an explicit, confirmed value.
+- **Values Core cannot use** (`invalid_value`). Before anything is applied, Core rejects:
+  - a preference value its owner settings refuse;
+  - a channel choice that names notifications while the host's configuration turns them off;
+  - a channel choice that names email while Core's administration turns it off.
+- **Follow-ups.**
+  - Each projected change records, in the deciding transaction, the R1 domain change it implies, so plans,
+    reminders and briefs are recomputed.
+  - The application reads the follow-ups (`CoreFollowUps.pending`), propagates them and then completes them.
+  - Work is done at least once, so propagation must be safe to repeat.
+
 ## Verification
 
 - **M2.**
@@ -421,8 +485,11 @@ R2-DEC-11 records why each rule below was chosen.
     files, including process kills and simulated Core and peer links. A signed simulated Core uses the production
     trust code.
   - The owner harness adds the `M2-REPLICAS` session, which `Harness/README.md` describes.
-- **M3 (in progress).** Scratch suites under `.tmp/r2/20261224-m3/` run the 32 M2 engine scenarios against the
-  durable Core ledger in place of the simulated Core, and 35 ledger tests on real Core databases.
+- **M3 (in progress).** Scratch suites under `.tmp/r2/20261224-m3/` run the following, on real Core databases:
+  - the 32 M2 engine scenarios against the durable Core ledger in place of the simulated Core, plus a preference
+    removal that reaches real member replicas;
+  - 35 ledger tests;
+  - 26 tests of Core's writer, routing and projection (M3b).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
   and signatures, owner texts and frames, messages, negotiation, trust, authorization and replay identity.
   - `Harness/Fixtures/vectors/generate.py` produced the vectors with Python and the OpenSSL command line,
