@@ -159,8 +159,9 @@ public final class DeletionService: Sendable {
     }
 
     /// Removes items citing a deleted record from stored briefs and marks those briefs stale, so the deleted content
-    /// is no longer shown and the current brief is regenerated.
-    static func markBriefsStale(referencing records: Set<String>, at now: Date, in tx: any RecordWriting) throws
+    /// is no longer shown and the current brief is regenerated. Core also uses it when a paired device's deletion is
+    /// committed (R2).
+    public static func markBriefsStale(referencing records: Set<String>, at now: Date, in tx: any RecordWriting) throws
         -> [BriefID]
     {
         guard !records.isEmpty else { return [] }
