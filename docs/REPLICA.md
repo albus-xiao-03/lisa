@@ -56,16 +56,21 @@ metadata (`revision`, `updatedAt`, `changeSequence`) is replaced by positions an
 
 ## Measured limits (Linux x86_64, synthetic data)
 
+Each cell gives the range over four runs of the temporary suites at the tested M2 revision (register §8 M2-11). A
+latency is a run's median or maximum. The suites run their tests in parallel, so other tests load the machine during
+every measurement.
+
 | Measurement | Debug | Release |
 |---|---|---|
-| Interactive save while 300 dependents are released in passes of 64 (store) | median 1.85 ms, max 2.0 ms | median 0.65 ms, max 0.74 ms |
-| Interactive save during the same fan-out through the engine | median 1.5 ms, max 140–213 ms | median 0.90 ms, max 31 ms |
-| Edit cost by residual operations on one item (0 / 50 / 150 / 300) | 6.5 / 26 / 69 / 117 ms | 4.3 / 3.8 / 8.4 / 15.7 ms |
-| WAL growth under a reader held open for 200 saves | 16 MB; a passive checkpoint copied 95 of 3,903 frames; truncated to 0 after the reader closed | same |
-| Page-limited replica (160 pages of 4 KiB) | 8 saves fit, the next was refused | same |
+| Interactive save while 300 dependents are released in passes of 64 (store) | median 1.65–1.88 ms, max 1.72–2.26 ms | median 0.62–0.77 ms, max 0.65–0.85 ms |
+| Interactive save during the same fan-out through the engine | median 1.5–4.2 ms, max 82–165 ms | median 0.62–0.91 ms, max 19–49 ms |
+| Edit cost by residual operations on one item (0 / 50 / 150 / 300), median of five edits | 5.8–8.2 / 25.6–26.4 / 67.6–69.6 / 116.8–118.9 ms | 2.9–6.4 / 3.7–15.1 / 8.4–8.6 / 15.5–16.8 ms |
+| WAL growth under a reader held open for 200 saves | 16,088,632 bytes; a passive checkpoint copied 97 of 3,905 frames; truncated to 0 after the reader closed | same |
+| Page-limited replica (160 pages of 4 KiB) | 8 saves fit, the next was refused. Bulk intake stopped at the 60-page reserve after 7 received operations | same |
 
 - **Residual cost grows** with the provisional operations on one item, roughly linearly from about 50. Each one is
-  re-reduced on every edit. Core decisions remove them from the residual set.
+  re-reduced on every edit. Core decisions remove them from the residual set. Five edits per run make the small
+  values noisy: one release run measured 15.1 ms at 50 operations.
 - **The engine's maximum save latency** during a fan-out is bounded by one release pass. Releases run 16 at a time
   inside the receiving transaction, and the rest in later passes.
 - **A long-lived reader stops WAL checkpoints.** The WAL grows until the reader closes. Readers must stay short.
