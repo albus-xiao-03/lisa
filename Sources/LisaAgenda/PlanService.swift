@@ -36,38 +36,66 @@ public final class PlanService: Sendable {
     @discardableResult
     public func compute(for date: LocalDate) throws -> Plan {
         let owner = try settings.currentSettings()
-        let zone = owner.zone.timeZone
         let now = clock.now()
-        return try store.write { tx in
-            let previous = try tx.first(
-                Plan.self, RecordQuery.all.filter("natural_key", equals: Plan.key(date: date, zone: owner.zone)))
-            let (calendar, basis) = try Self.calendar(on: date, zone: zone, now: now, in: tx)
-            let output = try Self.plan(
-                date, owner: owner, now: now, calendar: calendar, basis: basis, previousBlocks: previous?.blocks ?? [],
-                rejected: previous?.rejectedSuggestions ?? [], in: tx)
-            try Self.recordUnschedulable(output.unscheduled, previous: previous, now: now, in: tx)
-            if var plan = previous {
-                // A recomputation that leaves the blocks, unscheduled items and availability as they are keeps the
-                // stored revision, so it never erases the explanation of the last change (PLAN-04, D-15): a warning
-                // that an accepted block was placed again is only produced by the computation that moved it. The
-                // planner's other warnings follow from the blocks and the availability, which are compared here.
-                guard
-                    plan.blocks != output.blocks || plan.unscheduled != output.unscheduled
-                        || plan.basis.availabilityUncertain != basis.availabilityUncertain
-                else { return plan }
-                plan.changes = PlanDiff.explain(previous: plan.blocks, current: output.blocks, zone: zone)
-                plan.blocks = output.blocks
-                plan.unscheduled = output.unscheduled
-                plan.warnings = output.warnings
-                plan.basis = basis
-                plan.updatedAt = now
-                return try tx.update(plan)
-            }
-            return try tx.insert(
-                Plan(
-                    localDate: date, zone: owner.zone, blocks: output.blocks, unscheduled: output.unscheduled,
-                    basis: basis, warnings: output.warnings, now: now))
+        return try store.write { tx in try Self.compute(for: date, owner: owner, now: now, in: tx) }
+    }
+
+    /// Computes the plan for `date` in the owner's time zone inside the caller's transaction, as `compute(for:)` does.
+    @discardableResult
+    public static func compute(for date: LocalDate, owner: OwnerSettings, now: Date, in tx: any RecordWriting) throws
+        -> Plan
+    {
+        let zone = owner.zone.timeZone
+        let previous = try tx.first(
+            Plan.self, RecordQuery.all.filter("natural_key", equals: Plan.key(date: date, zone: owner.zone)))
+        let (calendar, basis) = try Self.calendar(on: date, zone: zone, now: now, in: tx)
+        let output = try Self.plan(
+            date, owner: owner, now: now, calendar: calendar, basis: basis, previousBlocks: previous?.blocks ?? [],
+            rejected: previous?.rejectedSuggestions ?? [], in: tx)
+        try Self.recordUnschedulable(output.unscheduled, previous: previous, now: now, in: tx)
+        if var plan = previous {
+            // A recomputation that leaves the blocks, unscheduled items and availability as they are keeps the
+            // stored revision, so it never erases the explanation of the last change (PLAN-04, D-15): a warning
+            // that an accepted block was placed again is only produced by the computation that moved it. The
+            // planner's other warnings follow from the blocks and the availability, which are compared here.
+            guard
+                plan.blocks != output.blocks || plan.unscheduled != output.unscheduled
+                    || plan.basis.availabilityUncertain != basis.availabilityUncertain
+            else { return plan }
+            plan.changes = PlanDiff.explain(previous: plan.blocks, current: output.blocks, zone: zone)
+            plan.blocks = output.blocks
+            plan.unscheduled = output.unscheduled
+            plan.warnings = output.warnings
+            plan.basis = basis
+            plan.updatedAt = now
+            return try tx.update(plan)
         }
+        return try tx.insert(
+            Plan(
+                localDate: date, zone: owner.zone, blocks: output.blocks, unscheduled: output.unscheduled,
+                basis: basis, warnings: output.warnings, now: now))
+    }
+
+    /// Plans the rest of `plan`'s day around the blocks it holds and stores it, explaining the changes against
+    /// `stored`, the plan as it was before the caller changed its blocks. `notes` follow the planner's warnings.
+    /// This is what `move` does after it places the moved block, for owner actions decided elsewhere.
+    public static func replan(
+        _ plan: Plan, from stored: Plan, notes: [String], owner: OwnerSettings, now: Date, in tx: any RecordWriting
+    ) throws -> Plan {
+        let zone = plan.zone.timeZone
+        let (calendar, basis) = try Self.calendar(on: plan.localDate, zone: zone, now: now, in: tx)
+        let output = try Self.plan(
+            plan.localDate, owner: owner, now: now, calendar: calendar, basis: basis, previousBlocks: plan.blocks,
+            rejected: plan.rejectedSuggestions, in: tx)
+        try Self.recordUnschedulable(output.unscheduled, previous: stored, now: now, in: tx)
+        var updated = plan
+        updated.changes = PlanDiff.explain(previous: stored.blocks, current: output.blocks, zone: zone)
+        updated.blocks = output.blocks
+        updated.unscheduled = output.unscheduled
+        updated.warnings = output.warnings + notes
+        updated.basis = basis
+        updated.updatedAt = now
+        return try tx.update(updated)
     }
 
     /// The deterministic planner's output for `date` over the stored tasks and ideas, keeping the blocks of
@@ -86,7 +114,7 @@ public final class PlanService: Sendable {
     }
 
     /// Fixed events for the day and the freshness of the calendars they come from.
-    static func calendar(on date: LocalDate, zone: TimeZone, now: Date, in tx: any RecordReading) throws
+    public static func calendar(on date: LocalDate, zone: TimeZone, now: Date, in tx: any RecordReading) throws
         -> ([CalendarBlock], PlanBasis)
     {
         let day = ZoneRules.dayRange(date, in: zone)
@@ -301,7 +329,11 @@ public final class PlanService: Sendable {
         }
     }
 
-    static func fingerprint(_ subject: PlanSubject, date: LocalDate, owner: OwnerSettings, in tx: any RecordReading)
+    /// The fingerprint a rejection of `subject`'s suggestion on `date` is remembered by: the item's current planning
+    /// facts. `nil` for a calendar occurrence or a missing item.
+    public static func fingerprint(
+        _ subject: PlanSubject, date: LocalDate, owner: OwnerSettings, in tx: any RecordReading
+    )
         throws
         -> String?
     {
