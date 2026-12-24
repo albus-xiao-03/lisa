@@ -33,6 +33,7 @@ let package = Package(
         .library(name: "LisaMerge", targets: ["LisaMerge"]),
         .library(name: "LisaReplicaStore", targets: ["LisaReplicaStore"]),
         .library(name: "LisaSyncEngine", targets: ["LisaSyncEngine"]),
+        .library(name: "LisaCoreLedger", targets: ["LisaCoreLedger"]),
         .library(name: "LisaDelivery", targets: ["LisaDelivery"]),
         .library(name: "LisaDevices", targets: ["LisaDevices"]),
         .library(name: "LisaOwnerData", targets: ["LisaOwnerData"]),
@@ -118,6 +119,12 @@ let package = Package(
         .target(
             name: "LisaSyncEngine",
             dependencies: ["LisaReplicaStore", "LisaSyncProtocol", "LisaTrust", "LisaMerge", "LisaCrypto", "LisaTime"]),
+        // R2 Core ledger (plan §3.1, §3.3, §3.4): decisions, receipts, rosters and the change log in the Core database.
+        .target(
+            name: "LisaCoreLedger",
+            dependencies: [
+                "LisaStore", "LisaSQLite", "LisaPorts", "LisaSyncProtocol", "LisaTrust", "LisaMerge", "LisaCrypto",
+            ]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
         .target(
