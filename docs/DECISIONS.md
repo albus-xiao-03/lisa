@@ -1032,3 +1032,55 @@ Requirement IDs are R2 requirements unless marked R1.
   - **Temporary contract tests.** 54 tests in 10 suites passed, including the equivalent-name and label checks.
   - Logs 90–101 are under `.tmp/r2/20261224-m1/logs/`.
 - **Requirements:** TRUST-01–05, SYNC-01, ADD1-06.
+
+## R2-DEC-10 — M2 replica and engine rules
+
+- **Origin.** These choices fill details plan §3 leaves to the implementation. Each was made while building and
+  testing `LisaMerge`, `LisaReplicaStore` and `LisaSyncEngine` on 2026-12-24. None changes the architecture,
+  the M1 wire contract or a dependency. `docs/SYNC-PROTOCOL.md` ("Replica and engine rules (M2)") states them as
+  rules.
+- **Decided.**
+  - **Prerequisites of a held delete go to Core, never to peers.**
+    - A held delete's own prerequisites, such as the creation of the item it deletes, are held too. They could
+      therefore never reach Core, and the delete waited forever (found by the engine tests).
+    - Undecided prerequisites of an undecided held delete may now be submitted to Core. Relay to peers stays closed
+      (plan §3.4).
+  - **No hold over a tombstone.** A delete received after its item's tombstone creates no hold. Before the change,
+    such a hold could never be released.
+  - **Epoch lineage comes from the verified recovery head.**
+    - A baseline of a new epoch accounts for the decisions of the ancestors its verified head names. Their
+      operations are not re-applied as provisional work.
+    - Re-applying them revived a value the baseline had superseded, as a false conflict that also stayed pending.
+    - An earlier rule counted every previously installed epoch as an ancestor. It would have hidden the effects of
+      a superseded epoch's decisions after a lossy restore.
+    - Decisions of epochs outside the lineage now stay overlay evidence.
+  - **Statement floor (the R2-DEC-09 engine obligation).**
+    - Each local operation records the installed epoch and position at save. A receipt for it must follow that
+      floor.
+    - The floor is taken at save, not at submission. A relayed copy may reach Core first, and a snapshot carries no
+      decision records, so a submission-time floor could refuse an honest receipt.
+  - **Writer predecessors.** A new writer names the latest earlier writer that committed an operation. A launch
+    that commits nothing leaves no link, so naming it would break the chain peers verify.
+  - **Bounded release.** A receiving transaction releases at most 16 dependents itself. The rest are queued for
+    `releaseDependents` passes, so one arrival cannot hold the write lock for a whole fan-out.
+  - **Saves during an epoch change** are refused with `recoveryPending` until the new baseline installs.
+- **Obligations on later milestones.**
+  - **M3 Core (batch statement position).**
+    - `CoreStatementVerification.batch` verifies a batch with the key valid at `through`.
+    - After a Core signer rotation, an honest snapshot's first pages cover positions from before the rotation. If
+      Core signs them with its current key, they fail that check.
+    - When M3 implements rotation it must define a batch's statement position (recommended: its `cut`, under the
+      current key). It must also define which cuts Core still serves across a rotation, with the engine abandoning
+      a staged cut that cannot be served.
+    - M2 has no rotation, so nothing in M2 depends on this.
+  - **M4 restore (superseded epochs).**
+    - After a restore that supersedes an epoch, repeat the authorized lookups for that epoch's decided operations.
+    - Record the current epoch's decisions in their place. `recordDecision` keeps the first decision today.
+    - Until then, such operations stay overlay evidence and can raise conflicts the new baseline already settled.
+  - **M5 clients.** Map or retire the R1 fields that `docs/REPLICA.md` lists before any UI reads from a replica.
+- **Evidence.**
+  - Each rule has a scratch test under `.tmp/r2/20261224-m2/`.
+  - Mutation checks reverted the lineage rule (logs 50–52 and 57–59) and the floor check (logs 69–71). The new
+    tests failed each time, and the restored code passed.
+  - Owner harness case M2-STATEMENTS also covers the floor rule. The lineage rule has scratch-test evidence only.
+- **Requirements:** SYNC-02, SYNC-03, SYNC-05–07, TRUST-03, DATA-02.
