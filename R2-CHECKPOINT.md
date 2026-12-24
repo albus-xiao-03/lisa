@@ -1,7 +1,7 @@
 <!-- Resumable R2 implementation checkpoint (plan §1, O-7). Updated at every milestone and before pauses. -->
 # Lisa R2 — Implementation Checkpoint
 
-Last updated: 2026-12-24, during M3, after the M3b2 commits.
+Last updated: 2026-12-24, during M3, after the M3c1 commits.
 
 ## Position
 
@@ -13,12 +13,13 @@ Last updated: 2026-12-24, during M3, after the M3b2 commits.
   - Tree fingerprint `7a6b235595daf22e6fe47bd5e5af4b6445ec720d50fbe5abf9ee8d37cb374810`, 952 files.
   - Its last code commit is `fea29d69`. The commits after it, and after this revision, change documentation and records only.
 - **Stage:** M0, M1 and M2 are complete, apart from the checks listed as not completed below. M3 (Core authority and enrollment) is in progress.
-  - **Committed:** M3a, the Core ledger (R2-DEC-11); M3b, Core's writer, routing and projection (R2-DEC-12); and M3b2, devices' plan-block, reminder and proposal actions at Core (R2-DEC-13).
-  - **Next:** M3c–M3h.
+  - **Committed:** M3a, the Core ledger (R2-DEC-11); M3b, Core's writer, routing and projection (R2-DEC-12); M3b2, devices' plan-block, reminder and proposal actions at Core (R2-DEC-13); and M3c1, member authentication and replication checkpoints in the ledger (R2-DEC-14).
+  - **Next:** M3c2–M3c5, then M3d–M3h.
   - **M3 commits:**
     - M3a: `5d781a3d`–`c3410f0a` (`.tmp/r2/20261224-m3/commits/m3a-commits.log`).
     - M3b: `2ff926df`–`206667dc` (`.tmp/r2/20261224-m3/commits/m3b-commits.log`).
     - M3b2: `fc353dda`–`3e12d6fc` (`.tmp/r2/20261224-m3/commits/m3b2-commits.log`). Because each commit holds one file, `b08056f3` to `b5926eca` are not meant to build on their own: the LedgerDecision change needs the DomainProjection change, and the agenda projection needs the Package.swift dependencies. The verified state is `ba7bcf32`.
+    - M3c1: `dcb6c596`–`10516f14` (`.tmp/r2/20261224-m3/commits/m3c1-commits.log`). The verified state is `544347b9`.
   - **M3b code at `206667dc`.** It was checked before its commits, with the code unchanged since: lint (log 66), the scratch suites (logs 67–72), the debug build with 0 warnings (log 73), the R1 suite of 376 tests in 66 suites (log 74) and the harness, 28 PASS (log 75). Logs are under `.tmp/r2/20261224-m3/logs/`.
   - **M3b2 code at `ba7bcf32`.** It was checked before its commits, with the code unchanged since:
     - lint (logs 126–127);
@@ -28,6 +29,12 @@ Last updated: 2026-12-24, during M3, after the M3b2 commits.
     - the R1 suite of 376 tests in 66 suites (log 129);
     - the harness, 28 PASS (logs 130–131);
     - the ledger and engine suites, 35 and 33 tests (logs 132–135).
+  - **M3c1 code at `544347b9`.** It was checked before its commits, with the code unchanged since:
+    - `ledger-tests-03/`, 41 tests in 11 suites (logs 136–139);
+    - mutation checks: each of 13 mutations failed a test, and every file was restored (logs 140–152);
+    - lint (log 153), the debug build with 0 warnings (log 154) and the R1 suite of 376 tests in 66 suites (log 155);
+    - the harness, 28 PASS (logs 156–157);
+    - the authority and engine suites, 53 and 33 tests, rebuilt on the M3c1 source (logs 158–161).
   - **Not yet run for M3:** the formal regression from empty build directories at the end of M3.
 - **Authority:** the owner's instruction of 24 December 2026. It authorizes implementation of plan replacement revision 3 from M0 through M9, with local commits of one file each (`docs/DECISIONS.md` R2-DEC-01).
 
@@ -168,9 +175,12 @@ No other conflicts are open.
   - Core re-issues the confirmed recovery head under the new key after a rotation, and `trust_update` serves it with the roster (R2-DEC-09).
   - A batch's statement position is its cut, and Core serves only cuts its current key covers (R2-DEC-10).
   - Core retires the signed envelopes of a committed deletion.
-- **M3 (R2-DEC-11, R2-DEC-12, R2-DEC-13):**
+- **M3 (R2-DEC-11 to R2-DEC-14):**
+  - M3c2: request and accept client leaves on the TLS device listener, and give the router the SPKI and validity of the leaf each connection proved possession of. Member routes are refused on plain and reverse-proxy listeners.
+  - M3c3: authenticate every member route with both proofs and map the ledger errors. Record a checkpoint only from `POST checkpoints`.
+  - M3d: admit the enrollment request's `credential_verifier` and leaf pin.
   - M3c: compose the host's services over `LedgerRecordStore`, open the ledger once per process with `DomainProjection(configured:)`, and consume `CoreFollowUps`. Pass `.planChanged` and `.proposalChanged` to `LisaApplication.propagate`, and publish the proposal review digest (`DomainProjection.reviewDigest`) in the v2 proposal projections.
-  - M3e: only the restore path sets `coverage_complete` and `admission_open`. Look up superseded-epoch decisions again.
+  - M3e: only the restore path sets `coverage_complete` and `admission_open`. Look up superseded-epoch decisions again. Carry or retire credentials and checkpoints across a new epoch.
   - M3f: the v1 path applies the channel rule and the preference removal. Existing R1 records get canonical states before routing applies.
   - M3g: schedule truncating checkpoints after deletions.
 - **M3g raw cleanup after committed deletion at the replica (R2-DEC-10, plan §3.4):**
@@ -200,9 +210,9 @@ The owner-authorized continuation watchdog runs outside the repository and super
 
 ## Next concrete step
 
-Continue M3 (plan §9) in `.tmp/r2/20261224-m3/` with new log numbers from 136 and new commit messages from 44.
+Continue M3 (plan §9) in `.tmp/r2/20261224-m3/` with new log numbers from 162 and new commit messages from 51.
 - **In order:**
-  - M3c: the v2 API, server wiring, HTTPS CoreLink and composition;
+  - M3c2–M3c5: client leaves on the TLS listener, the `/v2` member router, the HTTPS CoreLink with real TLS loopback sync, and the host composition, follow-up consumer, v1 safety and CLI;
   - M3d: enrollment without the P-08 certificate parts;
   - M3e: backup, epoch recovery and coverage before admission;
   - M3f: the legacy v1 converter;
@@ -210,7 +220,7 @@ Continue M3 (plan §9) in `.tmp/r2/20261224-m3/` with new log numbers from 136 a
   - M3h: harness cases, docs, the formal regression, records and commits.
 - Carry out the M3 obligations above.
 - Ask for P-08 and O-3 again where M3 work reaches them.
-- The scratch suites to rerun after ledger or domain changes are `authority-tests-08/`, `ledger-engine-tests-03/` and `ledger-tests-02/`. Earlier copies stay as evidence and are not edited.
+- The scratch suites to rerun after ledger or domain changes are `authority-tests-08/`, `ledger-engine-tests-03/` and `ledger-tests-03/`. Earlier copies stay as evidence and are not edited.
 
 Before resuming, check:
 - the watchdog status;
