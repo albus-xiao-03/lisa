@@ -320,6 +320,8 @@ the implementation. Decision R2-DEC-10 records them.
   Otherwise such a delete could wait forever for its own held creation (plan §3.4: process prerequisites without
   publishing held content).
 - **Delete holds.** A delete received after its item's tombstone creates no hold.
+- **Committed deletion.** The view of a tombstoned item is empty, and the item has no search row. Physical removal
+  of its retained envelopes and index terms comes at M3 (R2-DEC-10, `docs/REPLICA.md`).
 - **Writer links.** A new writer names the latest earlier writer of its installation that committed an operation,
   with that writer's last durable sequence. A launch that commits nothing leaves no trace, so every named
   predecessor has a signed link. A restored database never continues an earlier writer's counter.
