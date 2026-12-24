@@ -15,6 +15,9 @@ public enum DomainChange: Hashable, Codable, Sendable {
     case preferenceChanged(PreferenceKey)
     case sourceHealthChanged(SourceID)
     case timeZoneChanged
+    /// A stored plan changed outside a computation, by an owner action decided elsewhere (a paired device's action at
+    /// Core in R2). The plan is already replanned; its reminders follow it.
+    case planChanged(PlanID)
 
     /// Whether the change can affect the daily plan.
     public var affectsPlanning: Bool {
@@ -24,6 +27,7 @@ public enum DomainChange: Hashable, Codable, Sendable {
             true
         case .taskChanged(_, let material): material
         case .preferenceChanged, .proposalChanged: true
+        case .planChanged: false
         }
     }
 }
