@@ -77,6 +77,8 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
     case invalidRequest(String)
     /// Stored ledger state failed a consistency check.
     case corrupt(String)
+    /// Core refused one of its own changes, for the stated reason code; nothing of the change was kept.
+    case coreWriteRefused(String)
 
     public var description: String {
         switch self {
@@ -88,6 +90,7 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
         case .limitExceeded(let detail): "limit exceeded: \(detail)"
         case .invalidRequest(let detail): "invalid request: \(detail)"
         case .corrupt(let detail): "the ledger is inconsistent: \(detail)"
+        case .coreWriteRefused(let code): "Core refused its own change (\(code))"
         }
     }
 }
@@ -200,16 +203,19 @@ public final class CoreLedger: Sendable {
             // Validate the descriptor once by building it, before the first roster depends on it.
             _ = try ledger.descriptor(session, identity: ledger.identity(session))
             try ledger.publishRoster(session, members: [], nowMilliseconds: now)
+            try ledger.startCoreWriter(session, nowMilliseconds: now)
         }
         return ledger
     }
 
     /// Opens an existing ledger. One of `signingKeys` must be the private key of Core's current signing key;
-    /// otherwise the ledger refuses to open, since it could not sign anything it decides.
+    /// otherwise the ledger refuses to open, since it could not sign anything it decides. Opening starts a new
+    /// writer incarnation for Core's own changes; open a ledger once per process.
     public static func open(
         storage: LisaStorage, signingKeys: [SoftwareP256SigningKey],
         settings: CoreLedgerSettings = CoreLedgerSettings(),
-        effects: any CoreDomainEffects = NoDomainEffects()
+        effects: any CoreDomainEffects = NoDomainEffects(),
+        nowMilliseconds now: Int64 = Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
     ) throws -> CoreLedger {
         let current = try storage.ledgerRead { session, _ -> KeyID in
             guard
@@ -222,7 +228,9 @@ public final class CoreLedger: Sendable {
         guard let key = signingKeys.first(where: { KeyID($0.publicKey) == current }) else {
             throw CoreLedgerError.signerUnavailable
         }
-        return CoreLedger(storage: storage, settings: settings, signer: key, effects: effects)
+        let ledger = CoreLedger(storage: storage, settings: settings, signer: key, effects: effects)
+        try storage.ledgerWrite { session, _ in try ledger.startCoreWriter(session, nowMilliseconds: now) }
+        return ledger
     }
 
     /// Whether the database already holds a ledger.
