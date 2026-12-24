@@ -59,4 +59,6 @@ extension SigningPurpose {
     public static let recoveryHead = SigningPurpose(fixed: "lisa-recovery-head-v1")
     /// The signed TLS anchor bundle served without a bearer.
     public static let tlsAnchors = SigningPurpose(fixed: "lisa-tls-anchors-v1")
+    /// The digest that names the conflict record of one entity field (`conflict.resolve` targets it).
+    public static let conflictIdentity = SigningPurpose(fixed: "lisa-conflict-id-v1")
 }
