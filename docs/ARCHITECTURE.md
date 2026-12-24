@@ -2,6 +2,8 @@
 # Lisa — Architecture
 
 > This document describes Lisa R1 as built at the end of Phase 9. The full module table with direct dependencies is in `plans/R1.md` §5.1. What was verified, and on which platform, is in `docs/REQUIREMENTS-MATRIX.md` and `IMPLEMENTATION-REPORT.md`.
+>
+> R2 is in progress under `plans/R2.md`. The section "R2 additions" at the end lists only what has landed so far. Everything above it is unchanged R1 behavior.
 
 ## Components
 
@@ -137,3 +139,39 @@ All eight are under the Apache License 2.0. swift-argument-parser, swift-atomics
 - **Persistent suite:** `Tests/LisaTests/` is one swift-testing target that uses public APIs only (no `@testable`). It imports most libraries directly and reaches the others through them. Its folders group the tests by kind (`Unit/`, `Integration/`, `Recovery/`, `Acceptance/`, `Adapters/`), with test-only helpers in `Support/`; every test is also tagged with its kind, and a few carry two. Each suite is named with its acceptance or requirement ID (R1 §16.1).
 - **Controlled substitutes (plan §10):** a scripted transport at the `LisaHTTP` boundary; loopback TLS servers and scripted IMAP and SMTP servers with certificates generated at run time by the `openssl` CLI; a scripted stand-in for Apple's push service under the real `LisaAPNs` adapter; synthetic P-256 keys; synthetic devices with random tokens. The test host's network refuses every other connection.
 - **Temporary checks:** the phase-by-phase verification packages stay outside the repository, in the ignored `.tmp/` directory.
+
+## R2 additions
+
+R2 replaces the single host with one authoritative Linux Core and durable Mac, iPhone and iPad replicas
+(`specs/R2.md`, `plans/R2.md`). The following has landed so far.
+
+### M1 — shared contract and verification tooling
+
+| Component | Modules | Status |
+|---|---|---|
+| Cryptographic primitives | `LisaCrypto`: P-256 public keys (SPKI), low-s ECDSA signatures and signing-key handles, P-256 key agreement with HKDF-SHA256, domain separation, the enrollment token hash, HMAC key confirmation | Implemented and verified on Linux with synthetic keys |
+| Wire contract | `LisaSyncProtocol`: canonical JSON and base64url, identifiers, limits, typed errors, version and feature negotiation, the operation catalogue (schema 1), Core statements, enrollment, greetings, pairing frames and transcripts, owner texts, final non-application proofs | Implemented and verified on Linux. Nothing sends or stores these messages yet. |
+| Trust decisions | `LisaTrust`: roster installation and rollback refusal, signer continuity, recovery heads, freshness, nearby admission and greetings, Core statement checks, member authorization, enrollment preflight, replay identity | Implemented and verified on Linux as pure decisions over verified inputs |
+| Owner verification harness | `LisaVerifyKit`, `LisaVerifyCases`, `lisa-verify` under `Harness/` | Implemented. Fixture mode only. See `Harness/README.md`. |
+
+- **Ownership.** `LisaSyncProtocol` depends on `LisaTime` and `LisaCrypto` only. `LisaTrust` depends on
+  `LisaSyncProtocol` and `LisaCrypto`.
+- **Purity.** Neither module performs I/O, reads a clock or imports an Apple-only framework. Platform key storage
+  plugs in through the `P256SigningKeyHandle` and `P256AgreementKeyHandle` protocols.
+- **Harness isolation.** The harness targets depend on these modules. No product library or app depends on the
+  harness.
+- **Not yet built.** Storage, transport and HTTP ports for R2 arrive with their first users at M2 and M3. Until then
+  the R1 components above are untouched and keep their R1 behavior.
+- **Trust boundary.**
+  - Every R2 message has exactly one canonical byte form and is signed under a purpose label unique to its kind.
+  - Membership and trust come only from Core-signed rosters that chain to the Core key the owner pinned at
+    enrollment.
+  - A peer's own assertion never establishes trust. `docs/SECURITY.md` ("R2 protocol contract") lists the
+    properties, and `docs/SYNC-PROTOCOL.md` the contract.
+- **Dependencies.** M1 adds no package. `Package.resolved` is unchanged. Decision P-08 proposes swift-certificates
+  for a focused certificate module. It is a proposal awaiting owner approval and has not been added.
+- **Verification.**
+  - `lisa-verify` checks the production modules against 221 frozen vectors generated independently with Python and
+    OpenSSL, plus an OpenSSL verification of Swift-made signatures and the S-24 self-checks.
+  - Broader positive and negative checks ran as temporary contract tests under `.tmp/r2/`.
+  - Results are in `docs/VERIFICATION-SCENARIOS.md`.
