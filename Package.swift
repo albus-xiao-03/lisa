@@ -30,6 +30,9 @@ let package = Package(
         .library(name: "LisaCrypto", targets: ["LisaCrypto"]),
         .library(name: "LisaSyncProtocol", targets: ["LisaSyncProtocol"]),
         .library(name: "LisaTrust", targets: ["LisaTrust"]),
+        .library(name: "LisaMerge", targets: ["LisaMerge"]),
+        .library(name: "LisaReplicaStore", targets: ["LisaReplicaStore"]),
+        .library(name: "LisaSyncEngine", targets: ["LisaSyncEngine"]),
         .library(name: "LisaDelivery", targets: ["LisaDelivery"]),
         .library(name: "LisaDevices", targets: ["LisaDevices"]),
         .library(name: "LisaOwnerData", targets: ["LisaOwnerData"]),
@@ -105,6 +108,16 @@ let package = Package(
         .target(name: "LisaSyncProtocol", dependencies: ["LisaTime", "LisaCrypto"]),
         // R2 trust decisions over verified Core-signed state; pure functions without I/O.
         .target(name: "LisaTrust", dependencies: ["LisaSyncProtocol", "LisaCrypto"]),
+        // R2 reducers (plan §3.1, §3.4): accepted operations in, entity state and conflicts out; no I/O.
+        .target(name: "LisaMerge", dependencies: ["LisaSyncProtocol"]),
+        // R2 per-installation replica (plan §3.1, §3.3): durable custody, causal indexes, generations and holds.
+        .target(
+            name: "LisaReplicaStore",
+            dependencies: ["LisaSQLite", "LisaSyncProtocol", "LisaMerge", "LisaTrust", "LisaCrypto"]),
+        // R2 reconciler (plan §3.1, §3.3): one engine over the replica, verified trust and the Core and nearby ports.
+        .target(
+            name: "LisaSyncEngine",
+            dependencies: ["LisaReplicaStore", "LisaSyncProtocol", "LisaTrust", "LisaMerge", "LisaCrypto", "LisaTime"]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
         .target(
@@ -244,7 +257,11 @@ let package = Package(
         // The owner verification harness (R2 plan §10): its own targets under Harness/, linked by no product app.
         .target(name: "LisaVerifyKit", dependencies: ["LisaCrypto"], path: "Harness/Sources/LisaVerifyKit"),
         .target(
-            name: "LisaVerifyCases", dependencies: ["LisaVerifyKit", "LisaCrypto", "LisaSyncProtocol", "LisaTrust"],
+            name: "LisaVerifyCases",
+            dependencies: [
+                "LisaVerifyKit", "LisaCrypto", "LisaSyncProtocol", "LisaTrust", "LisaMerge", "LisaReplicaStore",
+                "LisaSyncEngine", "LisaTime",
+            ],
             path: "Harness/Sources/LisaVerifyCases"),
         .executableTarget(
             name: "lisa-verify", dependencies: ["LisaVerifyKit", "LisaVerifyCases"], path: "Harness/Sources/lisa-verify"),
