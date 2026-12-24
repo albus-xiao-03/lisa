@@ -82,7 +82,8 @@ the residual work and the holds. `LisaSyncEngine` keeps them current.
 - **Order independence.** The same accepted set reduces to the same state in any delivery order, including edits
   that arrive before their creation and wait (L06, L11).
 - **Deletion.**
-  - An accepted delete installs a tombstone, which hides the item on every replica.
+  - An accepted delete installs a tombstone, which hides the item on every replica. The tombstoned item's view
+    keeps no content. Physical removal of its retained envelopes and index terms comes at M3 (R2-DEC-10).
   - A later or concurrent edit never brings the item back, in either decision order (L10).
   - A delete from a revoked origin is held, not applied. Its prerequisites may reach Core, never peers. The item
     stays hidden until a verified decision, a tombstone or a final non-application proof settles the hold.
