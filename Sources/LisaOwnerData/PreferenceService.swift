@@ -142,8 +142,23 @@ public final class EffectiveSettings: SettingsSource {
     }
 
     public func currentSettings() throws -> OwnerSettings {
-        var settings = try base()
+        let base = try base()
         let preferences = try store.read { try $0.find(Preference.self, RecordQuery.all.sorted(by: "key")) }
+        let (settings, ignored) = Self.overlay(preferences, on: base)
+        for key in ignored {
+            logger.warning("ignored an invalid stored preference", ["key": .public(key.rawValue)])
+        }
+        return settings
+    }
+
+    /// `base` overlaid with the effective preferences among `preferences`, and the keys of those it had to ignore
+    /// because their stored value is invalid. Reading inside another transaction gives the same settings as
+    /// `currentSettings()` would.
+    public static func overlay(_ preferences: [Preference], on base: OwnerSettings) -> (
+        settings: OwnerSettings, ignored: [PreferenceKey]
+    ) {
+        var settings = base
+        var ignored = [PreferenceKey]()
         // The exploration frequency depends on the exploration duration, so it is applied last.
         let ordered = preferences.filter(\.isEffective).sorted { lhs, rhs in
             (lhs.key == .ideaExplorationFrequency ? 1 : 0, lhs.key) < (
@@ -154,10 +169,10 @@ public final class EffectiveSettings: SettingsSource {
             do {
                 try PreferenceMapping.apply(preference.key, preference.value, to: &settings)
             } catch {
-                logger.warning("ignored an invalid stored preference", ["key": .public(preference.key.rawValue)])
+                ignored.append(preference.key)
             }
         }
-        return settings
+        return (settings, ignored)
     }
 }
 
