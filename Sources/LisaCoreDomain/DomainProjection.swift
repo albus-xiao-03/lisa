@@ -1,7 +1,8 @@
 // Devices' decided changes in Core's domain records (R2 plan §3.3 step 3, §3.4): inside the deciding transaction,
 // the fields a device's operation changed are written into Core's task, idea, capture and preference records, and a
 // committed deletion removes the record. Core's private fields (confirmation, provenance, evidence, processing state)
-// stay as they were. The follow-up work each change leaves is returned for durable storage with the decision.
+// stay as they were. Planning, reminder and event-proposal actions reach Core's plans, reminders and proposals
+// (AgendaProjection.swift). The follow-up work each change leaves is returned for durable storage with the decision.
 
 import Foundation
 import LisaCoreLedger
@@ -22,14 +23,14 @@ public struct DomainProjection: CoreDomainEffects {
         self.configured = configured
     }
 
-    /// Refuses a preference value Core cannot use: only device-writable keys, only values the owner settings
-    /// accept, and no channel choice that turns on a channel the host has off. Every other effect is admitted.
+    /// Refuses what Core cannot use: a preference value outside the device-writable keys or the values the owner
+    /// settings accept, a channel choice that turns on a channel the host has off, and an agenda action whose work,
+    /// reminder occurrence or reviewed proposal Core does not hold (`admitsAgenda`). Every other effect is admitted.
     public func admits(_ effect: LedgerEffect, origin: InstallationID, records: any RecordReading) -> Bool {
-        guard case .entity(let key, _, let state, _, let operation) = effect, key.type == .preference else {
-            return true
-        }
+        guard case .entity(let key, _, let state, _, let operation) = effect else { return true }
+        guard key.type == .preference else { return admitsAgenda(key, operation, records: records) }
         guard ProjectionAllowlist.deviceMayWrite(preferenceKey: key.id.rawValue) else { return false }
-        guard let candidate = state.fields["value"]?.candidates.first(where: { $0.operation == operation }) else {
+        guard let candidate = state.fields["value"]?.candidates.first(where: { $0.operation == operation.id }) else {
             return true
         }
         guard case .set(let wire) = candidate.value, let value = WireValues.preferenceValue(wire) else { return false }
@@ -69,14 +70,21 @@ public struct DomainProjection: CoreDomainEffects {
         let now = WireValues.date(nowMilliseconds)
         let changes: [DomainChange]
         switch effect {
-        case .entity(let key, _, let state, let previous, _):
+        case .entity(let key, _, let state, let previous, let operation):
             let fields = FieldChanges(state: state, previous: previous)
-            switch key.type {
-            case .task: changes = try task(key, state, fields, records, now)
-            case .idea: changes = try idea(key, state, fields, records, now)
-            case .capture: changes = try capture(key, state, origin, records, now)
-            case .preference: changes = try preference(key, state, fields, records, now)
-            case .planBlock, .reminder, .proposal, .conflict: changes = []
+            if operation.type.entity == .planBlock {
+                // A planning action belongs to the work it places; it changes Core's plan, not the work's fields.
+                changes = try planning(operation, state, previous, origin, records, now)
+            } else {
+                switch key.type {
+                case .task: changes = try task(key, state, fields, records, now)
+                case .idea: changes = try idea(key, state, fields, records, now)
+                case .capture: changes = try capture(key, state, origin, records, now)
+                case .preference: changes = try preference(key, state, fields, records, now)
+                case .reminder: changes = try reminder(key, state, operation, origin, records, now)
+                case .proposal: changes = try proposal(key, state, fields, origin, records, now)
+                case .planBlock, .conflict: changes = []
+                }
             }
         case .tombstone(let key, _):
             changes = try delete(key, by: Self.principal(origin), records, now)
