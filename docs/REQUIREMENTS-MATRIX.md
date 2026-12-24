@@ -22,14 +22,14 @@ Executed evidence is listed in `docs/VERIFICATION-SCENARIOS.md`.
 | GOV-01 | Actual R1 inventory and replacement map first | M0 checkpoint | Compare tree, pins, capabilities and gaps to §§1–2 before changes | M0 met | Inventory, baseline and replacement map recorded before any change: this file (§3), `docs/VERIFICATION-SCENARIOS.md` §2, `R2-CHECKPOINT.md` |
 | GOV-02 | Scoped authorization and independent progress | M0–M9 delivery process | Audit permissions and blockers, no unauthorized action | In force | Permission scopes and blockers in `R2-CHECKPOINT.md` |
 | GOV-03 | Preserve product requirements and justified defaults | M1–M9 decisions | Review deviations against authority and §20 scenarios | In force | `docs/DECISIONS.md` R2 entries |
-| GOV-04 | Evidence and status accuracy | M0–M9 matrix | Audit platform, executor, result and cause per case | In force | This matrix and `docs/VERIFICATION-SCENARIOS.md` |
+| GOV-04 | Evidence and status accuracy | M0–M9 matrix | Audit platform, executor, result and cause per case | In force | This matrix and `docs/VERIFICATION-SCENARIOS.md`. M1: harness rows carry the GOV-04 statuses and levels; tag corrections recorded (register §6 M1-14) |
 | SCOPE-01 | One-owner secretary continuity | M3/M5/M7–M9 services and apps | R1 regression and demos preserve daily workflow | Open (M3/M5/M7–M9) | — |
 | SCOPE-02 | Inherited functional and safety boundaries | M0–M9 all components | L02/34 and provider negatives, no unauthorized side effects | In force | M0: R1 suite PASS on the unmodified R1 tree (M0-03/M0-05); L34 and provider negatives open |
 | SCOPE-03 | Replace host, lifecycle, cache, queue, routes, sync, notification, models and test assumptions | M0/M3/M5–M8 architecture and harness | §2 diff, offline checks and D10 show new topology only | M0 portion met | §3 replacement map (plan §2 rows checked against the code) |
-| SCOPE-04 | Exclusions in §2 | M1/M9 scope review | Inspect deployment and dependency graph, no reliance on excluded capabilities | Open (M1/M9) | — |
+| SCOPE-04 | Exclusions in §2 | M1/M9 scope review | Inspect deployment and dependency graph, no reliance on excluded capabilities | M1 portion met; M9 review open | The M1 modules use only Foundation, `LisaTime` and the pinned swift-crypto (§6 M1-01: lockfile unchanged). One Core signer history per dataset; no endpoint, iCloud or CloudKit, or additional transport (`docs/SYNC-PROTOCOL.md`) |
 | ARCH-01 | One VPN Core and three mutual peer paths | M3–M6 host and clients | D05, A03/04 all pairs connect securely | Open (M3–M6) | — |
 | ARCH-02 | Canonical, private and local responsibilities separate | M3/M5–M8 composition | Check principal and routing matrix, only Core grants and dispatches globally | Open (M3/M5–M8) | — |
-| ARCH-03 | Portable Swift with isolated adapters | M1–M8 package and Apps | L01, A01 and closure inspection, no Core-only client dependencies | Open (M1–M8) | — |
+| ARCH-03 | Portable Swift with isolated adapters | M1–M8 package and Apps | L01, A01 and closure inspection, no Core-only client dependencies | Open (M1–M8). M1 modules PASS on Linux; Apple builds open (E-2) | `LisaCrypto`, `LisaSyncProtocol` and `LisaTrust` depend on Foundation, `LisaTime` and swift-crypto only, with no I/O and no platform conditionals. Whole package from an empty build directory PASS (Linux, register §6 M1-02). E-2 on a Mac (§7): NOT_RUN_ENVIRONMENT |
 | ARCH-04 | All twelve invariants | M2–M9 ledger, trust, clients | L03–18/22–29/34/36, D09/10 preserve work, authority, independence and idempotency | Open (M2–M9) | — |
 | CAP-01 | Independent reachability and readiness | M3/M5/M7/M8 health and UI | Fault each capability, unrelated operations remain available | Open (M3/M5/M7/M8) | — |
 | CAP-02 | All three modes per §7 | M5–M8 client | Exercise matrix online, partitioned and offline with/without peers and credentials | Open (M5–M8) | — |
@@ -40,22 +40,22 @@ Executed evidence is listed in `docs/VERIFICATION-SCENARIOS.md`.
 | DATA-03 | Bounded, visibly partial working set | M2/M3/M5 projections | S-06/08 roll windows, preserve pending data and omitted records | Open (M2/M3/M5) | — |
 | DATA-04 | Real provenance and freshness | M3/M5/M7 source metadata | L20/23 stale source stays stale after relay | Open (M3/M5/M7) | — |
 | DATA-05 | Civil, planning, device and UTC separation | M2/M5/M7 time | L35, S-08 DST and skew do not change authority | Open (M2/M5/M7) | — |
-| SYNC-01 | One signed semantic envelope | M1–M3/M6 protocol | F-06 proposal binding, byte vectors and L04/05 match across every path | Open (M1–M3/M6) | — |
-| SYNC-02 | Replay, order and gaps | M2/M3 engine and ledger | L04–06 duplicate once, visible blocked descendants. F-01a orders revocation and dependency release | Open (M2/M3) | — |
-| SYNC-03 | Atomic decision and verifiable outcome | M3/M6 ledger | L14/15, A07, F-01 and F-01a prove exact disposition after crash and relay, distinguishing committed receipts from read-only proof | Open (M3/M6) | — |
-| SYNC-04 | Distinguish save, custody, submission and outcomes | M2/M5 UI | L15/36 and F-01 distinguish custody, conflicts and applied deletion | Open (M2/M5) | — |
+| SYNC-01 | One signed semantic envelope | M1–M3/M6 protocol | F-06 proposal binding, byte vectors and L04/05 match across every path | M1 portion PASS (fixture-pass, agent, Linux); M2/M3/M6 open | Envelope, purpose labels and operation catalogue in `LisaSyncProtocol`. M1-CODEC, M1-MESSAGES and M1-L05 PASS; Swift signatures verified by OpenSSL (M1-XC) and by Python (register §6 M1-06, M1-12). F-06 and L04 open |
+| SYNC-02 | Replay, order and gaps | M2/M3 engine and ledger | L04–06 duplicate once, visible blocked descendants. F-01a orders revocation and dependency release | Open (M2/M3); M1 contracts PASS | Operation envelope, payload digest, schema, protocol and catalogue checks, and identity reuse: M1-MESSAGES, M1-L05 (fixture-pass) |
+| SYNC-03 | Atomic decision and verifiable outcome | M3/M6 ledger | L14/15, A07, F-01 and F-01a prove exact disposition after crash and relay, distinguishing committed receipts from read-only proof | Open (M3/M6); M1 contracts PASS | Signed receipts and §3.4 final non-application proofs: M1-MESSAGES (fixture-pass). Their binding to a submitted operation (`CoreStatementVerification`): temporary checks only (register §6) |
+| SYNC-04 | Distinguish save, custody, submission and outcomes | M2/M5 UI | L15/36 and F-01 distinguish custody, conflicts and applied deletion | Open (M2/M5); M1 contracts PASS | Receipt outcomes (accepted, accepted with conflicts, rejected) and the Core signer: M1-MESSAGES (fixture-pass) |
 | SYNC-05 | Bounded cursors, snapshot and proof | M2/M3/M6 storage | L12/13/32, S-06/08 and F-01 no rewind or lost overlays | Open (M2/M3/M6) | — |
 | SYNC-06 | Causal rules including resolution | M2/M3/M5 reducers | L07–11, S-07, F-01 and F-06 show convergence for every §3.4 row | Open (M2/M3/M5) | — |
-| SYNC-07 | Deletion, replay protection and retention | M2/M3/M5/M8/M9 storage | L10/27, S-19, F-01, F-01a and F-03 cover reversible holds and prevent stale or restored resurrection | Open (M2/M3/M5/M8/M9) | — |
+| SYNC-07 | Deletion, replay protection and retention | M2/M3/M5/M8/M9 storage | L10/27, S-19, F-01, F-01a and F-03 cover reversible holds and prevent stale or restored resurrection | Open (M2/M3/M5/M8/M9); M1 contracts PASS | Final non-application proof vectors: M1-MESSAGES (fixture-pass) |
 | SYNC-08 | Ordered reconnect | M2/M3/M5/M6 engine | L17/36 authority refreshed before submission and rebuild. F-01a requires verified coverage through the proof cut | Open (M2/M3/M5/M6) | — |
-| NEAR-01 | Design B production transport only | M3/M6 identity and Network adapter | E-11, X4 TLS 1.3 and verified greetings | Open (M3/M6) | — |
+| NEAR-01 | Design B production transport only | M3/M6 identity and Network adapter | E-11, X4 TLS 1.3 and verified greetings | Open (M3/M6); M1 greeting contract PASS | Greeting vectors: M1-MESSAGES (fixture-pass). No transport exists yet |
 | NEAR-02 | Disconnected operation | M6 nearby | A03–06 nine cells plus interruption | Open (M6) | — |
 | NEAR-03 | Private bounded discovery, foreground and manual | M5/M6 nearby | Inspect ads, simultaneous open, idle close and F-05 reconnect after skew | Open (M5/M6) | — |
 | NEAR-04 | Honest OS lifecycle | M5/M6/M8 apps | E-6, A06 restart preserves pending status | Open (M5/M6/M8) | — |
 | NEAR-05 | Scoped relay | M3/M6 engine | A07, L04/15/36 and F-05 verified receipt after refresh, no impersonation or proxy | Open (M3/M6) | — |
-| TRUST-01 | Core membership, local pairing pending | M3/M5 enrollment | X2–X4 and S-04/05 including F-02 bind keys once on success, no pending access | Open (M3/M5) | — |
-| TRUST-02 | HTTPS plus authentication, mutual nearby TLS | M3/M6 security | Chain and wrong-binding negatives, no downgrade | Open (M3/M6) | — |
-| TRUST-03 | Versioned roster, revocation and stale limit | M2–M4/M6 recovery | L16–18, X4/7, F-01, F-01a, F-03 and F-05 remove unauthorized effects and preserve prior commits | Open (M2–M4/M6) | — |
+| TRUST-01 | Core membership, local pairing pending | M3/M5 enrollment | X2–X4 and S-04/05 including F-02 bind keys once on success, no pending access | Open (M3/M5); M1 contracts PASS | Enrollment messages, owner texts and member authorization: M1-CRYPTO, M1-OWNER-TEXT, M1-MESSAGES, M1-TRUST (fixture-pass) |
+| TRUST-02 | HTTPS plus authentication, mutual nearby TLS | M3/M6 security | Chain and wrong-binding negatives, no downgrade | Open (M3/M6); M1 contracts PASS | Signatures, purpose labels and greetings: M1-CRYPTO, M1-MESSAGES, M1-L16, M1-XC (fixture-pass). Enrollment preflight and the pin policy: temporary checks only (register §6). No TLS yet |
+| TRUST-03 | Versioned roster, revocation and stale limit | M2–M4/M6 recovery | L16–18, X4/7, F-01, F-01a, F-03 and F-05 remove unauthorized effects and preserve prior commits | Open (M2–M4/M6); M1 trust decisions PASS | `LisaTrust`: roster chains, Core signer rotation and retired keys, recovery heads and rollback refusal. M1-TRUST and M1-L16 (fixture-pass); R2-DEC-09. The stale limit (freshness): temporary checks only (register §6) |
 | TRUST-04 | Core and device secret isolation | M3–M9 secret ports | D04, A08 and canaries across all artifacts | Open (M3–M9) | — |
 | TRUST-05 | Admin authority separate from preferences | M3/M5/M7 policy | S-03, L34, F-02 privileged changes and pending decisions refused outside admin | Open (M3/M5/M7) | — |
 | INT-01 | Direct production provider path | M7 models | X5, LS-2 configured providers work and default off | Open (M7) | — |
@@ -63,7 +63,7 @@ Executed evidence is listed in `docs/VERIFICATION-SCENARIOS.md`.
 | INT-03 | Explicit safe feed and URL retrieval | M7 public fetch | L23, E-1/8 and S-14 positive retrieval and zero disallowed dial | Open (M7) | — |
 | INT-04 | Durable inference identity, usage and stale invalidation | M7 request store | S-18, L21/22 no duplicate or obsolete application | Open (M7) | — |
 | INT-05 | Per-device limits and optional local model | M7 budget | L21/35 repair charged, time jumps and restart bounded | Open (M7) | — |
-| WORK-01 | Provisional constrained plan | M1–M3/M5/M6 agenda and ledger | L19, R1 planning fixture and F-06 preserve reviewed intent through regeneration and relay | Open (M1–M3/M5/M6) | — |
+| WORK-01 | Provisional constrained plan | M1–M3/M5/M6 agenda and ledger | L19, R1 planning fixture and F-06 preserve reviewed intent through regeneration and relay | Open (M2/M3/M5/M6). M1 catalogue implemented, not yet verified | The operation catalogue defines the proposal-bound planning actions (`OperationCatalog.swift`). No M1 vector exercises them; F-06 and L19 verify them from M2 |
 | WORK-02 | Distinct grounded briefs | M3/M5 composer | L20, A14 no overwrite, speech conveys uncertainty | Open (M3/M5) | — |
 | WORK-03 | Explicit memory outranks suggestions | M2/M5/M7 merge | L08 and correction replay preserve originals | Open (M2/M5/M7) | — |
 | WORK-04 | Durable offline actions | M2/M3/M5/M6/M8 client and ledger | A02/11/13, F-06 and every §7 command offline, then reconcile | Open (M2/M3/M5/M6/M8) | — |
@@ -78,10 +78,10 @@ Executed evidence is listed in `docs/VERIFICATION-SCENARIOS.md`.
 | CORE-03 | Explicit VPN-only API | M4 deploy | S-15, D05 host-only intended exposure | Open (M4) | — |
 | CORE-04 | One writer including migration | M3/M4/M9 runtime | D07/10/11, N-A fences all paths | Open (M3/M4/M9) | — |
 | CORE-05 | Separate health and bounded recovery | M3/M4 runtime | D06/09, S-20 truthful independent recovery | Open (M3/M4) | — |
-| CORE-06 | Coherent backup and rewind epochs | M3/M4 recovery | L29, D08/12, N-A, F-01a and F-03 require scoped coverage before admission and replay | Open (M3/M4) | — |
-| API-01 | Version negotiation, v1 safety | M1/M3/M9 API | S-01 frozen wire, unknown feature refusal and F-04a truthful replay | Open (M1/M3/M9) | — |
-| API-02 | All §5.1 minimum operations | M3/M5/M8/M9 endpoints and export | Contract each success, wrong principal and restart result. F-01a lookup proves finality without submission | Open (M3/M5/M8/M9) | — |
-| API-03 | Typed failures, limits and partial batches | M1/M3 router | L06/13/32 mixed batch results, no skipped cursor | Open (M1/M3) | — |
+| CORE-06 | Coherent backup and rewind epochs | M3/M4 recovery | L29, D08/12, N-A, F-01a and F-03 require scoped coverage before admission and replay | Open (M3/M4); M1 contracts PASS | Recovery heads and the new-epoch signer rule: M1-TRUST, M1-MESSAGES (fixture-pass); R2-DEC-09 lists the Core obligations for M3 and M4 |
+| API-01 | Version negotiation, v1 safety | M1/M3/M9 API | S-01 frozen wire, unknown feature refusal and F-04a truthful replay | M1 portion PASS (fixture-pass, agent, Linux); M3/M9 open | `Negotiation.swift`: protocol, schema and feature negotiation, downgrade and unknown-required-feature refusal. M1-NEGOTIATION, 17 vectors (register §6 M1-06). S-01 and F-04a open |
+| API-02 | All §5.1 minimum operations | M3/M5/M8/M9 endpoints and export | Contract each success, wrong principal and restart result. F-01a lookup proves finality without submission | Open (M3/M5/M8/M9); M1 message contracts PASS | Enrollment request and result, the stored token hash and final non-application proofs: M1-CRYPTO, M1-MESSAGES (fixture-pass). No endpoint exists yet |
+| API-03 | Typed failures, limits and partial batches | M1/M3 router | L06/13/32 mixed batch results, no skipped cursor | Open (M3); M1 portion PASS (fixture-pass) | Typed `ProtocolError` codes, checked by every refusing vector, and the encoded bounds of M1-L32. Mixed batch results and cursors open (M3) |
 | API-04 | Redacted operational CLI | M3/M4/M9 CLI | S-20 and migration rehearsal with real commands | Open (M3/M4/M9) | — |
 | UI-01 | Native workflows and adaptive layouts | M5 apps | A02/15 every screen usable through outages | Open (M5) | — |
 | UI-02 | Everyday state language | M5/M8 presentation | L15, A09/11 saved, pending and coverage clear | Open (M5/M8) | — |
@@ -92,27 +92,27 @@ Executed evidence is listed in `docs/VERIFICATION-SCENARIOS.md`.
 | MIG-02 | Preserve identity and history | M3/M9 migration | L30 compare full cut and genesis mappings | Open (M3/M9) | — |
 | MIG-03 | Safe pending conversion | M3/M9 converter | L31, S-02/03 all ambiguous inputs retained | Open (M3/M9) | — |
 | MIG-04 | Single-authority cutover and rollback | M9 installer | D10–12, N-B, X7 and F-04a/b recover compatible state without false success or obsolete dispatch | Open (M9) | — |
-| LIMIT-01 | Configurable encoded bounds | M1–M8 codecs and schedulers | L32, S-16 and budget/horizon boundary tests | Open (M1–M8) | — |
+| LIMIT-01 | Configurable encoded bounds | M1–M8 codecs and schedulers | L32, S-16 and budget/horizon boundary tests | M1 portion PASS (fixture-pass, agent, Linux); M2–M8 open | `ProtocolLimits`, configurable with the plan's defaults. M1-CODEC, M1-OWNER-TEXT, M1-MESSAGES and M1-L32 check bounds at and one over each limit (register §6 M1-06) |
 | LIMIT-02 | Protect essential data under pressure | M2/M3/M5 store | L33, S-17 and E-10 error and export | Open (M2/M3/M5) | — |
 | LIMIT-03 | Responsiveness and convergence | M2/M5/M6/M9 performance | §10 timing, A16 actual measurements meet thresholds | Open (M2/M5/M6/M9) | — |
 | DEV-01 | Dependency sequence | M0–M9 stages | §9 exits have deliverables and evidence | In force | Stage order of plan §9; `R2-CHECKPOINT.md` |
-| DEV-02 | Governed test resources | M0–M9 verification | O-6 audit and S-24 separate reproducible tooling | In force | O-6 separation; register `docs/VERIFICATION-SCENARIOS.md`; R1 suite unchanged |
+| DEV-02 | Governed test resources | M0–M9 verification | O-6 audit and S-24 separate reproducible tooling | In force | O-6 separation; register `docs/VERIFICATION-SCENARIOS.md`; R1 suite unchanged. M1: `Harness/` builds independently from an empty directory, and S-24 PASS (14 cases, harness-ready; register §6 M1-06, M1-08) |
 | DEV-03 | Resumable record | M0–M9 checkpoint | Pause/resume audit matches files and processes | In force | `R2-CHECKPOINT.md` created at M0 |
-| DEV-04 | Documented decisions and permissions | M1–M9 docs and pins | Official version checks and authorized dependency diff | Open (M1–M9) | — |
-| DEL-01 | Complete artifact set | M1–M9 delivery | §13 inventory and functional walkthrough | Open (M1–M9) | — |
+| DEV-04 | Documented decisions and permissions | M1–M9 docs and pins | Official version checks and authorized dependency diff | M1 portion met; P-08 owner decision pending | Decisions R2-DEC-07–09. No dependency change (lockfile unchanged). P-08 proposal checked against the official tag, manifest and licence (register §6 M1-16) and submitted, not applied (R2-DEC-08) |
+| DEL-01 | Complete artifact set | M1–M9 delivery | §13 inventory and functional walkthrough | Open (M1–M9); M1 artifacts delivered | M1: `LisaCrypto` additions, `LisaSyncProtocol`, `LisaTrust`; `Harness/` with its README, generator and vectors; `docs/SYNC-PROTOCOL.md`, `SECURITY.md`, `ARCHITECTURE.md` and `CONFLICTS.md` |
 | DEL-02 | Repeatable offline demonstration | M9 demo | §10 L36 plus provisional outputs and restart | Open (M9) | — |
 | DEL-03 | Evidence gates | M9 matrix | G1–G5 assessed independently | Open (M9) | — |
 | DEL-04 | Final implementation report | M9 reporting | §13 includes all fourteen report subjects | Open (M9) | — |
 | ADD1-01 | Authority retained and conflicts resolved | M0 decisions | §1 review and matrix confirm amended scope | M0 met | Authority recorded: `docs/DECISIONS.md` R2-DEC-01 |
 | ADD1-02 | Native-first whole journey | M3/M5–M8 apps | X2–X6 accessible native workflow and custom justification | Open (M3/M5–M8) | — |
-| ADD1-03 | Design B replaces all alternatives | M1/M3/M6 trust and nearby | X4 nine cells, F-05 trust-only exchange and negative authentication suite | Open (M1/M3/M6) | — |
-| ADD1-04 | Dynamic Picture and equivalent alternatives | M3/M5/M6 pairing | X2–X4 roles, recovery and no scan on reconnect | Open (M3/M5/M6) | — |
+| ADD1-03 | Design B replaces all alternatives | M1/M3/M6 trust and nearby | X4 nine cells, F-05 trust-only exchange and negative authentication suite | Open (M3/M6); M1 greeting contracts PASS | Design B greetings: M1-MESSAGES (fixture-pass). Admission and trust-refresh decisions (`NearbyAdmission.swift`): temporary checks only (register §6). X4 and F-05 open |
+| ADD1-04 | Dynamic Picture and equivalent alternatives | M3/M5/M6 pairing | X2–X4 roles, recovery and no scan on reconnect | Open (M3/M5/M6); M1 contracts PASS | Owner texts and Dynamic Picture frames: M1-OWNER-TEXT, 38 vectors (fixture-pass) |
 | ADD1-05 | Only Core enrolls, offline local approval | M3/M5 enrollment | F-02 candidate isolation, zero grants on prior refusal, one membership on approval and valid consumption | Open (M3/M5) | — |
-| ADD1-06 | Binding, retry, trust lifecycle | M1/M3/M5/M6/M9 trust | S-04/05/10, X2–X4/X7, F-01a, F-02 and F-05 cover preflight, cancellation, revocation, recovery and rotation | Open (M1/M3/M5/M6/M9) | — |
-| ADD1-07 | Selection exercise terminated | M0/M1 decisions | Audit no experiment, prerequisite or qualification claim | M0 recorded | Decision record R2-DEC-02; audit continues at M1 |
+| ADD1-06 | Binding, retry, trust lifecycle | M1/M3/M5/M6/M9 trust | S-04/05/10, X2–X4/X7, F-01a, F-02 and F-05 cover preflight, cancellation, revocation, recovery and rotation | Open (M3/M5/M6/M9); M1 contracts PASS | Enrollment binding, owner texts, rotation and recovery: M1-OWNER-TEXT, M1-MESSAGES, M1-TRUST (fixture-pass). Preflight and pins: temporary checks only (register §6) |
+| ADD1-07 | Selection exercise terminated | M0/M1 decisions | Audit no experiment, prerequisite or qualification claim | M0/M1 met | R2-DEC-02. M1 ran no selection experiment and made no prerequisite or qualification claim; it implements Design B and Dynamic Picture as decided (R2-DEC-07) |
 | ADD1-08 | Fresh R1 and genuine Mac baseline | M0/M5/M9 baseline | E-12 provenance and X7 result distinguished | M0 portion met | Fresh Linux R1 baseline M0-01–M0-06; E-12 provenance and owner procedure in `docs/VERIFICATION-SCENARIOS.md` §3; Mac result (X3) and X7 open |
 | ADD1-09 | Production checks reassigned | M0–M9 harness | §§10–11 actual evidence per executor, G3/G5 remain open until satisfied | In force | Executor recorded per case in this matrix and the register |
-| ADD1-10 | Reconciled plan and records | Planning, M0–M9 docs | §2 disposition audit, P-08 before use, findings tracked | M0 portion met | Decision register reconciled (R2-DEC-03); P-08 approval pending at M1 |
+| ADD1-10 | Reconciled plan and records | Planning, M0–M9 docs | §2 disposition audit, P-08 before use, findings tracked | M0/M1 portions met; P-08 owner decision pending | Decision register reconciled (R2-DEC-03). P-08 submitted, not applied (R2-DEC-08). M1 review findings tracked and fixed (R2-DEC-09) |
 | ADD1-11 | Approval and execution separate | Planning and M0 governance | No start or checkpoint before applicable direction | Met | Plan approval 18 Dec 2026 and separate start instruction 24 Dec 2026 recorded (R2-DEC-01) before the M0 checkpoint |
 
 ## 2. R2 acceptance cases
@@ -121,11 +121,11 @@ L rows are agent-run portable checks. A rows need the owner and Apple platforms.
 
 | Case | Stage and test | Pass criterion | Executor | Status | Evidence |
 |---|---|---|---|---|---|
-| R2-L01 | M0/M9 package builds | Portable debug and release builds succeed without Apple SDKs | Agent (Linux) | M0 baseline PASS (R1 tree); R2 package open (M9) | M0-02/M0-04: debug and release builds, Linux x86_64, 0 warnings |
-| R2-L02 | M0/M3/M9 frozen regressions | Applicable R1 regression behavior remains correct, with explicit mapping for replaced requirements | Agent (Linux) | M0 baseline PASS (R1 tree); R2 regression open (M3/M9) | M0-03/M0-05: 376 tests in 66 suites passed in debug and release |
+| R2-L01 | M0/M9 package builds | Portable debug and release builds succeed without Apple SDKs | Agent (Linux) | M0 baseline PASS (R1 tree); M1 tree PASS; final R2 package open (M9) | M0-02/M0-04: debug and release builds, Linux x86_64, 0 warnings. M1-02/M1-04 at `a023754c`: debug and release, from an empty build directory and incrementally, 0 warnings |
+| R2-L02 | M0/M3/M9 frozen regressions | Applicable R1 regression behavior remains correct, with explicit mapping for replaced requirements | Agent (Linux) | M0 baseline PASS (R1 tree); M1 tree PASS; R2 regression open (M3/M9) | M0-03/M0-05: 376 tests in 66 suites passed in debug and release. M1-03: the same unchanged suite passed on the M1 tree in debug and release |
 | R2-L03 | M2 replica crash | Crash immediately after reported local save preserves the capture and operation | Agent (Linux) | — | — |
 | R2-L04 | M3/M6 ledger relay | Duplicate submission over direct and relayed paths changes state once | Agent (Linux) | — | — |
-| R2-L05 | M1/M3 replay vectors | Reuse of an operation ID with different content is rejected | Agent (Linux) | — | — |
+| R2-L05 | M1/M3 replay vectors | Reuse of an operation ID with different content is rejected | Agent (Linux) | M1 portion PASS (fixture-pass); M3 open | M1-L05: identity reuse, duplicate and changed-digest vectors (register §6 M1-06) |
 | R2-L06 | M2/M3 dependency queue | Out-of-order operations and missing dependencies recover without loss | Agent (Linux) | — | — |
 | R2-L07 | M2 merge permutations | Independent field edits merge and incompatible same-field edits retain candidates | Agent (Linux) | — | — |
 | R2-L08 | M3/M7 inference replay | Explicit owner corrections survive Core and fallback-model reprocessing | Agent (Linux) | — | — |
@@ -136,7 +136,7 @@ L rows are agent-run portable checks. A rows need the owner and Apple platforms.
 | R2-L13 | M3 cursor expiry | Cursor expiry requires recovery without silent data loss | Agent (Linux) | — | — |
 | R2-L14 | M3 receipt loss | A lost Core response is recovered through receipt lookup or idempotent resubmission | Agent (Linux) | — | — |
 | R2-L15 | M2/M5/M6 custody states and UI | A peer receipt never becomes a Core-committed status | Agent (Linux) | — | — |
-| R2-L16 | M1/M3 trust negatives | Revoked origins, forged signatures, wrong datasets, and trust rollback are rejected | Agent (Linux) | — | — |
+| R2-L16 | M1/M3 trust negatives | Revoked origins, forged signatures, wrong datasets, and trust rollback are rejected | Agent (Linux) | M1 portion PASS (fixture-pass); M3 open | M1-L16: 23 vectors (register §6 M1-06) |
 | R2-L17 | M2/M3/M6 revocation replay | Revocation learned after provisional peer application removes unauthorized pending effects while preserving inspectable input. F-01a restores eligible work once for a provably unapplied delete | Agent (Linux) | — | — |
 | R2-L18 | M2/M3 identity restore | Reinstallation/restored installation cannot reuse an origin sequence identity unsafely | Agent (Linux) | — | — |
 | R2-L19 | M5 agenda fixture | Offline planning obeys R1 hard constraints and marks stale availability | Agent (Linux) | — | — |
@@ -152,7 +152,7 @@ L rows are agent-run portable checks. A rows need the owner and Apple platforms.
 | R2-L29 | M3 restore | Restoring an old Core backup changes the recovery epoch and suspends outbound actions | Agent (Linux) | — | — |
 | R2-L30 | M9 cut comparison | R1 migration preserves IDs, corrections, cursors, reminder state, and delivery history | Agent (Linux) | — | — |
 | R2-L31 | M9 queue import | Ambiguous R1 queued actions are quarantined instead of blindly replayed | Agent (Linux) | — | — |
-| R2-L32 | M1/M2/M3/M6 boundary vectors | Oversized frames, batches, snapshots, and content remain bounded | Agent (Linux) | — | — |
+| R2-L32 | M1/M2/M3/M6 boundary vectors | Oversized frames, batches, snapshots, and content remain bounded | Agent (Linux) | M1 portion PASS (fixture-pass); M2/M3/M6 open | M1-L32: 11 vectors at and one over the depth, owner-text, frame, roster, payload and dependency bounds (register §6 M1-06) |
 | R2-L33 | M2 disk exhaustion | Storage exhaustion never reports a successful unsaved capture | Agent (Linux) | — | — |
 | R2-L34 | M3/M7 authority injection | Source/model content cannot alter trust, recipients, secrets, or permissions | Agent (Linux) | — | — |
 | R2-L35 | M2/M7 clock steps | Clock skew and timezone changes do not determine conflict winners or reset budgets incorrectly | Agent (Linux) | — | — |
@@ -192,7 +192,7 @@ The map compares the actual R1 tree at `21c547ef` with the plan §2 replacement 
 
 | Area | R2 requirements | R1 components found at M0 | R2 disposition and target components | Stage |
 |---|---|---|---|---|
-| Wire, codecs, signatures, trust decisions | SYNC-01, TRUST-01–05, LIMIT-01, API-01/03, ADD1-03/06 | `LisaCrypto` (digests, ES256 signer, random tokens), `LisaAPIContract` (v1 DTOs, `APIJSON`) | New `LisaSyncProtocol` and `LisaTrust`; extend `LisaCrypto` and `LisaPorts`. v1 DTOs stay frozen | M1 |
+| Wire, codecs, signatures, trust decisions | SYNC-01, TRUST-01–05, LIMIT-01, API-01/03, ADD1-03/06 | `LisaCrypto` (digests, ES256 signer, random tokens), `LisaAPIContract` (v1 DTOs, `APIJSON`) | New `LisaSyncProtocol` and `LisaTrust`; extend `LisaCrypto` (M1) and `LisaPorts` (with their first users at M2 and M3, R2-DEC-07). v1 DTOs stay frozen | M1 |
 | Replica storage, merge, sync engine | DATA-01–05, SYNC-02–08, WORK-03/04, LIMIT-02 | `LisaSQLite`; `LisaStore` (schema v1–v4, synchronous `RecordStore.read`/`write` closures); `LisaClient` file queue (`lisa-client-queue` v1) and bounded response cache | New `LisaMerge`, `LisaReplicaStore` and `LisaSyncEngine` on `LisaSQLite`. The R1 queue and cache are kept for compatibility and import only | M2 |
 | Core ledger, authority, HTTPS v2, legacy v1 | ARCH-01/02, SYNC-03, API-01–04, CORE-04–06, NOT-01/03/06, MIG-02/03 | `LisaHost` (lock, SQLite, services, runtime, router); `LisaApplication.propagate`; `LisaAPI` v1 router and idempotency records; `LisaAPIServer` (NIO, NIOSSL); `LisaDevices`; `LisaRuntime`; `LisaCLI`; `LisaConfig` | New `LisaCoreLedger` and `LisaCoreAPI`; append-only `LisaStore` migrations from v5; extend `LisaAPI`, `LisaAPIServer`, `LisaHost`, `LisaCLI` and `LisaConfig`. v1 stays frozen per route with no ledger bypass (O-4) | M3 |
 | Enrollment, pairing, membership | TRUST-01–03, ADD1-02/04–06 | `LisaDevices` (pairing codes, credential verifiers); `Apps/Shared/Trust/PinnedServerTrustEvaluator.swift` (leaf-certificate SHA-256 pin) | Production issuer, introduction redemption, pending owner decision and roster. Keychain and Secure Enclave adapters. A key-pin policy replaces certificate-byte pinning | M3, M5, M6 |
