@@ -1,11 +1,24 @@
-// Native TLS for a listener (API-01): TLS 1.2 or later with forward-secret AEAD suites only, ALPN http/1.1, no client
-// certificates. Encrypted private keys are refused, because BoringSSL would otherwise prompt on standard input.
+// Native TLS for a listener (API-01): TLS 1.2 or later with forward-secret AEAD suites only, ALPN http/1.1, and a
+// client certificate only when the listener requests one (R2 plan §4.1, §5.1). Encrypted private keys are refused,
+// because BoringSSL would otherwise prompt on standard input.
 
 import NIOSSL
+
+/// Whether a TLS listener asks connecting clients for a certificate.
+public enum APIClientCertificates: Hashable, Sendable {
+    /// No certificate is requested (R1).
+    case none
+    /// A certificate is requested but not required. The handshake proves the client holds the private key of a
+    /// certificate it presents. The certificate's chain is not validated against any authority: the request handler
+    /// decides whether its key is bound to the caller, as Core's roster binds transport leaves by SPKI digest.
+    case requested
+}
 
 /// A TLS identity for a listener, built once from PEM bytes. Building it is expensive; do it before serving.
 public struct APIServerTLS: Sendable {
     let context: NIOSSLContext
+    /// Whether connecting clients are asked for a certificate.
+    public let clientCertificates: APIClientCertificates
 
     /// The TLS 1.2 suites offered: ECDHE key exchange with AES-GCM or ChaCha20-Poly1305 (TLS 1.3 suites are fixed).
     static let cipherSuites: [NIOTLSCipher] = [
@@ -17,7 +30,10 @@ public struct APIServerTLS: Sendable {
     /// - Parameters:
     ///   - certificateChainPEM: the server certificate followed by any intermediates, in PEM.
     ///   - privateKeyPEM: the unencrypted private key of the server certificate, in PEM.
-    public init(certificateChainPEM: [UInt8], privateKeyPEM: [UInt8]) throws(APIServerError) {
+    ///   - clientCertificates: whether connecting clients are asked for a certificate.
+    public init(
+        certificateChainPEM: [UInt8], privateKeyPEM: [UInt8], clientCertificates: APIClientCertificates = .none
+    ) throws(APIServerError) {
         if Self.looksEncrypted(privateKeyPEM) {
             throw .invalidTLSMaterial(
                 "the private key is encrypted; provide an unencrypted key protected by file permissions or the "
@@ -44,12 +60,36 @@ public struct APIServerTLS: Sendable {
         configuration.minimumTLSVersion = .tlsv12
         configuration.cipherSuiteValues = Self.cipherSuites
         configuration.applicationProtocols = ["http/1.1"]
-        configuration.certificateVerification = .none
+        switch clientCertificates {
+        case .none:
+            configuration.certificateVerification = .none
+        case .requested:
+            // A presented certificate goes to the custom verification of `makeHandler()`, never to a system trust
+            // store, and no authority names are sent: a client presents its own leaf or nothing.
+            configuration.certificateVerification = .optionalVerification
+            configuration.trustRoots = .certificates([])
+            configuration.sendCANameList = false
+        }
         configuration.renegotiationSupport = .none
         do {
             context = try NIOSSLContext(configuration: configuration)
         } catch {
             throw .invalidTLSMaterial("the certificate and private key do not form a usable TLS identity")
+        }
+        self.clientCertificates = clientCertificates
+    }
+
+    /// The TLS handler for one connection.
+    func makeHandler() -> NIOSSLServerHandler {
+        switch clientCertificates {
+        case .none:
+            return NIOSSLServerHandler(context: context)
+        case .requested:
+            // BoringSSL still verifies the client's handshake signature with the presented leaf's key, so a
+            // connection that completes proved possession of that key. Which keys count is the handler's decision.
+            return NIOSSLServerHandler(context: context) { certificates, promise in
+                promise.succeed(certificates.isEmpty ? .failed : .certificateVerified)
+            }
         }
     }
 
