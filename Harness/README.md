@@ -74,6 +74,24 @@ is recorded as `unrecorded`.
 
 `lisa-verify guide` gives every case's exact procedure.
 
+## Cases at M2
+
+The M2 cases drive the production `LisaMerge`, `LisaReplicaStore` and `LisaSyncEngine` on real SQLite files inside
+each case's own run directory, with synthetic identities. A small reference ledger in the case code orders
+decisions the way Core will; it signs and verifies nothing. The statement case signs with a synthetic Core key.
+These cases are component-level fixture evidence. They make no claim about the Core ledger, Apple platforms or real
+disk exhaustion.
+
+| Session | Case | Checks | Level |
+|---|---|---|---|
+| M2-REPLICAS | M2-REPLICA | Reported saves survive a relaunch; a relaunch or restored copy takes a new writer and never continues a counter (L03, L18); reused operation IDs are refused (L05); an edit that arrives before its creation waits (L06); peer custody never shows as committed (L15); a bounded replica refuses a save it cannot keep and never reports one (L33) | fixture-pass |
+| | M2-MERGE | Independent field edits merge and same-field edits keep both candidates (L07); a delete racing an edit never resurrects the item (L10); four delivery orders converge (L11); skewed audit clocks pick no winner (L35) | fixture-pass |
+| | M2-INSTALL | Batches continue the cursor; an interrupted snapshot keeps the previous view and pending work, then publishes the ledger's cut; older cuts never rewind (L12) | fixture-pass |
+| | M2-STATEMENTS | Genuine receipts, dependency waits and batches verify, and wrong digests, signers, epochs, scopes and cursors are refused; trust freshness; stale trust stops exchange while capture continues; a relayed receipt that does not follow the position installed at save is refused (R2-DEC-09) | fixture-pass |
+
+Run them alone with `swift run lisa-verify run --session M2-REPLICAS --revision "$(git rev-parse HEAD)"`. Each
+case keeps its databases in its run directory as evidence.
+
 ## Statuses and evidence levels
 
 Every row has one status (plan §13, GOV-04):
