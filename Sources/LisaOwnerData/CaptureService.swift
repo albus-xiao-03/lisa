@@ -131,8 +131,10 @@ public final class CaptureService: Sendable {
         }
     }
 
-    /// The news item for shared content. Sharing the same address twice links both captures to one item.
-    static func sharedNews(for capture: Capture, title: String?, now: Date, in tx: any RecordWriting) throws -> NewsItem
+    /// The news item for shared content. Sharing the same address twice links both captures to one item. Core also
+    /// uses it for a shared item a paired device captured (R2).
+    public static func sharedNews(for capture: Capture, title: String?, now: Date, in tx: any RecordWriting) throws
+        -> NewsItem
     {
         let source = try SourceRegistry.ensureSource(
             kind: .manualCapture, name: "Shared by the owner", configurationKey: manualSourceKey, now: now, in: tx)
