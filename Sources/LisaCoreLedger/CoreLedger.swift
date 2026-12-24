@@ -247,7 +247,11 @@ public final class CoreLedger: Sendable {
         try storage.ledgerRead { session, _ in !(try session.query("SELECT 1 FROM ledger_identity").isEmpty) }
     }
 
-    var limits: ProtocolLimits { settings.limits }
+    /// The protocol limits this ledger enforces.
+    public var limits: ProtocolLimits { settings.limits }
+
+    /// The projection scope this ledger serves.
+    public var scope: String { settings.scope }
 
     // MARK: Status
 
