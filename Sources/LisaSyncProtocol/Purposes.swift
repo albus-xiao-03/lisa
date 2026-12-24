@@ -61,4 +61,8 @@ extension SigningPurpose {
     public static let tlsAnchors = SigningPurpose(fixed: "lisa-tls-anchors-v1")
     /// The digest that names the conflict record of one entity field (`conflict.resolve` targets it).
     public static let conflictIdentity = SigningPurpose(fixed: "lisa-conflict-id-v1")
+    /// The planning facts of a suggestion the owner reviewed (a planning action's observed suggestion fingerprint).
+    public static let planningSuggestion = SigningPurpose(fixed: "lisa-planning-suggestion-v1")
+    /// The content of an event proposal the owner reviewed (a proposal action's `digest`).
+    public static let proposalReview = SigningPurpose(fixed: "lisa-proposal-review-v1")
 }
