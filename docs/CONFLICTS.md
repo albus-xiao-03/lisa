@@ -69,8 +69,36 @@ the temporary contract tests.
   tombstone. The tombstone propagates to every replica, index, derivation, export and queue. Lisa does not promise to
   erase copies it cannot reach, such as old backups, disconnected devices and earlier exports.
 
+## What M2 implements
+
+`LisaMerge` reduces an entity from its installed base plus residual operations. `LisaReplicaStore` keeps the base,
+the residual work and the holds. `LisaSyncEngine` keeps them current.
+
+- **Fields.**
+  - A field holds the candidates no other candidate observed.
+  - Independent fields merge.
+  - Concurrent edits of one field keep every candidate as a conflict until a resolution names them all (L07).
+  - Audit times never pick a winner (L35).
+- **Order independence.** The same accepted set reduces to the same state in any delivery order, including edits
+  that arrive before their creation and wait (L06, L11).
+- **Deletion.**
+  - An accepted delete installs a tombstone, which hides the item on every replica.
+  - A later or concurrent edit never brings the item back, in either decision order (L10).
+  - A delete from a revoked origin is held, not applied. Its prerequisites may reach Core, never peers. The item
+    stays hidden until a verified decision, a tombstone or a final non-application proof settles the hold.
+- **Rejection and revocation.** A rejected or revoked operation leaves the view at once, and its descendants are
+  blocked. The signed input stays for review and export (L17).
+- **Accounting.**
+  - A provisional operation leaves the residual set once the installed base accounts for its decision.
+  - A baseline of a later epoch accounts for the decisions of the epochs its verified recovery head names as
+    ancestors. Re-applying them would revive values the baseline superseded.
+- **Where it runs.** All of this runs in the replica. Core's reducer, which M3 builds, is to use the same
+  `LisaMerge` code.
+
 ## Where to look
 
 - Contract: `docs/SYNC-PROTOCOL.md`, `Sources/LisaSyncProtocol/Operation.swift`, `OperationCatalog.swift`,
   `Receipts.swift`, `FinalNonApplication.swift`.
-- Verification: `Harness/README.md` (cases M1-MESSAGES and M1-L05) and `docs/VERIFICATION-SCENARIOS.md`.
+- Replica: `docs/REPLICA.md`, `Sources/LisaMerge/`, `Sources/LisaReplicaStore/`, `Sources/LisaSyncEngine/`.
+- Verification: `Harness/README.md` (cases M1-MESSAGES, M1-L05, M2-MERGE and M2-REPLICA) and
+  `docs/VERIFICATION-SCENARIOS.md`.
