@@ -107,7 +107,7 @@ struct LisaVerify {
         return 0
     }
 
-    static func catalogue() throws -> CaseCatalogue { try CaseCatalogue(M1Suite.cases.map(\.descriptor)) }
+    static func catalogue() throws -> CaseCatalogue { try CaseCatalogue(HarnessSuite.cases.map(\.descriptor)) }
 
     static func selection(_ options: Options) throws -> Selection {
         let mode = try options.value("mode").map(parseMode) ?? .fixture
@@ -167,14 +167,14 @@ struct LisaVerify {
             throw HarnessError(.usage, "\(file.path) exists; choose another --out directory")
         }
         try DurableFile.createDirectory(directory)
-        try DurableFile.write(try await M1Suite.seededFixtures(seed: seed), to: file)
+        try DurableFile.write(try await HarnessSuite.seededFixtures(seed: seed), to: file)
         print("Wrote \(file.path) (seed \(seed); synthetic data only).")
         return 0
     }
 
     static func run(_ options: Options) async throws -> Int32 {
         let store = RunStore(stateDirectory: stateDirectory(options))
-        let executor = try CaseExecutor(cases: M1Suite.cases)
+        let executor = try CaseExecutor(cases: HarnessSuite.cases)
         let runID = options.value("run-id") ?? RunStore.newRunID()
         let who = try options.value("executor").map(parseExecutor) ?? .owner
         let revision = options.value("revision") ?? ProcessInfo.processInfo.environment["LISA_VERIFY_REVISION"]
@@ -187,7 +187,7 @@ struct LisaVerify {
 
     static func resume(_ options: Options) async throws -> Int32 {
         let handle = try openRun(options)
-        let executor = try CaseExecutor(cases: M1Suite.cases)
+        let executor = try CaseExecutor(cases: HarnessSuite.cases)
         let interrupted = try handle.ledger.interrupted()
         if !interrupted.isEmpty {
             print("Interrupted actions: \(interrupted.map(\.attempt).joined(separator: ", ")).")
