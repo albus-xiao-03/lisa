@@ -132,7 +132,7 @@ let package = Package(
             name: "LisaCoreDomain",
             dependencies: [
                 "LisaCoreLedger", "LisaStore", "LisaPorts", "LisaDomain", "LisaTime", "LisaOwnerData", "LisaMerge",
-                "LisaSyncProtocol",
+                "LisaSyncProtocol", "LisaAgenda", "LisaPlanning",
             ]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
