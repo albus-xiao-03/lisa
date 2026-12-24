@@ -1064,6 +1064,11 @@ Requirement IDs are R2 requirements unless marked R1.
   - **Bounded release.** A receiving transaction releases at most 16 dependents itself. The rest are queued for
     `releaseDependents` passes, so one arrival cannot hold the write lock for a whole fan-out.
   - **Saves during an epoch change** are refused with `recoveryPending` until the new baseline installs.
+  - **A committed deletion keeps no content in the view.**
+    - The view of a tombstoned item is empty and hidden, and nothing is reduced for it again.
+    - Before this, the projection re-reduced the item's retained accepted operations, so the hidden view, which
+      `entity(_:)` returns, still held the deleted text (found by the S-19 canary check).
+    - A held item keeps its view, because a hold is reversible.
 - **Obligations on later milestones.**
   - **M3 Core (batch statement position).**
     - `CoreStatementVerification.batch` verifies a batch with the key valid at `through`.
@@ -1077,10 +1082,23 @@ Requirement IDs are R2 requirements unless marked R1.
     - After a restore that supersedes an epoch, repeat the authorized lookups for that epoch's decided operations.
     - Record the current epoch's decisions in their place. `recordDecision` keeps the first decision today.
     - Until then, such operations stay overlay evidence and can raise conflicts the new baseline already settled.
+  - **M3 raw cleanup after committed deletion (plan §3.4).** M2 implements logical suppression only. After a
+    committed deletion and a truncating checkpoint, the deleted text still remains physically in two places:
+    - the signed envelopes of the item's operations, which the replica keeps;
+    - the search index's segments. FTS5 keeps a removed row's terms until its segments merge.
+
+    M3 must retire those envelopes and keep the owner's recoverable edits separately, keeping only minimal decision
+    metadata. It must also purge the index terms, using FTS5 `secure-delete` where the SQLite version has it (3.44
+    and later) and a bounded `optimize` where it does not. Finally it must schedule truncating checkpoints with
+    reader monitoring. `PRAGMA secure_delete` is already on.
   - **M5 clients.** Map or retire the R1 fields that `docs/REPLICA.md` lists before any UI reads from a replica.
 - **Evidence.**
   - Each rule has a scratch test under `.tmp/r2/20261224-m2/`.
   - Mutation checks reverted the lineage rule (logs 50–52 and 57–59) and the floor check (logs 69–71). The new
     tests failed each time, and the restored code passed.
   - Owner harness case M2-STATEMENTS also covers the floor rule. The lineage rule has scratch-test evidence only.
+    With the floor check removed from a copy of the committed tree, M2-STATEMENTS failed 2 of its 9 checks
+    (`logs/118-mutation-harness-run.log`).
+  - The empty tombstoned view: the canary test (`deletion-tests-01/`) and four M2-MERGE checks fail against the
+    earlier projection (`logs/131-…`, `logs/135-…`) and pass with the change (`logs/129-…`, `logs/133-…`).
 - **Requirements:** SYNC-02, SYNC-03, SYNC-05–07, TRUST-03, DATA-02.
