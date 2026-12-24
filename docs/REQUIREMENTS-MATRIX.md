@@ -1,5 +1,234 @@
-<!-- Traceability from every R1 requirement and acceptance test to implementation, automated evidence and manual checks. -->
+<!-- Traceability for Lisa R2 (requirements, acceptance cases, executors and evidence) and the inherited R1 matrix with its R1-only evidence. -->
 # Lisa — Requirements Matrix
+
+This matrix is kept from M0 onward (plan §13 delivery inventory). The authorities are:
+- the [R2 specification](../specs/R2.md), as amended by the approved [R2 addendum 1](../specs/R2-addendum-1.md);
+- the [R1 specification](../specs/R1.md), wherever R2 leaves it unaffected;
+- the [plan](../plans/R2.md), replacement revision 3, approved by the owner on 18 December 2026. The owner's instruction of 24 December 2026 authorized implementation from M0 (`docs/DECISIONS.md` R2-DEC-01).
+
+Rules for reading this matrix:
+- **Prefixes.** IDs in §1 carry the R2- prefix (plan §12).
+- **Results.** Results use only the R2-GOV-04 statuses: `PASS`, `FAIL`, `NOT_RUN_ENVIRONMENT`, `NOT_RUN_CREDENTIALS`, `BLOCKED_PERMISSION` and `OUT_OF_SCOPE`. Each result is recorded with its executor, platform and evidence.
+- **The Status column.** Where no case has run yet, it says what is in force or which stage owns the work. "Open (M3)" means the obligation belongs to M3 and nothing for it has been delivered or verified yet.
+- **Dashes.** A dash in a Status column means the case has not been executed yet.
+- **R1 evidence.** The evidence in §4 and §5 is R1 evidence only. It closes no R2 case.
+
+Executed evidence is listed in `docs/VERIFICATION-SCENARIOS.md`.
+
+## 1. R2 requirements
+
+| ID | Effective obligation | Stage and responsible component | Verification and pass condition | Status | Evidence |
+|---|---|---|---|---|---|
+| GOV-01 | Actual R1 inventory and replacement map first | M0 checkpoint | Compare tree, pins, capabilities and gaps to §§1–2 before changes | M0 met | Inventory, baseline and replacement map recorded before any change: this file (§3), `docs/VERIFICATION-SCENARIOS.md` §2, `R2-CHECKPOINT.md` |
+| GOV-02 | Scoped authorization and independent progress | M0–M9 delivery process | Audit permissions and blockers, no unauthorized action | In force | Permission scopes and blockers in `R2-CHECKPOINT.md` |
+| GOV-03 | Preserve product requirements and justified defaults | M1–M9 decisions | Review deviations against authority and §20 scenarios | In force | `docs/DECISIONS.md` R2 entries |
+| GOV-04 | Evidence and status accuracy | M0–M9 matrix | Audit platform, executor, result and cause per case | In force | This matrix and `docs/VERIFICATION-SCENARIOS.md` |
+| SCOPE-01 | One-owner secretary continuity | M3/M5/M7–M9 services and apps | R1 regression and demos preserve daily workflow | Open (M3/M5/M7–M9) | — |
+| SCOPE-02 | Inherited functional and safety boundaries | M0–M9 all components | L02/34 and provider negatives, no unauthorized side effects | In force | M0: R1 suite PASS on the unmodified R1 tree (M0-03/M0-05); L34 and provider negatives open |
+| SCOPE-03 | Replace host, lifecycle, cache, queue, routes, sync, notification, models and test assumptions | M0/M3/M5–M8 architecture and harness | §2 diff, offline checks and D10 show new topology only | M0 portion met | §3 replacement map (plan §2 rows checked against the code) |
+| SCOPE-04 | Exclusions in §2 | M1/M9 scope review | Inspect deployment and dependency graph, no reliance on excluded capabilities | Open (M1/M9) | — |
+| ARCH-01 | One VPN Core and three mutual peer paths | M3–M6 host and clients | D05, A03/04 all pairs connect securely | Open (M3–M6) | — |
+| ARCH-02 | Canonical, private and local responsibilities separate | M3/M5–M8 composition | Check principal and routing matrix, only Core grants and dispatches globally | Open (M3/M5–M8) | — |
+| ARCH-03 | Portable Swift with isolated adapters | M1–M8 package and Apps | L01, A01 and closure inspection, no Core-only client dependencies | Open (M1–M8) | — |
+| ARCH-04 | All twelve invariants | M2–M9 ledger, trust, clients | L03–18/22–29/34/36, D09/10 preserve work, authority, independence and idempotency | Open (M2–M9) | — |
+| CAP-01 | Independent reachability and readiness | M3/M5/M7/M8 health and UI | Fault each capability, unrelated operations remain available | Open (M3/M5/M7/M8) | — |
+| CAP-02 | All three modes per §7 | M5–M8 client | Exercise matrix online, partitioned and offline with/without peers and credentials | Open (M5–M8) | — |
+| CAP-03 | Useful deterministic local work | M5 search and agenda | A02, L19/20, search, sort, overdue and pending interpretation without model | Open (M5) | — |
+| CAP-04 | Safe transitions | M2/M5/M7/M8 engine | L22 and restart tests preserve drafts, backoff and completed actions | Open (M2/M5/M7/M8) | — |
+| DATA-01 | Separate durable installation storage | M2/M5 replica | Reopen all §3.3 classes, no file replication | Open (M2/M5) | — |
+| DATA-02 | Atomic command success | M2 command writer | L03/33 success survives or fails visibly | Open (M2) | — |
+| DATA-03 | Bounded, visibly partial working set | M2/M3/M5 projections | S-06/08 roll windows, preserve pending data and omitted records | Open (M2/M3/M5) | — |
+| DATA-04 | Real provenance and freshness | M3/M5/M7 source metadata | L20/23 stale source stays stale after relay | Open (M3/M5/M7) | — |
+| DATA-05 | Civil, planning, device and UTC separation | M2/M5/M7 time | L35, S-08 DST and skew do not change authority | Open (M2/M5/M7) | — |
+| SYNC-01 | One signed semantic envelope | M1–M3/M6 protocol | F-06 proposal binding, byte vectors and L04/05 match across every path | Open (M1–M3/M6) | — |
+| SYNC-02 | Replay, order and gaps | M2/M3 engine and ledger | L04–06 duplicate once, visible blocked descendants. F-01a orders revocation and dependency release | Open (M2/M3) | — |
+| SYNC-03 | Atomic decision and verifiable outcome | M3/M6 ledger | L14/15, A07, F-01 and F-01a prove exact disposition after crash and relay, distinguishing committed receipts from read-only proof | Open (M3/M6) | — |
+| SYNC-04 | Distinguish save, custody, submission and outcomes | M2/M5 UI | L15/36 and F-01 distinguish custody, conflicts and applied deletion | Open (M2/M5) | — |
+| SYNC-05 | Bounded cursors, snapshot and proof | M2/M3/M6 storage | L12/13/32, S-06/08 and F-01 no rewind or lost overlays | Open (M2/M3/M6) | — |
+| SYNC-06 | Causal rules including resolution | M2/M3/M5 reducers | L07–11, S-07, F-01 and F-06 show convergence for every §3.4 row | Open (M2/M3/M5) | — |
+| SYNC-07 | Deletion, replay protection and retention | M2/M3/M5/M8/M9 storage | L10/27, S-19, F-01, F-01a and F-03 cover reversible holds and prevent stale or restored resurrection | Open (M2/M3/M5/M8/M9) | — |
+| SYNC-08 | Ordered reconnect | M2/M3/M5/M6 engine | L17/36 authority refreshed before submission and rebuild. F-01a requires verified coverage through the proof cut | Open (M2/M3/M5/M6) | — |
+| NEAR-01 | Design B production transport only | M3/M6 identity and Network adapter | E-11, X4 TLS 1.3 and verified greetings | Open (M3/M6) | — |
+| NEAR-02 | Disconnected operation | M6 nearby | A03–06 nine cells plus interruption | Open (M6) | — |
+| NEAR-03 | Private bounded discovery, foreground and manual | M5/M6 nearby | Inspect ads, simultaneous open, idle close and F-05 reconnect after skew | Open (M5/M6) | — |
+| NEAR-04 | Honest OS lifecycle | M5/M6/M8 apps | E-6, A06 restart preserves pending status | Open (M5/M6/M8) | — |
+| NEAR-05 | Scoped relay | M3/M6 engine | A07, L04/15/36 and F-05 verified receipt after refresh, no impersonation or proxy | Open (M3/M6) | — |
+| TRUST-01 | Core membership, local pairing pending | M3/M5 enrollment | X2–X4 and S-04/05 including F-02 bind keys once on success, no pending access | Open (M3/M5) | — |
+| TRUST-02 | HTTPS plus authentication, mutual nearby TLS | M3/M6 security | Chain and wrong-binding negatives, no downgrade | Open (M3/M6) | — |
+| TRUST-03 | Versioned roster, revocation and stale limit | M2–M4/M6 recovery | L16–18, X4/7, F-01, F-01a, F-03 and F-05 remove unauthorized effects and preserve prior commits | Open (M2–M4/M6) | — |
+| TRUST-04 | Core and device secret isolation | M3–M9 secret ports | D04, A08 and canaries across all artifacts | Open (M3–M9) | — |
+| TRUST-05 | Admin authority separate from preferences | M3/M5/M7 policy | S-03, L34, F-02 privileged changes and pending decisions refused outside admin | Open (M3/M5/M7) | — |
+| INT-01 | Direct production provider path | M7 models | X5, LS-2 configured providers work and default off | Open (M7) | — |
+| INT-02 | Five grounded local workflows | M7 inference | AI-01 and L08/21 preserve context and validation | Open (M7) | — |
+| INT-03 | Explicit safe feed and URL retrieval | M7 public fetch | L23, E-1/8 and S-14 positive retrieval and zero disallowed dial | Open (M7) | — |
+| INT-04 | Durable inference identity, usage and stale invalidation | M7 request store | S-18, L21/22 no duplicate or obsolete application | Open (M7) | — |
+| INT-05 | Per-device limits and optional local model | M7 budget | L21/35 repair charged, time jumps and restart bounded | Open (M7) | — |
+| WORK-01 | Provisional constrained plan | M1–M3/M5/M6 agenda and ledger | L19, R1 planning fixture and F-06 preserve reviewed intent through regeneration and relay | Open (M1–M3/M5/M6) | — |
+| WORK-02 | Distinct grounded briefs | M3/M5 composer | L20, A14 no overwrite, speech conveys uncertainty | Open (M3/M5) | — |
+| WORK-03 | Explicit memory outranks suggestions | M2/M5/M7 merge | L08 and correction replay preserve originals | Open (M2/M5/M7) | — |
+| WORK-04 | Durable offline actions | M2/M3/M5/M6/M8 client and ledger | A02/11/13, F-06 and every §7 command offline, then reconcile | Open (M2/M3/M5/M6/M8) | — |
+| NOT-01 | Canonical policy, enabled-device fan-out | M3/M8 delivery | X6 and R1 L26/31/33 eligible devices only | Open (M3/M8) | — |
+| NOT-02 | Limited delegated coverage | M8 scheduling | A09 48-hour/32 limit, priority and gaps visible | Open (M8) | — |
+| NOT-03 | One slot owner per generation | M3/M8 ledger | L24/25, A10 no uncertain reclaim | Open (M3/M8) | — |
+| NOT-04 | Explicit local origin only | M5/M8 reminders | L26 relay creates no competing or historical alerts | Open (M5/M8) | — |
+| NOT-05 | Reconcile OS and domain | M8/M9 notifications and rollback | L27, A11/12, F-01 and F-04b stale cleanup including regenerated work, honest uncertainty | Open (M8/M9) | — |
+| NOT-06 | Core-only outbox, email and calls | M3/M7/M8 delivery | L28, D12 and LS-3 policy survives restore | Open (M3/M7/M8) | — |
+| CORE-01 | Reproducible Docker operation | M4 deploy | D01 per architecture, build records and setup rehearsal | Open (M4) | — |
+| CORE-02 | Container isolation and shutdown | M4 Dockerfile/Compose | D02–04/06 no privilege, secret leakage or state loss | Open (M4) | — |
+| CORE-03 | Explicit VPN-only API | M4 deploy | S-15, D05 host-only intended exposure | Open (M4) | — |
+| CORE-04 | One writer including migration | M3/M4/M9 runtime | D07/10/11, N-A fences all paths | Open (M3/M4/M9) | — |
+| CORE-05 | Separate health and bounded recovery | M3/M4 runtime | D06/09, S-20 truthful independent recovery | Open (M3/M4) | — |
+| CORE-06 | Coherent backup and rewind epochs | M3/M4 recovery | L29, D08/12, N-A, F-01a and F-03 require scoped coverage before admission and replay | Open (M3/M4) | — |
+| API-01 | Version negotiation, v1 safety | M1/M3/M9 API | S-01 frozen wire, unknown feature refusal and F-04a truthful replay | Open (M1/M3/M9) | — |
+| API-02 | All §5.1 minimum operations | M3/M5/M8/M9 endpoints and export | Contract each success, wrong principal and restart result. F-01a lookup proves finality without submission | Open (M3/M5/M8/M9) | — |
+| API-03 | Typed failures, limits and partial batches | M1/M3 router | L06/13/32 mixed batch results, no skipped cursor | Open (M1/M3) | — |
+| API-04 | Redacted operational CLI | M3/M4/M9 CLI | S-20 and migration rehearsal with real commands | Open (M3/M4/M9) | — |
+| UI-01 | Native workflows and adaptive layouts | M5 apps | A02/15 every screen usable through outages | Open (M5) | — |
+| UI-02 | Everyday state language | M5/M8 presentation | L15, A09/11 saved, pending and coverage clear | Open (M5/M8) | — |
+| UI-03 | Conflict review and editable resolution | M5 resolution view | L36 plus new candidate while editing retains draft | Open (M5) | — |
+| UI-04 | Accessibility and failure recovery | M3/M5–M8 apps | A05/08/12/15 recover without lost input | Open (M3/M5–M8) | — |
+| UI-05 | Six Siri actions and alarm | M8 intents | A13/14 accurate replies and prepared audio | Open (M8) | — |
+| MIG-01 | Inventory, validated backup and fence | M0/M9 migration | S-02, D10 frozen backup opens before conversion | M0 portion met | Frozen R1 v4 inputs, backups and digests (`docs/VERIFICATION-SCENARIOS.md` M0-11); validated backup and fence open (M9) |
+| MIG-02 | Preserve identity and history | M3/M9 migration | L30 compare full cut and genesis mappings | Open (M3/M9) | — |
+| MIG-03 | Safe pending conversion | M3/M9 converter | L31, S-02/03 all ambiguous inputs retained | Open (M3/M9) | — |
+| MIG-04 | Single-authority cutover and rollback | M9 installer | D10–12, N-B, X7 and F-04a/b recover compatible state without false success or obsolete dispatch | Open (M9) | — |
+| LIMIT-01 | Configurable encoded bounds | M1–M8 codecs and schedulers | L32, S-16 and budget/horizon boundary tests | Open (M1–M8) | — |
+| LIMIT-02 | Protect essential data under pressure | M2/M3/M5 store | L33, S-17 and E-10 error and export | Open (M2/M3/M5) | — |
+| LIMIT-03 | Responsiveness and convergence | M2/M5/M6/M9 performance | §10 timing, A16 actual measurements meet thresholds | Open (M2/M5/M6/M9) | — |
+| DEV-01 | Dependency sequence | M0–M9 stages | §9 exits have deliverables and evidence | In force | Stage order of plan §9; `R2-CHECKPOINT.md` |
+| DEV-02 | Governed test resources | M0–M9 verification | O-6 audit and S-24 separate reproducible tooling | In force | O-6 separation; register `docs/VERIFICATION-SCENARIOS.md`; R1 suite unchanged |
+| DEV-03 | Resumable record | M0–M9 checkpoint | Pause/resume audit matches files and processes | In force | `R2-CHECKPOINT.md` created at M0 |
+| DEV-04 | Documented decisions and permissions | M1–M9 docs and pins | Official version checks and authorized dependency diff | Open (M1–M9) | — |
+| DEL-01 | Complete artifact set | M1–M9 delivery | §13 inventory and functional walkthrough | Open (M1–M9) | — |
+| DEL-02 | Repeatable offline demonstration | M9 demo | §10 L36 plus provisional outputs and restart | Open (M9) | — |
+| DEL-03 | Evidence gates | M9 matrix | G1–G5 assessed independently | Open (M9) | — |
+| DEL-04 | Final implementation report | M9 reporting | §13 includes all fourteen report subjects | Open (M9) | — |
+| ADD1-01 | Authority retained and conflicts resolved | M0 decisions | §1 review and matrix confirm amended scope | M0 met | Authority recorded: `docs/DECISIONS.md` R2-DEC-01 |
+| ADD1-02 | Native-first whole journey | M3/M5–M8 apps | X2–X6 accessible native workflow and custom justification | Open (M3/M5–M8) | — |
+| ADD1-03 | Design B replaces all alternatives | M1/M3/M6 trust and nearby | X4 nine cells, F-05 trust-only exchange and negative authentication suite | Open (M1/M3/M6) | — |
+| ADD1-04 | Dynamic Picture and equivalent alternatives | M3/M5/M6 pairing | X2–X4 roles, recovery and no scan on reconnect | Open (M3/M5/M6) | — |
+| ADD1-05 | Only Core enrolls, offline local approval | M3/M5 enrollment | F-02 candidate isolation, zero grants on prior refusal, one membership on approval and valid consumption | Open (M3/M5) | — |
+| ADD1-06 | Binding, retry, trust lifecycle | M1/M3/M5/M6/M9 trust | S-04/05/10, X2–X4/X7, F-01a, F-02 and F-05 cover preflight, cancellation, revocation, recovery and rotation | Open (M1/M3/M5/M6/M9) | — |
+| ADD1-07 | Selection exercise terminated | M0/M1 decisions | Audit no experiment, prerequisite or qualification claim | M0 recorded | Decision record R2-DEC-02; audit continues at M1 |
+| ADD1-08 | Fresh R1 and genuine Mac baseline | M0/M5/M9 baseline | E-12 provenance and X7 result distinguished | M0 portion met | Fresh Linux R1 baseline M0-01–M0-06; E-12 provenance and owner procedure in `docs/VERIFICATION-SCENARIOS.md` §3; Mac result (X3) and X7 open |
+| ADD1-09 | Production checks reassigned | M0–M9 harness | §§10–11 actual evidence per executor, G3/G5 remain open until satisfied | In force | Executor recorded per case in this matrix and the register |
+| ADD1-10 | Reconciled plan and records | Planning, M0–M9 docs | §2 disposition audit, P-08 before use, findings tracked | M0 portion met | Decision register reconciled (R2-DEC-03); P-08 approval pending at M1 |
+| ADD1-11 | Approval and execution separate | Planning and M0 governance | No start or checkpoint before applicable direction | Met | Plan approval 18 Dec 2026 and separate start instruction 24 Dec 2026 recorded (R2-DEC-01) before the M0 checkpoint |
+
+## 2. R2 acceptance cases
+
+L rows are agent-run portable checks. A rows need the owner and Apple platforms. D rows need the applicable container and host environments. Each case is recorded separately per executor and environment.
+
+| Case | Stage and test | Pass criterion | Executor | Status | Evidence |
+|---|---|---|---|---|---|
+| R2-L01 | M0/M9 package builds | Portable debug and release builds succeed without Apple SDKs | Agent (Linux) | M0 baseline PASS (R1 tree); R2 package open (M9) | M0-02/M0-04: debug and release builds, Linux x86_64, 0 warnings |
+| R2-L02 | M0/M3/M9 frozen regressions | Applicable R1 regression behavior remains correct, with explicit mapping for replaced requirements | Agent (Linux) | M0 baseline PASS (R1 tree); R2 regression open (M3/M9) | M0-03/M0-05: 376 tests in 66 suites passed in debug and release |
+| R2-L03 | M2 replica crash | Crash immediately after reported local save preserves the capture and operation | Agent (Linux) | — | — |
+| R2-L04 | M3/M6 ledger relay | Duplicate submission over direct and relayed paths changes state once | Agent (Linux) | — | — |
+| R2-L05 | M1/M3 replay vectors | Reuse of an operation ID with different content is rejected | Agent (Linux) | — | — |
+| R2-L06 | M2/M3 dependency queue | Out-of-order operations and missing dependencies recover without loss | Agent (Linux) | — | — |
+| R2-L07 | M2 merge permutations | Independent field edits merge and incompatible same-field edits retain candidates | Agent (Linux) | — | — |
+| R2-L08 | M3/M7 inference replay | Explicit owner corrections survive Core and fallback-model reprocessing | Agent (Linux) | — | — |
+| R2-L09 | M2/M8 lifecycle permutations | Completion, cancellation, reopening, acknowledgement, and snooze follow the specified rules | Agent (Linux) | — | — |
+| R2-L10 | M2/M9 stale journal | Delete-versus-edit and old-device replay cannot resurrect an item | Agent (Linux) | — | — |
+| R2-L11 | M2 reducer permutations | All permutations of a representative concurrent operation set converge to equivalent domain state | Agent (Linux) | — | — |
+| R2-L12 | M2 staged swap crash | Snapshot installation preserves pending operations and interrupted installation leaves a usable database | Agent (Linux) | — | — |
+| R2-L13 | M3 cursor expiry | Cursor expiry requires recovery without silent data loss | Agent (Linux) | — | — |
+| R2-L14 | M3 receipt loss | A lost Core response is recovered through receipt lookup or idempotent resubmission | Agent (Linux) | — | — |
+| R2-L15 | M2/M5/M6 custody states and UI | A peer receipt never becomes a Core-committed status | Agent (Linux) | — | — |
+| R2-L16 | M1/M3 trust negatives | Revoked origins, forged signatures, wrong datasets, and trust rollback are rejected | Agent (Linux) | — | — |
+| R2-L17 | M2/M3/M6 revocation replay | Revocation learned after provisional peer application removes unauthorized pending effects while preserving inspectable input. F-01a restores eligible work once for a provably unapplied delete | Agent (Linux) | — | — |
+| R2-L18 | M2/M3 identity restore | Reinstallation/restored installation cannot reuse an origin sequence identity unsafely | Agent (Linux) | — | — |
+| R2-L19 | M5 agenda fixture | Offline planning obeys R1 hard constraints and marks stale availability | Agent (Linux) | — | — |
+| R2-L20 | M5 brief provenance | Local and canonical briefs remain distinct and preserve grounding | Agent (Linux) | — | — |
+| R2-L21 | M7 model faults | Fallback-provider success, malformed output, timeout, throttling, and uncertain usage have bounded behavior | Agent (Linux) | — | — |
+| R2-L22 | M5/M7 path changes | Connectivity flapping does not duplicate inference requests or owner actions | Agent (Linux) | — | — |
+| R2-L23 | M7 partial refresh | Client retrieval cannot advance canonical private-source cursors or erase unseen source records | Agent (Linux) | — | — |
+| R2-L24 | M8 handoff faults | Notification handoff crashes at every step preserve ownership and visible uncertainty | Agent (Linux) | — | — |
+| R2-L25 | M8 claims race | Core and client do not independently submit the same target-device reminder slot | Agent (Linux) | — | — |
+| R2-L26 | M8 late submission | Locally originated reminders reconcile without historical bursts | Agent (Linux) | — | — |
+| R2-L27 | M8 stale cancellation | Completion and deletion cancel eligible pending work and already displayed offline notifications remain honestly accounted for | Agent (Linux) | — | — |
+| R2-L28 | M3/M8 claim crash | Core restart preserves outbox and unknown external outcomes | Agent (Linux) | — | — |
+| R2-L29 | M3 restore | Restoring an old Core backup changes the recovery epoch and suspends outbound actions | Agent (Linux) | — | — |
+| R2-L30 | M9 cut comparison | R1 migration preserves IDs, corrections, cursors, reminder state, and delivery history | Agent (Linux) | — | — |
+| R2-L31 | M9 queue import | Ambiguous R1 queued actions are quarantined instead of blindly replayed | Agent (Linux) | — | — |
+| R2-L32 | M1/M2/M3/M6 boundary vectors | Oversized frames, batches, snapshots, and content remain bounded | Agent (Linux) | — | — |
+| R2-L33 | M2 disk exhaustion | Storage exhaustion never reports a successful unsaved capture | Agent (Linux) | — | — |
+| R2-L34 | M3/M7 authority injection | Source/model content cannot alter trust, recipients, secrets, or permissions | Agent (Linux) | — | — |
+| R2-L35 | M2/M7 clock steps | Clock skew and timezone changes do not determine conflict winners or reset budgets incorrectly | Agent (Linux) | — | — |
+| R2-L36 | M6/M9 partition demo | A three-client partition/reconnect scenario converges without losing owner work | Agent (Linux) | — | — |
+| R2-A01 | M5 X3 build logs | macOS, iOS, and iPadOS targets build with the documented Xcode toolchain | Owner (Apple platforms, devices) | — | — |
+| R2-A02 | M5 X3 offline workflows | All three clients perform real capture, editing, planning, and briefing with Core unreachable | Owner (Apple platforms, devices) | — | — |
+| R2-A03 | M6 X4 paired traces | iPhone–iPad, iPhone–Mac, and iPad–Mac nearby exchange works on physical devices | Owner (Apple platforms, devices) | — | — |
+| R2-A04 | M6 X4 network isolation | Nearby exchange works without Internet and the supported no-access-point case is separately demonstrated | Owner (Apple platforms, devices) | — | — |
+| R2-A05 | M6 X4 denial recovery | Denied local-network permission and disabled radios produce accurate recovery guidance | Owner (Apple platforms, devices) | — | — |
+| R2-A06 | M5/M6 X3/X4 lifecycle | Suspension, termination, and restart preserve pending changes and resume synchronization | Owner (Apple platforms, devices) | — | — |
+| R2-A07 | M6 X4 bidirectional relay | Peer relay commits an offline device’s operation and returns a verifiable Core receipt | Owner (Apple platforms, devices) | — | — |
+| R2-A08 | M3/M6/M9 X2/X4/X7 key lifecycle | Keychain storage, rotation, revocation, and reinstall behavior match the design | Owner (Apple platforms, devices) | — | — |
+| R2-A09 | M8 X6 device schedule | Local notifications execute without Core within their scheduled coverage | Owner (Apple platforms, devices) | — | — |
+| R2-A10 | M8 X6 APNs handoff | APNs and local scheduling ownership avoid avoidable duplicate attempts for the same slot | Owner (Apple platforms, devices) | — | — |
+| R2-A11 | M8 X6 offline actions | Notification actions persist offline and reconcile across devices | Owner (Apple platforms, devices) | — | — |
+| R2-A12 | M8 X6 permission changes | Permission changes, Focus, previews, lock state, and stale delivered notifications are handled truthfully | Owner (Apple platforms, devices) | — | — |
+| R2-A13 | M8 X6 intent replies | Siri actions use the durable local path and return accurate pending/unavailable results | Owner (Apple platforms, devices) | — | — |
+| R2-A14 | M8 X6 alarm triggers | Alarm-related briefing works with prepared canonical/local content through the documented trigger | Owner (Apple platforms, devices) | — | — |
+| R2-A15 | M5/M6 X3/X4 accessibility | Native layouts and accessibility work on Mac, iPhone, and iPad | Owner (Apple platforms, devices) | — | — |
+| R2-A16 | M9 X7 physical timings | Local performance and nearby incremental-sync targets are measured | Owner (Apple platforms, devices) | — | — |
+| R2-D01 | M4 architecture runs | Image builds and runs on each claimed architecture | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D02 | M4 runtime inspection | Container runs without root, privileged mode, or Docker socket access | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D03 | M4 volume replacement | State survives container replacement | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D04 | M4 canary scan | Secrets are absent from image layers, committed examples, and ordinary logs | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D05 | M4 host probes | VPN client succeeds and unauthorized and non-VPN access fail as configured | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D06 | M4 signal tests | Graceful termination and forced interruption recover coherently | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D07 | M4 competing processes | A second runtime cannot own the same active data directory | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D08 | M4 restore rehearsal | Backup/restore preserves coherent state and changes recovery epoch when required | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D09 | M4 provider outage | Provider failures degrade the affected capability without disabling unrelated services | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D10 | M9 cutover rehearsal | R1-to-R2 cutover leaves only one global scheduler active | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D11 | M9 rollback rehearsal | Rollback procedure restores a compatible dataset without concurrent delivery | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+| R2-D12 | M4/M9 restore claims | Restore does not replay uncertain emails, calls, or notification submissions blindly | Agent (container portion, authorized rootless environment); owner (real host portion) | — | — |
+
+## 3. Requirement-to-component map (M0 inventory)
+
+The map compares the actual R1 tree at `21c547ef` with the plan §2 replacement rows and the §3.1 module ownership. Every plan §2 observation was found in the code. Planned names are proposals (plan §1), and the stages may refine them.
+
+| Area | R2 requirements | R1 components found at M0 | R2 disposition and target components | Stage |
+|---|---|---|---|---|
+| Wire, codecs, signatures, trust decisions | SYNC-01, TRUST-01–05, LIMIT-01, API-01/03, ADD1-03/06 | `LisaCrypto` (digests, ES256 signer, random tokens), `LisaAPIContract` (v1 DTOs, `APIJSON`) | New `LisaSyncProtocol` and `LisaTrust`; extend `LisaCrypto` and `LisaPorts`. v1 DTOs stay frozen | M1 |
+| Replica storage, merge, sync engine | DATA-01–05, SYNC-02–08, WORK-03/04, LIMIT-02 | `LisaSQLite`; `LisaStore` (schema v1–v4, synchronous `RecordStore.read`/`write` closures); `LisaClient` file queue (`lisa-client-queue` v1) and bounded response cache | New `LisaMerge`, `LisaReplicaStore` and `LisaSyncEngine` on `LisaSQLite`. The R1 queue and cache are kept for compatibility and import only | M2 |
+| Core ledger, authority, HTTPS v2, legacy v1 | ARCH-01/02, SYNC-03, API-01–04, CORE-04–06, NOT-01/03/06, MIG-02/03 | `LisaHost` (lock, SQLite, services, runtime, router); `LisaApplication.propagate`; `LisaAPI` v1 router and idempotency records; `LisaAPIServer` (NIO, NIOSSL); `LisaDevices`; `LisaRuntime`; `LisaCLI`; `LisaConfig` | New `LisaCoreLedger` and `LisaCoreAPI`; append-only `LisaStore` migrations from v5; extend `LisaAPI`, `LisaAPIServer`, `LisaHost`, `LisaCLI` and `LisaConfig`. v1 stays frozen per route with no ledger bypass (O-4) | M3 |
+| Enrollment, pairing, membership | TRUST-01–03, ADD1-02/04–06 | `LisaDevices` (pairing codes, credential verifiers); `Apps/Shared/Trust/PinnedServerTrustEvaluator.swift` (leaf-certificate SHA-256 pin) | Production issuer, introduction redemption, pending owner decision and roster. Keychain and Secure Enclave adapters. A key-pin policy replaces certificate-byte pinning | M3, M5, M6 |
+| Container operation | CORE-01–06, API-04, DEL-01 | None: headless host and docs only | `Dockerfile`, `.dockerignore`, Compose, deploy validator, `docs/DEPLOYMENT.md` | M4 |
+| Local-first clients | CAP-01–04, WORK-01–04, UI-01–04, DATA-01–05 | `LisaPresentation` (78 files), `LisaClient`, `Apps/Mac` (including `Host/` embedded host and `LoginItem/`), `Apps/Companion`, `Apps/Shared` | New `LisaClientCore`. `LisaPresentation` and the apps are rewired to the replica. The embedded host and login item are removed. Mac App Sandbox | M5 |
+| Nearby transport | NEAR-01–05, ADD1-03 | None | `Apps/Shared/Nearby` (Network framework, mutual TLS 1.3, exporter-bound greeting) over `LisaSyncEngine` | M6 |
+| Intelligence and integrations | INT-01–05, CAP-01–04 | `LisaOpenAICompatible`, `LisaInference` (`ExtractionPipeline` reserves through `ModelRequestBudget`), `LisaHost/FileModelRequestBudget.swift`, `LisaIMAP`, `LisaSMTP`, `LisaCalendarFeeds`, `LisaNewsFeeds`, `LisaXSource`, `LisaDiscordSource`, `LisaHTTP`, `LisaCurl` | New `LisaAnthropic`, `LisaOllama`, `LisaProviderAuth`, `LisaMicrosoftGraph`, `LisaGoogleAPIs` and `LisaCalDAV`. IMAP and SMTP are extended. Client HTTP adapter and E-1 public retrieval. Reservation sites are audited | M7 |
+| Delivery, notifications, Siri | NOT-01–06, UI-04/05 | `LisaDelivery`, `LisaPolicy`, `LisaAgenda`, `LisaAPNs`, `LisaTwilio`, `LisaSMTP`, `Apps/Shared/Notifications`, `Apps/Shared/Intents` | Device schedules, slot ownership and stale cleanup. This closes R1's partial NOTIFY-03 device step | M8 |
+| Migration and release | MIG-01–04, DEL-01–04, LIMIT-03 | `LisaStore` backup and restore, `MigrationRunner`, the R1 queue format | New `LisaMigration`, `Apps/Shared/Import`, `docs/MIGRATION-R1-R2.md`, `lisa demo distributed`, `IMPLEMENTATION-REPORT-R2.md` | M9 |
+| Verification | DEV-02, ADD1-09 | `Tests/LisaTests` (376 tests in 66 suites; unchanged) | `Harness/` (`LisaVerifyKit`, `LisaVerifyCases`, `LisaVerifyServers`, `lisa-verify`) and `Apps/OwnerVerification`, authored independently | M1 onward |
+
+### Inherited R1 requirements and their R2 owners (plan §12)
+
+| R1 requirements | Stage and effective owner | R1 verification and condition |
+|---|---|---|
+| ARCH-01–04, APPLE-01 | M0/M1/M3–M5 package, Core, Apps. Replace Mac authority and host lifecycle. | L01/02, A01/02/11, new closure, sandbox and D10 checks |
+| DATA-01–05 | M2/M3/M9 storage and time | L03/23 and §16.3, compare IDs, persistence, provenance, deletion and recovery |
+| INGEST-01, MAIL-01/02, CAL-01/02, EVENT-01, NEWS-01–04 | M3/M7 source services under private calendar policy | L04–08/18/19, Apple News share, S-21. No duplicate commitments, unsafe parsing or false free time. Preserve matching, dismissal and awaiting refresh. |
+| MEM-01, IDEA-01, MODEL-01–04 | M2/M5/M7 memory and inference | L09/10/14/18/19, S-22. Durable originals, corrections and validated suggestions |
+| PLAN-01–05, BRIEF-01–04 | M2/M3/M5 agenda | F-06 and L11–13, §16.2 New York fixture before/after new busy block, §16.3 zone and concurrent brief cases. Hard constraints, grounding and no duplicate daily delivery |
+| REM-01–04, EMAIL-01, CALL-01 | M3/M7–M9 Core outbox and rollback | F-04b and L15–18, §16.3 downtime, changed reminder and post-submit crash, LS-3 policy and receipt |
+| NOTIFY-01–07 | M3/M8 Core policy plus device execution | L25–33, A09/12–18 with Core replacing host. Verify independent registrations, successive changes, Time Sensitive eligibility, reconciliation and privacy |
+| UI-01–03, SIRI-01/02 | M5/M8 native clients, replace bounded cache and queue-only mode | L10/21/30, A03–07/10/11/14, X3/X6 real accessible actions, offline and locked behavior |
+| API-01–03, SEC-01–03 | M1/M3/M5–M7/M9 API and trust | F-04a and L19/20/25/31, A08/18 frozen auth, VPN, injection and routing |
+| OPS-01/02, CLI-01, DEMO-01, CFG-01–03 | M3/M4/M9 runtime, CLI, deployment | L22–24, CFG-01 configuration suite and walkthrough. Safe defaults, bounded processing, documented demo and operating recovery |
+| R1 §§1–3, 15–18 | M0/M9 release inventory | All L01–33 and A01–18 retained with named replacements. Preserve setup, safe operation, report and documentation. R2 topology replaces private-server exclusion, O-6 governs test additions. |
+
+Known R1 gaps carried into R2:
+- NOTIFY-03 device-side stale cleanup is partial (R1 status below). M8 and NOT-05 close it.
+- The R1 Apple targets were never compiled. E-12 at X3 establishes their real status.
+- The placeholders `TEAMID0000` and `org.example.lisa.*` remain for the owner to replace.
+- `lisa doctor` reports "the network server is not in this build" although the server is linked. This stale R1 diagnostic is recorded at M0 and left unchanged.
+
+## 4. R1 requirements (inherited; evidence is R1 only)
+
+The R1 matrix follows unchanged, with its original legend. Its results come from the R1 implementation (Linux aarch64). At M0 the R1 suite was re-run on the unmodified tree on Linux x86_64 and passed in both configurations (§2 R2-L01/L02, M0 baseline). That re-run establishes the regression baseline only.
 
 Required by R1 §16. Columns:
 - **Implementation:** modules or files.
@@ -7,8 +236,6 @@ Required by R1 §16. Columns:
 - **Manual / Apple:** checks that need a Mac, iPhone, iPad or live credentials.
 
 Statuses follow R1 §1: `PASS`, `FAIL`, `NOT_RUN_ENVIRONMENT`, `NOT_RUN_CREDENTIALS`, `OUT_OF_SCOPE`. No row is "Planned" any more: every requirement has its final status.
-
-## Requirements
 
 | ID | Implementation | Automated evidence | Manual / Apple | Status |
 |---|---|---|---|---|
@@ -59,7 +286,7 @@ Statuses follow R1 §1: `PASS`, `FAIL`, `NOT_RUN_ENVIRONMENT`, `NOT_RUN_CREDENTI
 | DEMO-01 | `LisaDemo`, `Fixtures/`, `lisa demo` (D-39) | Temporary checks PASS (Linux), and the real executable on Linux: all eight steps pass, including the restart without duplicates. Persistent suite: L24, PASS in debug and release | — | Implemented; Linux PASS |
 | CFG-01 to CFG-03 | `LisaConfig` (JSON5 reader, schema version 1, validation), `config.example.json5`, `lisa doctor`, `docs/SETUP-LINUX.md` | Temporary checks PASS (Linux): the example validates; syntax errors carry line and column; unknown keys and unsafe settings are refused with actionable messages. Persistent suite: `Unit/CFG01ConfigurationTests.swift` (5 tests: the example validates; syntax errors with line and column; unknown keys and unsafe settings refused; dry run without delivery modes) and L24 (CFG-02), PASS in debug and release | — | Implemented; Linux PASS (CFG-01, CFG-02); CFG-03 is `docs/SETUP-LINUX.md` |
 
-## Linux acceptance (R1 §16.1)
+## 5. R1 Linux acceptance (R1 §16.1; evidence is R1 only)
 
 L01–L33 were first verified by temporary checks, in the phases shown in plan §9.1. The persistent Phase T suite in `Tests/LisaTests/` then verifies them, in debug and release, through public APIs only, and independently of the temporary checks.
 - **PASS (levels):** the persistent suite verifies the whole observable result at the levels plan §9.1 assigns, named in brackets.
@@ -104,7 +331,7 @@ All persistent results are from Linux aarch64 with Swift 6.4.2, with the same co
 | §16.2 | With L11 | `Unit/L11PlanningFixtureTests.swift`: the baseline plan and the added 09:00–09:30 event, exactly as specified: PASS | PASS (unit) |
 | §16.3 | Time cases (P1); recovery cases (P4) | `Unit/TimeCasesTests.swift` (20 tests): the four time cases. In `Recovery/`: `HostDowntimeRecoveryTests` (2, with REM-04), `SimultaneousBriefRequestsTests`, `CrashAfterSubmissionTests`, `ChangedOccurrenceReminderTests` and `StaleFeedRecoveryTests` (1 each): PASS. Found and fixed: a recomputation erased the warning and explanation for an accepted block placed again | PASS (unit, recovery) |
 
-## Apple acceptance (R1 §16.4)
+## 6. R1 Apple acceptance (R1 §16.4; evidence is R1 only)
 
 | Test | Status |
 |---|---|
