@@ -269,6 +269,24 @@ Rows are added as scenarios are implemented and run. A dash (—) means no run i
 | M1-16 | P-08 recheck | Read-only public fetches of the `swift-certificates` 1.21.1 tag, manifest and licence | Matches the plan | Tag 1.21.1 at `84f03faf…`. Tools version 6.1, Apache 2.0. Compatible with the current swift-crypto and swift-asn1 pins. Nothing was added | `logs/72-p08-recheck.txt` |
 | M1-17 | E-2: the M1 modules on Apple platforms | §7 | — | **NOT_RUN_ENVIRONMENT.** It needs the owner's Mac with Xcode | — |
 
+**Coverage of the M1 decisions.**
+- **Persistent owner harness (fixture-pass).** It covers:
+  - the codecs, signatures and purpose labels;
+  - owner texts and picture frames;
+  - the bytes and signatures of every M1 message type;
+  - negotiation;
+  - roster trust evaluation (`TrustEvaluator`), member authorization and replay identity.
+- **The agent's temporary tests only** (`contract-tests-03/`, M1-11). They cover:
+  - nearby admission and trust-refresh decisions (`NearbyAdmission`);
+  - the binding of receipts, batches, assignments, TLS anchors and final non-application proofs to their context (`CoreStatementVerification`);
+  - owner-text preflight and the pin policy;
+  - trust freshness.
+
+  These are implementation checks, not owner-harness evidence. Their owner-harness cases are due with the first milestones that use them:
+  - M2 for Core statements and freshness in the replica engine;
+  - M3 for enrollment preflight and pins;
+  - M6 for nearby admission.
+
 **Failure classification (plan §10).**
 - No regression was found in the R1 suite, the builds or lint.
 - These defects in the agent's own M1 work were found and fixed. Each is recorded with its evidence:
