@@ -45,8 +45,9 @@ public enum CoreStatementVerification {
         return body
     }
 
-    /// A change batch that continues `cursor` exactly for `scope` in the current epoch. The batch's own decoding
-    /// already checked its record count, order and digest.
+    /// A change batch that continues `cursor` exactly for `scope` in the current epoch, signed by Core's key at the
+    /// batch's cut (R2-DEC-11): Core signs every batch and page with its current key and serves a cut only while that
+    /// key covers it. The batch's own decoding already checked its record count, order and digest.
     public static func batch(
         _ batch: ChangeBatch, scope: String, after cursor: LogPosition, trust: VerifiedTrust
     ) throws -> ChangeBatchHeader {
@@ -63,7 +64,7 @@ public enum CoreStatementVerification {
         guard header.after == cursor else {
             throw ProtocolError(.bindingMismatch, at: "batch.after", "the batch does not continue the cursor")
         }
-        try batch.header.verify(with: trust.coreKey(header.signerKeyID, at: header.through))
+        try batch.header.verify(with: trust.coreKey(header.signerKeyID, at: header.cut))
         return header
     }
 
