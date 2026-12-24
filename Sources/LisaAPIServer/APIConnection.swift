@@ -10,6 +10,8 @@ struct APIConnection {
     let peer: APIPeer
     let limits: APIServerLimits
     let handler: APIRequestHandler
+    /// Reads the client's certificate once the handshake has completed, on a listener that requests one.
+    var clientLeaf: (@Sendable () async -> APIClientLeaf?)? = nil
 
     func serve(
         inbound: NIOAsyncChannelInboundStream<HTTPServerRequestPart>,
@@ -17,6 +19,8 @@ struct APIConnection {
     ) async throws {
         var assembler = RequestAssembler(maxBodyBytes: limits.maxBodyBytes, maxDiscardBytes: limits.maxDiscardBytes)
         var parts = inbound.makeAsyncIterator()
+        var peer = peer
+        var clientLeaf = clientLeaf
         while let part = try await parts.next() {
             switch assembler.consume(part) {
             case .needMore:
@@ -34,6 +38,11 @@ struct APIConnection {
                 } catch {
                     try await write(error.response, version: head.version, keepAlive: false, to: outbound)
                     return
+                }
+                // A complete request means the handshake has completed, so the client's certificate is known.
+                if let read = clientLeaf {
+                    peer.clientLeaf = await read()
+                    clientLeaf = nil
                 }
                 let response = await handler(request, peer)
                 try await write(response, version: head.version, keepAlive: head.isKeepAlive, to: outbound)
