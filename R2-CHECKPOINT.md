@@ -1,18 +1,18 @@
 <!-- Resumable R2 implementation checkpoint (plan §1, O-7). Updated at every milestone and before pauses. -->
 # Lisa R2 — Implementation Checkpoint
 
-Last updated: 2026-12-24, at the end of M1.
+Last updated: 2026-12-24, at the end of M2.
 
 ## Position
 
 - **Branch:** `feature/distributive`. The upstream is `origin/feature/distributive`. Nothing has been pushed in R2, and pushing is not authorized.
 - **Baseline:** R1 at `21c547ef5be0b79c22fb3fd54d39651617ac88c9`.
   - Tree fingerprint: `b69f3f1b8b72f2d70dfcba74fd14494969997f792c7972e77c62d4cb3f716929`, 873 files.
-  - `Package.resolved`: `9608e8e024c6cbe0ea3fc269c5d80dcba8235c585f852de0e0c046a1dab37494`, unchanged through M1.
-- **Last code commit:** `a023754c9a7171c40c98991c10bb476f164d2ee8`.
-  - Tree fingerprint `22eb87841bd553c8c3c357e05da4f2facecaa8391137410d348a9f27e8b2824f`, 928 files.
-  - The commits after it change records only.
-- **Stage:** M0 and M1 are complete. M2 (durable, convergent replicas) is next.
+  - `Package.resolved`: `9608e8e024c6cbe0ea3fc269c5d80dcba8235c585f852de0e0c046a1dab37494`, unchanged through M2.
+- **Last tested revision:** `bc875b405ffadd07921d8500bbfd0e2e69390644`.
+  - Tree fingerprint `7a6b235595daf22e6fe47bd5e5af4b6445ec720d50fbe5abf9ee8d37cb374810`, 952 files.
+  - Its last code commit is `fea29d69`. The commits after it, and after this revision, change documentation and records only.
+- **Stage:** M0, M1 and M2 are complete, apart from the checks listed as not completed below. M3 (Core authority and enrollment) is next.
 - **Authority:** the owner's instruction of 24 December 2026. It authorizes implementation of plan replacement revision 3 from M0 through M9, with local commits of one file each (`docs/DECISIONS.md` R2-DEC-01).
 
 ## Completed
@@ -20,61 +20,59 @@ Last updated: 2026-12-24, at the end of M1.
 | Stage | Completed IDs | Commits |
 |---|---|---|
 | M0 | M0-01–M0-13 (`docs/VERIFICATION-SCENARIOS.md` §2). GOV-01 and ADD1-01/11 met. M0 portions of SCOPE-03, MIG-01, ADD1-08 and ADD1-10 met. ADD1-07 recorded | `251e767f` scenario register, `cdcd0583` requirements matrix, `90302174` decisions, `d78f4853` this file |
-| M1 | M1-01–M1-14 and M1-16 (register §6). Not completed: M1-15 (`cleanup --confirm`) is BLOCKED_PERMISSION, and M1-17 (E-2) is NOT_RUN_ENVIRONMENT. Details below | See below |
+| M1 | M1-01–M1-14 and M1-16 (register §6). Not completed: M1-15 (`cleanup --confirm`) is BLOCKED_PERMISSION, and M1-17 (E-2) is NOT_RUN_ENVIRONMENT | 57 implementation and docs commits, `182e1588`–`de49db3c`; tag corrections `71b684cc`, `86b0213c`, `0a5d5a34`, `c573ec3d` and `a023754c`; records `a46763e8`, `fee12968`, `3d972271` and `62545287` |
+| M2 | M2-01–M2-12 and M2-15 (register §8). M2-09 passed only after a correction to one temporary test. Not completed: M2-13 (real disk exhaustion, E-4) is BLOCKED_PERMISSION, pending O-3, and M2-14 (E-2 for the M2 modules) is NOT_RUN_ENVIRONMENT | See below |
 
-**M1 results.**
-- **PASS (fixture-pass, agent, Linux):** the M1 portions of SYNC-01, API-01, API-03 and LIMIT-01, and of R2-L05, R2-L16 and R2-L32.
-- **PASS (harness-ready):** S-24.
-- **On the M1 tree (Linux):** R2-L01 and R2-L02.
-- **Met for M1:** SCOPE-04, ADD1-07, DEV-04 and ADD1-10, with P-08 pending.
-- **Contract vectors PASS:** for S-04/05, S-09/10, S-16, and for the trust, sync and nearby requirements, whose later stages stay open (`docs/REQUIREMENTS-MATRIX.md`).
+**M2 results.**
+- **PASS (component, agent, Linux):** R2-L03, L07, L11 and L12. Also the M2 portions of R2-L05, L06, L09, L10, L15, L17, L18, L32, L33 (page limit) and L35, and of DATA-01/02/05, SYNC-02–08, TRUST-03 and LIMIT-02 (`docs/REQUIREMENTS-MATRIX.md`).
+- **PASS (component):** S-19 suppression at M2 and the F-01 replica portion (register §8 M2-12).
+- **Reported, not passed:** physical cleanup after a committed deletion is delayed until M3. LIMIT-03 has small-scale latencies only.
+- **Owner harness:** session `M2-REPLICAS`, four cases. With the M1 cases, 28 PASS.
 
-**M1 commits.**
-- **Implementation and docs:** 57 commits, `182e1588`–`de49db3c`. The list is in `.tmp/r2/20261224-m1/logs/102-m1-commits.log`.
-- **Tag corrections:** `71b684cc`, `86b0213c`, `0a5d5a34`, `c573ec3d` and `a023754c`.
-- **Records:**
-  - `a46763e8` and `fee12968`, the scenario register;
-  - `3d972271`, the matrix;
-  - the commit adding this version of this file.
+**M2 commits.**
+- 35 implementation and docs commits, `c951651b`–`f25d6591`. The list is in `.tmp/r2/20261224-m2/logs/119-m2-commits.log`.
+- The tombstoned-view fix and its check: `4cc6a632` and `fea29d69`.
+- Docs after the fix: `1c8b9305`, `13ebb29c`, `a4d04d7b`, `a83e98ae`, `64ca83f6` and `bc875b40`.
+- After the final regression: `869d372f`, the measured limits in `docs/REPLICA.md`.
+- Records: `66e0d376`, the scenario register, and the commit adding this version of this file.
 
 ## Files
 
-- **Tracked files changed in M1:**
-  - `Sources/LisaCrypto`: `DomainSeparation`, `P256Keys`, `P256Signatures` and `P256Agreement` (new);
-  - `Sources/LisaSyncProtocol` (new, 23 files) and `Sources/LisaTrust` (new, 7 files);
-  - `Harness/` (new): 13 sources, `README.md`, and in `Fixtures/vectors/` the generator, the vectors and their manifest;
-  - `Package.swift`: new targets and products only, no dependency change;
-  - `docs/SYNC-PROTOCOL.md` and `docs/CONFLICTS.md` (new);
-  - `docs/ARCHITECTURE.md` and `docs/SECURITY.md`;
-  - `docs/DECISIONS.md` (R2-DEC-07–09);
-  - `docs/VERIFICATION-SCENARIOS.md` (§§5–7) and `docs/REQUIREMENTS-MATRIX.md`;
+- **Tracked files changed in M2:**
+  - `Sources/LisaSyncProtocol`: `Purposes` and `Operation`, and `ChangeRecords` (new);
+  - `Sources/LisaMerge` (new, 6 files), `Sources/LisaReplicaStore` (new, 8 files) and `Sources/LisaSyncEngine` (new, 6 files);
+  - `Harness/`: `M2Cases.swift` and `HarnessSuite.swift` (new), `S24Cases.swift`, `lisa-verify/LisaVerify.swift` and `README.md`;
+  - `Package.swift`: three new targets and products, and the harness cases' new dependencies. No dependency change;
+  - `docs/REPLICA.md` (new), `docs/SYNC-PROTOCOL.md`, `docs/ARCHITECTURE.md`, `docs/CONFLICTS.md` and `docs/DECISIONS.md` (R2-DEC-10);
+  - `docs/VERIFICATION-SCENARIOS.md` (§§5–8) and `docs/REQUIREMENTS-MATRIX.md`;
   - this file.
 - **Unchanged:**
   - the R1 suite in `Tests/LisaTests/`;
   - `Package.resolved`;
-  - `LisaPorts`, whose R2 ports arrive with their first users at M2 and M3 (R2-DEC-07).
+  - `LisaPorts`. The M2 ports (`CoreLink`, and the peer exchange values) live in `LisaSyncEngine` with their first users (R2-DEC-07).
 - **Uncommitted work:** none.
-- **Temporary work:** both directories below are ignored by Git and never deleted.
-  - `.tmp/r2/20261224-m0/` is as described at M0.
-  - `.tmp/r2/20261224-m1/` holds:
-    - `logs/` 01–175;
-    - the patch and commit scripts, and `regression-01.sh`–`regression-07-clean.sh`;
-    - `contract-tests*/`, the temporary Swift tests, and `crosscheck/`, the Python and OpenSSL reverse check;
-    - `mutation-01/`, the pre-fix copy;
-    - `harness-state-*/`, `harness-vectors-work-*/` (synthetic keys only), `clean-build-*/` and `clean-full-*/`;
-    - `fixtures-tampered-01/`, `format-check-01/` and `stray-pycache-01/`.
+- **Temporary work:** all of it is ignored by Git and never deleted.
+  - `.tmp/r2/20261224-m0/` and `.tmp/r2/20261224-m1/` are as described at M0 and M1.
+  - `.tmp/r2/20261224-m2/` holds:
+    - `logs/` 01–188;
+    - the commit scripts (`commits/`), `final-regression-01.sh`, `final-regression-02.sh`, `mutation-harness-01.sh`, `rerun-store-02.sh` and `rerun-engine-01.sh`;
+    - `merge-tests-01/`, `store-tests-01/`, `store-tests-02/` (the corrected copy), `engine-tests-01/` and `deletion-tests-01/`, the temporary Swift suites, with their databases under `db/`;
+    - `mutation-harness-01/`, a mutated copy of the tree;
+    - `harness-*/` state directories, `build-clean-01/` to `-06/` and `preflight-absent-*` paths, which were never created;
+    - `drafts/`, with the scripts that applied the register update, and `apply-dryrun-01/`, where that script was tried on a copy.
 
 ## Last buildable and tested revision
 
-- **`a023754c`:**
+- **`bc875b40`:**
   - It builds from an empty build directory in debug and release with 0 warnings.
   - 376 tests in 66 suites passed in both configurations.
-  - The harness gave 24 PASS in each of five runs.
+  - The harness gave 28 PASS in each of five runs.
+  - The temporary suites passed. One store test passed only after a correction to its own timing assumption, made in a copy of the suite (register §8 M2-09).
   - Lint reported 0 findings.
   - Preflight created nothing.
 
-  All of these are in `docs/VERIFICATION-SCENARIOS.md` §6.
-- **`HEAD`:** it differs from `a023754c` only in documentation.
+  All of these are in `docs/VERIFICATION-SCENARIOS.md` §8.
+- **`HEAD`:** it differs from `bc875b40` only in documentation and records.
 
 ## Commands
 
@@ -82,9 +80,12 @@ Last updated: 2026-12-24, at the end of M1.
 - **Release build:** `swift build -c release --force-resolved-versions --build-tests -j 10`.
 - **Suite:** `.build/debug/LisaTests-test-runner --testing-library swift-testing`. Use `.build/release/…` for release.
 - **Lint:** `swift format lint --strict --configuration .swift-format -r Sources Apps Tests Harness`.
-- **Harness:** `.build/debug/lisa-verify run --state <new directory> --executor agent --revision <commit>`, then `report --state <same directory> --run <run-id>`.
+- **Harness:** `.build/debug/lisa-verify run --state <new directory> --executor agent --revision <commit>`, then `report --state <same directory> --run <run-id>`. Add `--session M2-REPLICAS` for the M2 cases alone.
   - Always pass a new `--state` directory under `.tmp/r2/<run-id>/`. The default, `~/.lisa-verify`, is outside the repository.
   - Never run `cleanup --confirm` on a temporary directory.
+- **Temporary suites:** `swift build --force-resolved-versions --build-tests` and then `swift test --force-resolved-versions --skip-build`, inside the suite's directory under `.tmp/r2/20261224-m2/`.
+  - Each suite depends on the repository by path.
+  - A new suite needs a copy of `Package.resolved`.
 - **Vectors:** `python3 -I -B Harness/Fixtures/vectors/generate.py --work <new directory> --out Harness/Fixtures/vectors/m1-contract-vectors.json --replace`.
   - Use it only when the contract changes. It also rewrites `MANIFEST.sha256`.
   - Commit the vectors and the manifest as separate commits, then rerun the harness.
@@ -95,14 +96,16 @@ Last updated: 2026-12-24, at the end of M1.
 
 ## Results and evidence
 
-- `docs/VERIFICATION-SCENARIOS.md` lists every result with its evidence path: §2 for M0 and §6 for M1. §7 has the owner's E-2 steps.
+- `docs/VERIFICATION-SCENARIOS.md` lists every result with its evidence path: §2 for M0, §6 for M1 and §8 for M2. §7 has the owner's E-2 steps, with the M2 additions.
 - `docs/REQUIREMENTS-MATRIX.md` gives the status of every R2 requirement and acceptance case.
+- `docs/REPLICA.md` records the replica's retained data, offline outcomes, measured limits and known gaps.
 
 ## Pending external checks
 
 All of these are reserved for the owner, and none has been run.
 
-- **E-2.** Build the M1 modules for macOS, iOS and iPadOS on the owner's Mac, and run the harness there (`docs/VERIFICATION-SCENARIOS.md` §7). It is due through X3.
+- **E-2.** Build the M1 and M2 modules for macOS, iOS and iPadOS on the owner's Mac, and run the harness there (`docs/VERIFICATION-SCENARIOS.md` §7). It is due through X3.
+- **E-4.** Real disk exhaustion on isolated bounded storage. It needs the O-3 decision below.
 - **E-12.** Build R1 on the owner's Mac from the archive at `21c547ef` (register §3, the X3 result). The X7 result follows later.
 - **Harness cleanup.** The owner may run `lisa-verify cleanup --confirm` on their own state directory (M1-15).
 - **A cases.** All R2-A cases need Apple platforms and devices.
@@ -121,6 +124,7 @@ All of these are reserved for the owner, and none has been run.
   - installs, `sudo`, and changes to the environment;
   - dependency changes;
   - deployment, publishing, owner accounts, live providers and Apple-platform work;
+  - Docker daemon use until O-3 is settled;
   - development beyond R2.
 
 ## Conflicts
@@ -136,21 +140,34 @@ No other conflicts are open.
   - add its `X509` product, for a focused `LisaCertificates` target;
   - add one new pin to `Package.resolved`, with no other pin changed.
 
-  It is needed before M3 production issuance. It does not block M2.
-- **O-3.** Before any Docker daemon use, check the earlier rootless grant against the actual context. That use includes the M2 real-ENOSPC check (E-4), M3, M4, M7 and M9.
+  It is needed before M3 production issuance. M3 work that does not depend on certificates continues without it.
+- **O-3 (owner decision pending).** The decision is whether Docker may be used here, or in which authorized rootless environment.
+  - The check of 24 December found only the default Docker context, `unix:///var/run/docker.sock`. It could not show that this is the rootless engine and context the earlier grant named (`.tmp/r2/20261224-m2/logs/01-o3-check.txt`).
+  - Blocked until it is decided: E-4 (M2-13). Later, the M3 development image and verification Compose runs, and the M4, M7 and M9 container checks.
 
 ## Obligations carried forward
 
-- **M2 and M3 engine (R2-DEC-09).** A receipt or proof for an operation must have a position after the one the replica had verified when it submitted the operation.
-- **M3 Core (R2-DEC-09).**
-  - After a rotation, re-issue the current recovery head under the new key.
-  - Serve the head with every roster.
+- **Discharged at M2:** the engine's statement floor (R2-DEC-09; register §8 M2-10) and the owner-harness case for Core statements and freshness (M2-STATEMENTS).
+- **M3 Core (R2-DEC-09):**
+  - after a rotation, re-issue the current recovery head under the new key;
+  - serve the head with every roster.
+- **M3 Core (R2-DEC-10):** define a batch's statement position across a Core key rotation (recommended: its cut, under the current key), and define which cuts Core serves across it.
+- **M3 raw cleanup after committed deletion (R2-DEC-10, plan §3.4):**
+  - retire the deleted item's signed envelopes, keeping the owner's recoverable edits separately;
+  - purge its index terms (FTS5 `secure-delete` on SQLite 3.44 and later, a bounded `optimize` before that);
+  - schedule truncating checkpoints with reader monitoring.
+
+  `deletion-tests-01/CanaryTests` measures the result.
 - **M3 and M9 restore (R2-DEC-09).** A new epoch starts at or after the current key's `from`, never during an announced rotation.
+- **M4 restore (R2-DEC-10).** Repeat the authorized lookups for a superseded epoch's decided operations, and record the current epoch's decisions.
+- **M5 clients (R2-DEC-10).** Map or retire the R1 fields that `docs/REPLICA.md` lists before any UI reads from a replica.
+- **LIMIT-03.** Run the plan §10 method (10,000 records, 100,000 operations, 200 trials, nearest-rank p95) no later than M5.
 - **Owner-harness cases due** (register §6, coverage):
-  - M2: Core statements and freshness;
   - M3: enrollment preflight and pins;
   - M6: nearby admission.
-- **WORK-01.** The planning operations are defined in the catalogue. F-06 and L19 verify them from M2.
+
+  The M2 case, Core statements and freshness, is delivered as M2-STATEMENTS.
+- **WORK-01.** The causal part of F-06 is checked in the temporary merge suites. L19 is due at M5.
 
 ## In-flight operations
 
@@ -160,15 +177,16 @@ The owner-authorized continuation watchdog runs outside the repository and super
 
 ## Next concrete step
 
-Start M2 (plan §9):
-- Build `LisaMerge`, `LisaReplicaStore` and `LisaSyncEngine` on `LisaSQLite`, with the scoped ports they need (R2-DEC-07).
-- Implement:
-  - local save, causal indexes and durable custody;
-  - candidate artifacts, dependency queues, search and snapshot publication;
-  - reversible delete holds and causal planning candidates.
-- Exercise these at the component level: L03, L05–L12, L15–L18 and L32/33/35.
-- Check O-3 before the real-ENOSPC check (E-4).
-- Write a new run directory, `.tmp/r2/<date>-m2/`.
+Start M3 (plan §9): make Core authoritative and enroll real clients.
+- Begin with the work that needs neither P-08 nor O-3:
+  - the append-only Core migrations;
+  - `LisaCoreLedger` on `LisaStore` with the portable reducers;
+  - the transaction services;
+  - §3.4 proof issuance, ordered with revocation and dependency resolution;
+  - the §5 router and legacy converter.
+- Carry out the M3 obligations above.
+- Write a new run directory, `.tmp/r2/<date>-m3/`.
+- Ask for P-08 and O-3 again where M3 work reaches them.
 
 Before resuming, check:
 - the watchdog status;
