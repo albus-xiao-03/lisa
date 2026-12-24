@@ -1322,7 +1322,7 @@ Requirement IDs are R2 requirements unless marked R1.
     - The v1 legacy path applies the channel rule and the preference removal.
     - Existing R1 records get canonical states before routing applies. Changing a record that has none is refused
       as corrupt.
-  - **M3b2.** Devices' plan-block, reminder and proposal actions.
+  - **M3b2.** Devices' plan-block, reminder and proposal actions. Done: R2-DEC-13.
 - **Evidence.** All under `.tmp/r2/20261224-m3/`.
   - `authority-tests-03/`: 26 tests in 4 suites (logs 67–68). The first version, `authority-tests-01/`, passed 22
     (logs 32–33 and 45–46).
@@ -1338,3 +1338,125 @@ Requirement IDs are R2 requirements unless marked R1.
     - the R1 suite, 376 tests in 66 suites (log 74);
     - the owner harness, 28 PASS on the debug build (log 75).
 - **Requirements:** SYNC-01, SYNC-03, SYNC-06, SYNC-07, TRUST-05, ARCH-02, SCOPE-01 (R1 behaviour kept).
+
+## R2-DEC-13 — M3b2 devices' agenda actions at Core
+
+- **Origin.**
+  - R2-DEC-12 moved devices' plan-block, reminder and event-proposal actions to M3b2. These choices fill details
+    that plan §7 ("From proposal to owner intent"), §3.4 (the held-block and reminder rows) and §3.3 step 3 leave to
+    the implementation. They were made on 2026-12-24.
+  - None changes the architecture or adds an external dependency. `LisaCoreDomain` now also depends on the
+    package's own `LisaAgenda` and `LisaPlanning`.
+  - `docs/SYNC-PROTOCOL.md` ("Devices' agenda actions at Core (M3b2)") states them as rules.
+- **Decided.**
+  - **The effect carries its operation.** `LedgerEffect.entity` now carries the decided operation. A planning
+    action's date, zone, reviewed placement and block identifier are in its payload, not in the reduced state.
+  - **Binding.**
+    - A planning action binds the block of its work at the placement the owner saw, preferring the block
+      identifier the device named.
+    - An identifier alone never binds. A reused identifier on other work, or on the work at another time, is not
+      the block the owner acted on (F-06). A new suggestion is never promoted to an accepted block.
+  - **Agreed intents.** The register for the action's date, occurrence and part gives the owner's effective intent.
+    - *Accept, lock and complete* give the bound block that state.
+    - Without a bound block, Core holds the work at the reviewed placement, but only on a current plan (the
+      planning date is today or later in the owner's zone), only while the work can still be planned, and only
+      when the time is free: no busy calendar event and no other held block. Completion is history and needs
+      neither. Otherwise the intent stays in the canonical state and the plan gets a note.
+    - A block Core adds has an identifier of Core's own form, `<subject key>#<n>`.
+    - *Adjust* follows R1's `PlanBlockMove` rules on a current plan and locks the block at its new time. A move
+      that R1 would refuse leaves a note with R1's reason.
+    - *Reject* marks the block rejected. R1 remembers the rejection only when the owner saw the work's current
+      planning facts, so a changed suggestion can return.
+    - *Defer* releases the block's slot.
+    - An earlier held placement of the same register that the action replaced is released. Completed work stays.
+  - **Seen planning facts.** A new digest, `lisa-planning-suggestion-v1`, covers the work's identity and type, its
+    estimate, deadline and priority, and the planning date. A device sends it as `suggestion_fingerprint`. Core
+    computes it from the agreed registers and refuses to remember a rejection when any of them is in conflict.
+  - **Disputed placements.**
+    - Concurrent intents on one register hold no time. The work's accepted and locked blocks at any candidate
+      placement become suggestions, and the plan asks the owner to choose.
+    - The reminders of every block that stops holding time are cancelled in the deciding transaction (§3.3 step 3
+      suppression, §7 "invalidating superseded placements under §8").
+  - **Replanning.**
+    - A current plan is planned again by R1's planner around the blocks it holds, keeping its rejections. A current
+      plan Core has not made yet is computed first.
+    - A plan for a past date, or for another zone, is not planned again and gains no block and no move. Accept,
+      lock, complete, reject and defer change only the bound block's state, replaced placements are released, and
+      a dispute note becomes one of the plan's warnings. Without a stored plan the action is audited as skipped.
+  - **Lifecycle.** Acceptance or a move schedules an idea available for planning, and completion marks it explored,
+    as R1's own block actions do. Completing a block never completes a task.
+    - Core derives this consequence from the reconciled planning action (§7) and decides no `idea.set_lifecycle`
+      operation for it. Every replica holds the same action and derives the same consequence. Core's idea record
+      can therefore show `scheduled` or `explored` while the replicated lifecycle register still holds the owner's
+      last explicit choice. An explicit lifecycle change from either side replaces the derived value.
+  - **Audit and follow-up.** Each planning action is audited as `plan.block-<verb>` (`plan.block-move` for adjust,
+    `plan.block-disputed`) under `.pairedDevice(<installation>)`. A changed plan records the new R1 domain change
+    `.planChanged(<plan>)`, which does not trigger planning: the plan is already replanned.
+  - **Admission** (`invalid_value`). Core refuses an action on work it does not hold, a placement outside the
+    planning date's day in the zone, and a move that is not on whole minutes. The schema already checks the zone,
+    the date and that the placement has positive length.
+  - **Reminders.**
+    - Admission requires Core's reminder with the payload's occurrence.
+    - Core's reminder takes the occurrence's canonical outcome. A closure acknowledges it when any device
+      acknowledged and otherwise dismisses it. A snooze defers it to the latest instant, unless Core's reminder is
+      already snoozed to that instant or later, or fired at or after it.
+    - A finished reminder (acknowledged, dismissed, completed, cancelled or suppressed) stays as it is.
+    - The reminder's notification intents are resolved and its pending deliveries suppressed. The change is
+      audited as `reminder.<action>` under the device. Acknowledgement never completes the task.
+  - **Event proposals.**
+    - A new digest, `lisa-proposal-review-v1`, covers the proposal's identity, title and timing: the content the
+      owner reviewed, not its match state.
+    - Admission requires the proposal, a review digest equal to Core's current content and a revision Core issued.
+      Accepting a dismissed proposal is refused: dismissal is final in R1 unless the owner resolves it.
+    - Acceptance means the owner reports the event added to a calendar (R1's "reported added"). Lisa never writes
+      to a calendar. Dismissal dismisses.
+    - Concurrent different decisions conflict on the `decision` field. Core keeps the decision its record reflects
+      when it is a candidate, otherwise the first in display order. The conflict stays until the owner resolves it.
+    - A change advances the proposal's change sequence, is audited as `proposal.reviewed` under the device and
+      records `.proposalChanged`.
+  - **Core's own agenda actions** on plans, reminders and proposals stay R1-local, as before: Core decides no
+    canonical operation for them. Devices see their effect through Core's plan, reminder and proposal projections.
+  - **R1 transaction helpers.** The projection uses R1's own rules inside the deciding transaction through new
+    public static entry points: `PlanService.compute`, `replan`, `calendar` and `fingerprint`,
+    `ReminderService.cancelAll` and `record`, and `EffectiveSettings.overlay`. The existing instance methods call
+    them, so R1's behaviour is unchanged.
+- **Recorded limitations.** These are not faults of this step.
+  - No snooze policy bound exists yet, so the latest snooze instant is not limited (§3.4 "policy-permitted
+    instant within bounds"). M8 binds it.
+  - Rejections are remembered only when a device's `suggestion_fingerprint` follows the definition above. M5
+    clients must compute it. Until then a rejected suggestion may return, which is the safe direction.
+  - The planning payload's `proposal_digest`, `versions_digest` and `checkpoint` are kept as evidence of what the
+    owner saw. Core does not check them against current state, and does not compare the observed work revision.
+  - R1's planner drops an accepted block that now overlaps a buffer or protected time, with R1's own warning.
+  - Split portions rely on R1's planner, which counts each held portion once.
+- **Obligations on later milestones.**
+  - **M3c.** The follow-up consumer passes `.planChanged` and `.proposalChanged` to `LisaApplication.propagate`,
+    whose reminder sync follows the replanned blocks. The v2 proposal projections publish the review digest
+    (`DomainProjection.reviewDigest`).
+  - **M5.** Clients send `suggestion_fingerprint` and the proposal review digest as defined here, and derive an
+    idea's lifecycle consequence from its planning actions as Core does.
+  - **M8.** Bind the snooze policy and the §8 firing and suppression rules for device-held slots.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`.
+  - `authority-tests-08/`: 53 tests in 7 suites (logs 119–120). These are the 26 M3b tests of the third iteration
+    and 27 M3b2 tests of planning, reminder and proposal actions, all on real Core databases.
+  - Earlier iterations:
+    - `-04/` passed 47 tests (logs 78–79).
+    - `-05/` failed one new test (log 81), because two tasks created at the same instant tie in R1's planning order.
+      `-06/` creates the second task a minute later and passed 49 tests (logs 82–84, and log 90 after the final
+      line-length change).
+    - `-07/` had two wrong expectations in its new tests (log 118). The other-zone test had the same creation tie,
+      and R1's replanning drops a remembered rejection from the plan rather than keeping a rejected block. `-08/`
+      corrects both.
+  - Mutation checks on `AgendaProjection.swift`:
+    - `mutations-03/`, logs 91–116: 26 mutations against `-06/`. 21 failed at least one test.
+    - The five that passed were a later Core snooze, a plan in another zone, work that can no longer be planned,
+      and the reminders of rejected and moved blocks. `-07/` and `-08/` add a test for each.
+    - `mutations-04/`, logs 121–125: each of the five fails its new test.
+    - Every file was restored byte for byte.
+  - Before the M3b2 commits:
+    - lint (logs 126–127);
+    - the debug build with tests, without warnings (log 128);
+    - the R1 suite, 376 tests in 66 suites (log 129);
+    - the owner harness, 28 PASS on the debug build (logs 130–131);
+    - the 35 ledger tests (logs 132–133) and the 33 engine scenarios (logs 134–135), on the final source.
+- **Requirements:** WORK-01, WORK-04, SYNC-06, SCOPE-01 (R1 behaviour kept).
