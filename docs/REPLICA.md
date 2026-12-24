@@ -1,0 +1,92 @@
+<!-- The R2 replica as milestone M2 delivers it: retained data, offline outcomes, measured limits and open gaps. -->
+# Lisa R2 — The replica (M2)
+
+> **Status (M2).** `LisaMerge`, `LisaReplicaStore` and `LisaSyncEngine` are implemented. They are verified on Linux
+> against real SQLite files, over simulated Core and peer links with synthetic data. No Core ledger (M3), nearby
+> transport (M6) or Apple client (M5) uses them yet, and no UI reads from them. The rules they follow are in
+> `docs/SYNC-PROTOCOL.md` ("Replica and engine rules (M2)") and `docs/CONFLICTS.md`. The evidence is listed in
+> `docs/VERIFICATION-SCENARIOS.md`.
+
+## What a replica keeps
+
+Each installation keeps one SQLite database (WAL mode, `STRICT` tables). Nothing is copied between devices as a
+file: replicas exchange signed operations and Core statements only.
+
+| Class | Tables | Kept |
+|---|---|---|
+| Signed operations, as received | `operations`, `causal_edges` | Always. The original signed bytes are never re-signed or rewritten. A refused or revoked operation stays, marked, for review and export. |
+| Writer history | `writers`, `writer_links`, `received_ranges`, `gap_requests` | Always. A launch that commits nothing leaves no writer link to chain to. |
+| Dependency work | `dependency_waits`, `release_queue`, `blocked_queue`, `core_waits` | Until released, blocked or decided. |
+| Core decisions and receipts | `decisions`, `statement_floors` | Always. Decisions are not compacted in M2. |
+| Security events | `identity_events` | Always. Redacted: identifiers and digests, never content. |
+| Canonical base | `canonical_entities`, `tombstones` | Per installed generation. Earlier generations are retired in bounded steps. |
+| Snapshot staging | `staging`, `staging_pages`, `staging_work`, `overlay_log` | Until the cut publishes or is abandoned. |
+| Deletion holds | `holds`, `dispositions` | Outside replaceable generations, until coverage settles them (plan §3.4). |
+| Views and index | `projections`, `conflicts`, `conflict_routes`, `search_rows` | Rebuilt from the base and residual work. |
+| Owner work in progress | `commands`, `drafts`, `follow_up` | Until consumed. |
+| Epoch lineage | `epoch_lineage` | Always. |
+
+## Offline outcomes
+
+| Situation | What the owner sees | What happens |
+|---|---|---|
+| Save with no connection | Saved on this device | Durable before the save returns. Survives a kill at any moment. |
+| A nearby device took custody | Shared with a nearby device | Custody only. It never shows as committed (L15). |
+| Sent to Core, answer lost | Waiting to sync | Lookup or identical resubmission recovers it. Core decides once. |
+| Core waits for missing work | Waiting for dependencies | Non-final. Never labelled committed. |
+| Core decided | Committed, committed with conflict, or rejected | Only from a verified receipt or an installed decision. |
+| A delete from a revoked device | Item stays hidden; "Needs review" if Core cannot settle it | Held until verified coverage settles it (plan §3.4). |
+| Cached trust expired or the clock is unreliable | Capture and reading continue | Peer and Core exchange stop until trust is refreshed. |
+| Storage nearly full | The save fails visibly | A save the replica cannot keep is refused, never reported. Bulk intake stops at the reserve. |
+| Core moved to a new recovery epoch | Saves wait for the new baseline | A save is refused with `recoveryPending` and the caller keeps the draft. |
+| A snapshot installation is interrupted | The previous view | Verified pages resume after restart, or the cut is abandoned and fetched again. |
+
+## R1 fields the R2 catalogue does not carry
+
+The UI must not switch to replica-backed views until these fields are mapped or retired (plan §9 M2). Replica
+metadata (`revision`, `updatedAt`, `changeSequence`) is replaced by positions and is not listed.
+
+| R1 type | Fields without an R2 operation field |
+|---|---|
+| Task | `unresolvedDeadlineText`, `confirmation`, `origin`, `evidenceIDs`, `extractedTitle`, `ownerCorrected`, `createdAt`, `completedAt` (terminal actions record completion, but not as this field) |
+| Idea | `unschedulableReason`, `unschedulableCount`, `createdAt` |
+| Capture | `channel`, `principal`, `requestID`, `processing`, `resultingIdeaID`, `resultingNewsID` |
+| Preference | `origin`, `evidenceIDs`, `confirmed` |
+| Event proposal | Everything except the owner's decision: `title`, `timing`, `location`, `participants`, `evidenceIDs`, `uncertainty`, `matchState`, `ownerCorrected`, `lastFollowUpAt` |
+
+## Measured limits (Linux x86_64, synthetic data)
+
+| Measurement | Debug | Release |
+|---|---|---|
+| Interactive save while 300 dependents are released in passes of 64 (store) | median 1.85 ms, max 2.0 ms | median 0.65 ms, max 0.74 ms |
+| Interactive save during the same fan-out through the engine | median 1.5 ms, max 140–213 ms | median 0.90 ms, max 31 ms |
+| Edit cost by residual operations on one item (0 / 50 / 150 / 300) | 6.5 / 26 / 69 / 117 ms | 4.3 / 3.8 / 8.4 / 15.7 ms |
+| WAL growth under a reader held open for 200 saves | 16 MB; a passive checkpoint copied 95 of 3,903 frames; truncated to 0 after the reader closed | same |
+| Page-limited replica (160 pages of 4 KiB) | 8 saves fit, the next was refused | same |
+
+- **Residual cost grows** with the provisional operations on one item, roughly linearly from about 50. Each one is
+  re-reduced on every edit. Core decisions remove them from the residual set.
+- **The engine's maximum save latency** during a fan-out is bounded by one release pass. Releases run 16 at a time
+  inside the receiving transaction, and the rest in later passes.
+- **A long-lived reader stops WAL checkpoints.** The WAL grows until the reader closes. Readers must stay short.
+- **Real disk exhaustion has not been tested.** Storage pressure was tested only through SQLite's page limit. The
+  real-ENOSPC test (E-4) needs an authorized rootless volume (decision O-3), which this environment could not show.
+
+## Known gaps carried forward
+
+- **Superseded recovery epochs.** After a restore that supersedes an epoch, its decisions stay overlay evidence and
+  can raise conflicts the new baseline already settled. M4 adds the plan §6 path: repeat the authorized lookups
+  and record the current epoch's decisions in their place.
+- **Compaction.**
+  - Decisions are not compacted.
+  - A resolution that chose a value compacted away waits.
+  - Candidate lists over 64 are not yet paged.
+- **Peer progress** (`peer_progress`) arrives with the nearby transport (M6).
+- **Writer links after a key rotation.**
+  - A writer link verifies only against its installation's current signing key.
+  - Peers therefore refuse links signed before a rotation (the M1 rule).
+  - Core is unaffected, because it holds key history.
+- **Resolutions that do not travel.** A resolution whose conflict has not reached this replica stays unrouted and
+  does not travel until it is routed.
+- **Waiting for a merge.** A merge-level wait for a missing candidate is not yet a separate status.
+- **Platforms.** FTS5 and SQLite behavior on Apple platforms is not verified (M5).
