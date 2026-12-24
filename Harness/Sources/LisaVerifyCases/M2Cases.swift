@@ -357,7 +357,8 @@ struct MergeConvergenceCase: VerificationCase {
             Two replicas edit different and then the same field of one task concurrently and exchange operations; a \
             delete races an edit in both decision orders; three new replicas receive one concurrent operation set in \
             different orders; two concurrent renames carry audit times days apart. Expects both independent edits, \
-            both same-field candidates, no resurrection, identical states in every order and no clock-chosen winner.
+            both same-field candidates, no resurrection and no read or search of a deleted item's text, identical \
+            states in every order and no clock-chosen winner.
             """)
 
     func execute(_ context: CaseContext) async -> CaseOutcome {
@@ -408,6 +409,10 @@ struct MergeConvergenceCase: VerificationCase {
                         try fresh.view(id)?.visible != true
                             && fresh.store.isTombstoned(EntityKey(.task, benchReference(id))),
                         "L10 \(deleteFirst ? "delete first" : "edit first"): the item stays deleted")
+                    checks.expect(
+                        try benchValues(fresh.view(id)).isEmpty && fresh.store.search("Doomed").isEmpty
+                            && fresh.store.search("Edited").isEmpty,
+                        "L10 \(deleteFirst ? "delete first" : "edit first"): no read or search returns its text")
                 }
             }
             // L11: every delivery order converges, including edits that arrive before their creation.
