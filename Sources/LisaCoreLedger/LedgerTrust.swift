@@ -19,11 +19,14 @@ public struct LedgerMember: Hashable, Sendable {
     public var transportLeaves: [TransportLeafBinding]
     public var exportKey: P256PublicKey?
     public var capabilities: [String]
+    /// The SHA-256 verifier of the installation's 256-bit device credential. Without one the installation cannot
+    /// authenticate on Core's device listener.
+    public var credentialVerifier: Data?
 
     public init(
         installation: InstallationID, device: MemberDeviceID, deviceClass: DeviceClass, name: String,
         signingKey: P256PublicKey, transportLeaves: [TransportLeafBinding] = [], exportKey: P256PublicKey? = nil,
-        capabilities: [String] = []
+        capabilities: [String] = [], credentialVerifier: Data? = nil
     ) {
         self.installation = installation
         self.device = device
@@ -33,6 +36,7 @@ public struct LedgerMember: Hashable, Sendable {
         self.transportLeaves = transportLeaves
         self.exportKey = exportKey
         self.capabilities = capabilities
+        self.credentialVerifier = credentialVerifier
     }
 }
 
@@ -190,7 +194,8 @@ extension CoreLedger {
 
     // MARK: Administration
 
-    /// Admits a device to the roster with its signing key valid from the current head. Owner administration only.
+    /// Admits a device to the roster with its signing key valid from the current head, and stores the verifier of
+    /// its device credential when it has one. Owner administration only.
     @discardableResult
     public func admit(_ member: LedgerMember, nowMilliseconds now: Int64) throws -> Data {
         try storage.ledgerWrite { session, _ in
@@ -198,6 +203,9 @@ extension CoreLedger {
             var members = try currentRoster(session).body.members
             guard !members.contains(where: { $0.installation == member.installation || $0.device == member.device })
             else { throw CoreLedgerError.invalidRequest("the installation or device is already enrolled") }
+            if let verifier = member.credentialVerifier {
+                try storeCredentialVerifier(session, verifier, for: member.installation, nowMilliseconds: now)
+            }
             members.append(
                 try RosterMember(
                     installation: member.installation, device: member.device, deviceClass: member.deviceClass,
