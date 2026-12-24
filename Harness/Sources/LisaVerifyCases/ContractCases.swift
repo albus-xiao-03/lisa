@@ -71,7 +71,7 @@ enum ContractCases {
         VectorCase(
             descriptor: descriptor(
                 "M1-CRYPTO", "P-256 keys, signatures and the enrollment token hash", scenarios: ["S-04"],
-                requirements: ["TRUST-01", "TRUST-02"],
+                requirements: ["SYNC-01", "TRUST-01", "TRUST-02"],
                 procedure: "Parse OpenSSL-produced SubjectPublicKeyInfo, verify OpenSSL signatures over the domain-"
                     + "separated signing input, refuse high-s twins and other curves, check purpose labels and"
                     + " compare token hashes."),
@@ -79,20 +79,23 @@ enum ContractCases {
         VectorCase(
             descriptor: descriptor(
                 "M1-OWNER-TEXT", "Owner invitation text and Dynamic Picture frames", scenarios: ["S-04", "S-05"],
-                requirements: ["TRUST-01", "ADD1-04", "ADD1-06", "API-02"],
+                requirements: ["TRUST-01", "ADD1-04", "ADD1-06", "LIMIT-01"],
                 procedure: "Decode each lisa-pair:4 owner text and lisa-frame:1 frame; positives must round-trip and"
                     + " give the token hash Core stores; negatives must be refused before any request."),
             families: ["owner_text", "pairing_frame"], tag: nil),
         VectorCase(
             descriptor: descriptor(
-                "M1-MESSAGES", "Signed protocol messages", scenarios: ["S-01", "S-04", "S-09"],
-                requirements: ["SYNC-02", "SYNC-03", "SYNC-04", "SYNC-05", "TRUST-03", "TRUST-04", "API-01", "API-02"],
+                "M1-MESSAGES", "Signed protocol messages", scenarios: ["S-04", "S-09", "S-16"],
+                requirements: [
+                    "SYNC-01", "SYNC-02", "SYNC-03", "SYNC-04", "SYNC-07", "TRUST-01", "TRUST-02", "TRUST-03",
+                    "NEAR-01", "CORE-06", "API-02", "ADD1-03", "ADD1-06", "LIMIT-01",
+                ],
                 procedure: "Decode the enrollment request and result, greetings, receipts, final non-application"
                     + " proofs, rosters, recovery heads and operations; check exact bytes, signatures and digests."),
             families: ["message"], tag: nil),
         VectorCase(
             descriptor: descriptor(
-                "M1-NEGOTIATION", "Version and feature negotiation without downgrade", scenarios: ["S-01"],
+                "M1-NEGOTIATION", "Version and feature negotiation without downgrade", scenarios: ["API-01"],
                 requirements: ["API-01"],
                 procedure: "Negotiate this build's offer against Core capabilities documents and nearby hellos: the"
                     + " highest common protocol and schema, the common features, and typed refusal of downgrades,"
@@ -101,20 +104,21 @@ enum ContractCases {
         VectorCase(
             descriptor: descriptor(
                 "M1-TRUST", "Roster transitions, recovery proofs and membership authorization",
-                scenarios: ["S-09", "S-10"], requirements: ["TRUST-02", "TRUST-03", "TRUST-04", "TRUST-05"],
+                scenarios: ["S-09", "S-10"],
+                requirements: ["TRUST-01", "TRUST-02", "TRUST-03", "CORE-06", "ADD1-06"],
                 procedure: "Establish trust from the anchored Core key, then apply each roster update and recovery"
                     + " proof in order; authorize member operations against the installed trust."),
             families: ["trust", "authorization"], tag: nil),
         VectorCase(
             descriptor: descriptor(
-                "M1-L05", "L05: operation identity reuse", scenarios: ["L05"], requirements: ["SYNC-02", "SYNC-03"],
+                "M1-L05", "L05: operation identity reuse", scenarios: ["L05"], requirements: ["SYNC-01", "SYNC-02"],
                 procedure: "Classify operations by ID and dot: a reused ID or dot with other content is an identity"
                     + " conflict, an identical replay is a duplicate, and a changed payload digest is refused."),
             families: [], tag: "L05"),
         VectorCase(
             descriptor: descriptor(
                 "M1-L16", "L16: revoked origins, forged signatures, wrong datasets and trust rollback",
-                scenarios: ["L16"], requirements: ["TRUST-02", "TRUST-03", "TRUST-05"],
+                scenarios: ["L16"], requirements: ["TRUST-02", "TRUST-03"],
                 procedure: "Refuse revoked and unknown origins, forged member and roster signatures, rosters of"
                     + " another dataset and every form of roster rollback."),
             families: [], tag: "L16"),
