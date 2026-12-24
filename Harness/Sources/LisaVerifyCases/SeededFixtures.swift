@@ -92,9 +92,9 @@ struct SeededFixtures: Codable {
 /// Verifies Swift-signed operations and receipts with the OpenSSL command line.
 struct CrossCheckCase: VerificationCase {
     let descriptor = CaseDescriptor(
-        id: "M1-XC", title: "Swift-signed messages verify with OpenSSL", session: "M1-CONTRACTS", scenarios: ["S-16"],
-        requirements: ["SYNC-01", "TRUST-02"], milestone: "M1", modes: [.fixture], executor: .agent,
-        level: .fixturePass, prerequisites: ["openssl"],
+        id: "M1-XC", title: "Swift-signed messages verify with OpenSSL", session: "M1-CONTRACTS",
+        scenarios: ["SYNC-01"], requirements: ["SYNC-01", "TRUST-02"], milestone: "M1", modes: [.fixture],
+        executor: .agent, level: .fixturePass, prerequisites: ["openssl"],
         procedure: "Sign seeded synthetic operations and receipts with the production code, rebuild each signing input"
             + " independently (label, zero byte, 64-bit big-endian length, body), convert each signature to DER and"
             + " verify it with `openssl dgst -sha256 -verify`. A wrong purpose label must fail.",
