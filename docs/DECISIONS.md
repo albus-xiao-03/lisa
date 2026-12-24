@@ -1102,3 +1102,123 @@ Requirement IDs are R2 requirements unless marked R1.
   - The empty tombstoned view: the canary test (`deletion-tests-01/`) and four M2-MERGE checks fail against the
     earlier projection (`logs/131-…`, `logs/135-…`) and pass with the change (`logs/129-…`, `logs/133-…`).
 - **Requirements:** SYNC-02, SYNC-03, SYNC-05–07, TRUST-03, DATA-02.
+
+## R2-DEC-11 — M3 Core ledger rules
+
+- **Origin.** These choices fill details plan §3.1–§3.4, §4.5 and §6 leave to the implementation. Each was made
+  while building and testing `LisaCoreLedger` (M3a) on 2026-12-24. None changes the architecture or a dependency.
+  One discharges the R2-DEC-10 obligation on a batch's statement position, which changes how devices verify batches.
+  `docs/SYNC-PROTOCOL.md` ("Core ledger rules (M3)") states them as rules.
+- **Decided.**
+  - **Where the ledger lives.**
+    - The ledger is part of the R1 Core database: migration v5 adds its STRICT tables.
+    - A decision, its domain effect, its change records and its receipt commit in one short synchronous write
+      transaction (`LisaStorage.ledgerWrite`).
+    - Core signs with its software key synchronously inside that transaction, so nothing suspends while the
+      database is locked.
+  - **Signing follows the stored history.**
+    - Core signs only with the key its signing-key history names as current.
+    - A rotation makes the new private key available inside the rotating transaction, so a rotation that rolls
+      back never signs anything.
+    - The ledger opens only with the current key's private key (`signerUnavailable` otherwise).
+  - **Positions.**
+    - One position counter runs across all epochs. A decision takes a position and its effect the next.
+    - A revocation, a signer rotation and a new epoch each reserve their own position. Every earlier statement lies
+      before it and every later decision after it.
+    - Rosters are published at the current head without reserving one.
+  - **A batch's statement position is its cut** (the R2-DEC-10 obligation).
+    - Core signs every change batch and snapshot page with its current key. `CoreStatementVerification.batch`
+      verifies it with the key valid at the batch's `cut`, no longer at `through`.
+    - Core serves a cut only when it lies at or after the current key's `from`, the compaction horizon and the
+      epoch start, and at or before the head. Otherwise it answers `cutUnavailable`, and the engine abandons the
+      staged cut and starts a new one (the M2 engine already does).
+  - **Trust updates carry the continuity an anchor needs.**
+    - `trustUpdate(since:)` carries the continuity statements from the requester's anchor; without an anchor, the
+      newest eight.
+    - An anchor that needs more than eight is refused (`limitExceeded`). Re-anchoring covers that case.
+  - **Recovery heads follow the signer** (R2-DEC-09). When the roster is published under a key other than the one
+    that signed the confirmed head, Core re-issues the head under the new key: same epoch, confirmation, ancestors,
+    superseded epochs and replay manifest, bound to the new roster.
+  - **Admission order.**
+    - Identity is checked before anything is reserved (`ReplayIdentity`). Changed content under a recorded
+      operation ID or dot is deferred as `identity_conflict` with a redacted security event.
+    - Then authority. Work that is not verifiably a member's (forged, an unknown key, not a member) reserves
+      nothing and is deferred as `unauthorized`, so it cannot claim a genuine identity first (L05, L16).
+    - Genuine work under a revoked authority is reserved and rejected as `revoked_origin`, in any writer
+      incarnation and without a writer link.
+  - **Writer links are kept per installation.**
+    - A link is stored under (installation, incarnation), and work needs its own installation's link for its
+      incarnation (`missing_writer_link` otherwise).
+    - Found in review: keyed by incarnation alone, one member could register a link for another member's
+      incarnation first and block that member's work.
+  - **A successor's link bounds its predecessor.**
+    - Later work of the named predecessor beyond the named last sequence is rejected as `writer_fork`. When several
+      successors name it, the lowest bound applies.
+    - A link that closes history Core already applied is kept and reported as a `writer_fork` security event.
+      Decisions already made stand.
+  - **Dependencies.**
+    - Work waits for its declared, digest-bound dependencies and for every operation its payload or observed
+      versions reference (`MergeRouting.references`, without a digest).
+    - A missing one gives a signed, non-final dependency wait and no position.
+    - A dependency recorded with other content rejects the work as `dependency_digest_mismatch`. A rejected one
+      rejects it as `rejected_dependency`.
+    - A wait that would close a cycle rejects the closing operation as `dependency_cycle`. The search is bounded to
+      1,024 operations; beyond that the work keeps waiting.
+    - New work is throttled at `maximumWaiting` (default 10,000): it is deferred as `throttled` and reserves
+      nothing.
+    - A deciding transaction releases at most 16 dependents; bounded passes release the rest.
+  - **Every evaluation rechecks authority.**
+    - Released work is evaluated under the current roster. A revocation therefore rejects its origin's waiting work
+      even when the dependencies never arrive, and the dependents follow as `rejected_dependency`.
+    - A decided operation keeps no dependency waits. Found in review: a rejection could leave its waits behind.
+  - **Committed deletion at Core** (plan §3.4, R2-DEC-10).
+    - In the deciding transaction the item's state is cleared and its earlier entity records leave the change log.
+      The signed bytes of every decided operation on the item are retired.
+    - Work decided on the item later keeps no content either, whatever its outcome. Found in review: a rejection
+      after the deletion kept its bytes.
+    - Identities, digests, decisions and receipts remain.
+    - With `PRAGMA secure_delete` on and after a truncating checkpoint, none of the item's text remains in the
+      database files (canary test).
+    - Undecided work on a deleted item keeps its bytes until it is decided.
+  - **Every record fits one batch** (L32).
+    - Core sends at least one record per batch. An item state larger than the batch bound would therefore make a
+      batch no device can decode, and the device could never catch up.
+    - The merge limits allow such states, for example 64 candidates of 16 KiB notes.
+    - Core therefore refuses a change whose item state would not fit one batch on its own. It is rejected as
+      `state_too_large` with a remedy. The contract leaves rejection codes open, so this needs no contract change.
+    - Found while documenting the batch bound.
+  - **History expiry** removes decision records and every entity record a later one supersedes. Each item's latest
+    record (entity or tombstone) stays, so every cut from the compaction horizon on is complete. Older cursors need
+    a snapshot.
+  - **Final non-application.** Core issues the proof only when all of these hold, checked in this order:
+    - the same dataset;
+    - the current epoch and confirmation;
+    - a requester other than the origin;
+    - complete decision history;
+    - the origin is revoked and the named key is in its history;
+    - the referenced roster version is stored with the same digest and records the same effective position;
+    - neither the operation ID nor its dot is recorded. A recorded decision is returned instead.
+
+    Every answer is read-only.
+  - **Every ledger table has a rowid.** The R1 failed-migration test (L23) reads every table in rowid order and is
+    meant to stay valid as migrations are added. A `WITHOUT ROWID` table broke it (R1 suite, M3 log 16). The table
+    was changed, not the test.
+- **Obligations on later milestones.**
+  - **M3b domain effects.**
+    - The domain projection (`CoreDomainEffects`) runs inside the deciding transaction, and an error rolls the
+      decision back.
+    - It must therefore succeed for every state the reducer produces. Otherwise one released operation that always
+      fails would block every later release pass and submission.
+  - **M3e restore.** Only the restore path sets `coverage_complete` and `admission_open`. The restore must also
+    look up superseded-epoch decisions again (R2-DEC-10).
+  - **M3g and maintenance.** Schedule truncating checkpoints after deletions. The ledger tests run one explicitly.
+- **Evidence.** Under `.tmp/r2/20261224-m3/`:
+  - the 32 M2 engine scenarios against the durable ledger in place of the simulated Core
+    (`ledger-engine-tests-01/`, log 27);
+  - 35 ledger tests in 9 suites (`ledger-tests-01/`, log 25). They include the link squatting case, the stale
+    waits after a rejection, the canary scan with a rejection after the deletion and the oversized state;
+  - before the M3a commits: the R1 suite, 376 tests in 66 suites (log 30), and the owner harness, 28 PASS on the
+    debug build (log 31).
+
+  No mutation checks were run for the four review fixes.
+- **Requirements:** SYNC-02, SYNC-03, SYNC-05–07, TRUST-03, CORE-06.
