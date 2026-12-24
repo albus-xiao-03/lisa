@@ -1,11 +1,12 @@
 <!-- The R2 shared data and replication contract as implemented in LisaCrypto, LisaSyncProtocol and LisaTrust. -->
 # Lisa R2 — Sync protocol contract
 
-> **Status (M1).** This document describes the contract layer that milestone M1 delivers: codecs, the message
-> catalogue, signatures, limits, typed errors, negotiation and the trust decisions. These parts are implemented and
-> verified on Linux (see "Verification" below). Nothing here sends or stores anything yet. Replica storage and
-> reducers arrive in M2. The Core ledger and HTTPS endpoints arrive in M3. The nearby transport arrives in M6. Until
-> then, a feature name in this document is vocabulary, not a running service. The governing texts are `specs/R2.md`,
+> **Status (M2).** M1 delivered the contract layer: codecs, the message catalogue, signatures, limits, typed errors,
+> negotiation and the trust decisions. M2 adds the reducers, the durable replica and the sync engine ("Replica and
+> engine rules (M2)" below, and `docs/REPLICA.md`). All of it is implemented and verified on Linux (see
+> "Verification" below). The engine talks to Core and to peers only through ports, which M2 exercises over
+> simulated links. The Core ledger and HTTPS endpoints arrive in M3, and the nearby transport in M6. Until then, a
+> feature name in this document is vocabulary, not a running service. The governing texts are `specs/R2.md`,
 > `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
 
 ## Modules
@@ -15,6 +16,9 @@
 | `LisaCrypto` | P-256 public keys as 91-byte uncompressed SubjectPublicKeyInfo; low-s ECDSA signatures; signing and agreement key handles; domain separation; the enrollment token hash; HMAC key confirmation | swift-crypto |
 | `LisaSyncProtocol` | Canonical JSON and base64url; identifiers; limits; typed errors; negotiation; every wire message; owner text; pairing frames and transcripts | Foundation, `LisaTime`, `LisaCrypto` |
 | `LisaTrust` | Pure decisions over verified Core-signed state: roster installation and rollback refusal, freshness, nearby admission and greetings, Core statement and member verification, enrollment preflight and pins, replay identity | `LisaSyncProtocol`, `LisaCrypto` |
+| `LisaMerge` (M2) | Pure reducers: per-entity state from a base and operations, field candidates and conflicts, deletion and terminal actions, conflict identities | `LisaSyncProtocol`, `LisaCrypto` |
+| `LisaReplicaStore` (M2) | One SQLite replica per installation: local save, custody, causal indexes, dependency queues, decisions, delete holds, staged snapshots, projections and search | `LisaSQLite`, `LisaMerge`, `LisaSyncProtocol`, `LisaCrypto` |
+| `LisaSyncEngine` (M2) | One actor per replica: verified saves, reconnect order over the `CoreLink` port, peer inventory, offer and acceptance, hold settlement | `LisaReplicaStore`, `LisaTrust`, `LisaMerge`, `LisaSyncProtocol`, `LisaCrypto`, `LisaTime` |
 
 None of these modules opens a socket, touches a store or imports an Apple-only framework. Platform key storage plugs
 in through `P256SigningKeyHandle` and `P256AgreementKeyHandle`. Each decision takes the current time as an explicit
@@ -263,8 +267,98 @@ keys never travel as device operations.
 - **Replay identity.** An operation ID and a dot are each bound to the first body digest. An identical replay is a
   duplicate. Any other reuse is `identity_conflict` (L05).
 
+## Replica and engine rules (M2)
+
+These rules are what `LisaReplicaStore` and `LisaSyncEngine` implement. They fill in details that plan §3 leaves to
+the implementation. Decision R2-DEC-10 records them.
+
+### Change records
+
+- **Record kinds.** A change batch or snapshot page carries change records in increasing position order:
+  - `entity`: type, ID, revision and canonical state;
+  - `tombstone`: type, ID, deleting operation and its digest;
+  - `removal`: an entity left the scope;
+  - `decision`: operation, digest, dot, outcome and conflict references.
+- **Accounting rule.** Core records every accepted operation's entity at a later position than its decision. The
+  installed base therefore accounts for an accepted decision once the entity's base position passes it, in the same
+  epoch.
+- **Gaps in a range.** A range may contain positions with no record. Positions only increase.
+- **Conflict references** are derived from the entity key and field under the purpose `lisa-conflict-id-v1`.
+
+### Core and peer ports
+
+- **`CoreLink`.** The engine's Core port has six calls:
+  - `trust`;
+  - `submit(links:operations:)`, which answers each operation with a receipt, a dependency wait, `deferred` or
+    `unknown`;
+  - `lookup(operation:digest:)`;
+  - `changes(scope:epoch:after:maximumRecords:)`, which can answer `snapshotRequired`;
+  - `snapshot(scope:cut:after:maximumRecords:)`, which can answer `cutUnavailable`;
+  - `finalNonApplication`, which answers with a proof, a decision or `unavailable`.
+
+  Every signed item crosses the port as canonical bytes. The engine decodes and verifies it.
+- **Peer exchange.**
+  - **Inventory.** It lists held writer ranges, wanted operation IDs and undecided operation IDs.
+  - **Offer.** It answers an inventory with writer links, operations and receipts. Operations go dependency-first.
+    The offer is bounded by `maximumBatchOperations` and `maximumNearbyFrameBytes`.
+  - **Acceptance.** It verifies every link and operation against the verified roster before taking custody, and
+    every relayed receipt as a Core statement. It yields to other work at a fixed interval and stops early under
+    throttling or storage pressure.
+  - **Acknowledgement.** It records custody only and never implies a decision.
+
+### Saving and submission
+
+- **Reconnect order** follows plan §3.3:
+  1. refresh trust and apply revocations;
+  2. catch up from the cursor, or install a snapshot;
+  3. submit eligible operations dependency-first;
+  4. catch up again;
+  5. settle delete holds;
+  6. release dependents in bounded passes.
+- **Which operations may go to Core.** An operation may travel when it is ready and not revoked, under review or
+  held. One addition: an undecided prerequisite of an undecided held delete may go to Core, but never to a peer.
+  Otherwise such a delete could wait forever for its own held creation (plan §3.4: process prerequisites without
+  publishing held content).
+- **Delete holds.** A delete received after its item's tombstone creates no hold.
+- **Writer links.** A new writer names the latest earlier writer of its installation that committed an operation,
+  with that writer's last durable sequence. A launch that commits nothing leaves no trace, so every named
+  predecessor has a signed link. A restored database never continues an earlier writer's counter.
+- **Saves during an epoch change.** While the installed epoch differs from the verified trust epoch, a local save is
+  refused with `recoveryPending` until the new baseline installs. The caller keeps the draft.
+
+### Epochs and statements
+
+- **Epoch lineage.** A snapshot page carries the ancestors named by its epoch's verified recovery head, oldest first.
+  A baseline of the epoch accounts for its ancestors' decisions. Decisions of any other earlier epoch, such as one a
+  restore superseded, stay overlay evidence until a current-epoch decision accounts for them (M4 completes that
+  path).
+- **Statement floor (R2-DEC-09).** For each local operation, the replica records the installed epoch and position
+  at save. A receipt for the operation, whether direct, looked up or relayed, must follow that floor:
+  - in the same epoch, a later position;
+  - otherwise, a later epoch in the verified lineage;
+  - if the floor's epoch is outside the lineage, the current epoch.
+
+  A retired Core key therefore cannot vouch for work saved after the replica had verified positions beyond the
+  key's validity.
+
+### Bounded work
+
+| Bound | Default |
+|---|---|
+| Dependents released inside a receiving transaction | 16; the rest wait in a queue for later passes |
+| Settle passes per call | 64 |
+| Catch-up pages per reconcile | 256 |
+| Records per page | 100 |
+| Submission rounds | 16 |
+| Gap requests | backoff from 30 s, doubling, capped at one hour, with random jitter |
+
 ## Verification
 
+- **M2.**
+  - Scratch suites under `.tmp/r2/20261224-m2/` exercise the reducers, the replica and the engine on real SQLite
+    files, including process kills and simulated Core and peer links. A signed simulated Core uses the production
+    trust code.
+  - The owner harness adds the `M2-REPLICAS` session, which `Harness/README.md` describes.
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
   and signatures, owner texts and frames, messages, negotiation, trust, authorization and replay identity.
   - `Harness/Fixtures/vectors/generate.py` produced the vectors with Python and the OpenSSL command line,
