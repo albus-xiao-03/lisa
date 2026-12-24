@@ -345,7 +345,7 @@ def owner_text(obj: dict, prefix: str = "lisa-pair:4:", padded: bool = False) ->
 
 
 def owner_text_vectors(v: Vectors, work: Path):
-    req = ["TRUST-01", "ADD1-04", "API-02"]
+    req = ["TRUST-01", "ADD1-04", "ADD1-06"]
     core, other = Key(work), Key(work)
     dataset = new_id()
 
@@ -478,7 +478,7 @@ def message_vectors(v: Vectors, world: World):
     }
     request = phone["signing"].sign("lisa-enrollment-request-v1", request_body)
     request_digest = digest("lisa-enrollment-request-digest-v1", cj(request))
-    req = ["TRUST-01", "API-02", "DEV-04"]
+    req = ["TRUST-01", "API-02", "ADD1-06"]
     v.add("ENR-A01", "message", req, "signed enrollment request", accept(digest=request_digest),
           message="enrollment_request", input=b64s(cj(request)), key=b64s(phone["signing"].spki))
     changed = copy.deepcopy(request)
@@ -526,7 +526,7 @@ def message_vectors(v: Vectors, world: World):
         "receiver_nonce": b64u(rand(32)), "receiver_trust": summary, "role": "initiator",
         "sender": phone["installation"], "sender_nonce": b64u(rand(32)), "sender_trust": summary, "sent_ms": NOW,
     }
-    req = ["ARCH-03", "TRUST-03", "ADD1-03"]
+    req = ["NEAR-01", "TRUST-02", "ADD1-03"]
 
     def greet(name, label, body, **extra):
         return dict(message=name, input=b64s(cj(phone["signing"].sign(label, body))), **extra)
@@ -550,7 +550,7 @@ def message_vectors(v: Vectors, world: World):
     # Receipts.
     receipt = {"dataset": world.dataset, "epoch": world.epoch, "issued_ms": NOW, "key_id": core.key_id,
                "operation_digest": b64u(rand(32)), "operation_id": new_id(), "outcome": "accepted", "position": 42}
-    req = ["SYNC-04", "API-01"]
+    req = ["SYNC-03", "SYNC-04"]
 
     def signed_receipt(body):
         return b64s(cj(core.sign("lisa-receipt-v1", body)))
@@ -582,7 +582,7 @@ def message_vectors(v: Vectors, world: World):
         "origin_key_id": mac["signing"].key_id, "requester": phone["installation"],
         "revocation": {"roster_digest": b64u(rand(32)), "roster_version": 3}, "sequence": 7,
     }
-    req = ["SYNC-05", "TRUST-04"]
+    req = ["SYNC-03", "SYNC-07", "API-02"]
 
     def signed_proof(body):
         return b64s(cj(core.sign("lisa-final-non-application-v1", body)))
@@ -677,8 +677,8 @@ def trust_vectors(v: Vectors, world: World):
               dataset=world.dataset, steps=[{"update": u, "expect": e} for u, e in steps])
 
     install, current = {"result": "install"}, {"result": "current"}
-    l16 = ["TRUST-02", "TRUST-03", "TRUST-05", "L16"]
-    chain("TR-01", "install, repeat and extend the roster", ["TRUST-02", "TRUST-05"],
+    l16 = ["TRUST-02", "TRUST-03", "L16"]
+    chain("TR-01", "install, repeat and extend the roster", ["TRUST-03"],
           [(update(v1), install), (update(v2), install), (update(v2), current)])
     chain("TR-02", "a different roster with a held version", l16,
           [(update(v1), install), (update(v2), install), (update(v2_other), refuse("divergent_version"))])
@@ -698,18 +698,18 @@ def trust_vectors(v: Vectors, world: World):
           [(update(v2), install), (update(v3_backwards), refuse("rollback"))])
     chain("TR-09", "an installation changes device identity", l16,
           [(update(v2), install), (update(v3_device), refuse("identity_conflict"))])
-    chain("TR-10", "recovery proof continues the lineage", ["TRUST-04", "TRUST-05"],
+    chain("TR-10", "recovery proof continues the lineage", ["TRUST-03", "CORE-06"],
           [(update(v2), install), (update(v4, head=good_head), install)])
-    chain("TR-11", "new epoch without its recovery head", ["TRUST-04", "TRUST-05", "L16"],
+    chain("TR-11", "new epoch without its recovery head", ["TRUST-03", "CORE-06", "L16"],
           [(update(v2), install), (update(v4), refuse("epoch_mismatch"))])
-    chain("TR-12", "recovery head of an unrelated lineage", ["TRUST-04", "TRUST-05", "L16"],
+    chain("TR-12", "recovery head of an unrelated lineage", ["TRUST-03", "CORE-06", "L16"],
           [(update(v2), install), (update(v4, head=unrelated_head), refuse("epoch_mismatch"))])
-    chain("TR-13", "first trust from a roster that needs a head", ["TRUST-04"],
+    chain("TR-13", "first trust from a roster that needs a head", ["TRUST-03", "CORE-06"],
           [(update(v4), refuse("epoch_mismatch"))])
-    chain("TR-14", "first trust from a roster of another Core key", ["TRUST-01", "L16"],
+    chain("TR-14", "first trust from a roster of another Core key", ["TRUST-01", "TRUST-02", "L16"],
           [(update(roster_body(world, 1, 10, [member_entry(phone)], core=forger), signer=forger),
             refuse("unknown_key"))])
-    chain("TR-15", "first trust from a roster forged in the anchored Core's name", ["TRUST-01", "L16"],
+    chain("TR-15", "first trust from a roster forged in the anchored Core's name", ["TRUST-01", "TRUST-02", "L16"],
           [(update(roster_body(world, 1, 10, [member_entry(phone)]), signer=forger), refuse("invalid_signature"))])
 
     # Core signer rotation (plan section 4.5): both keys sign the continuity statement, a retired key never signs a new
@@ -730,7 +730,7 @@ def trust_vectors(v: Vectors, world: World):
     rotation = continuity(core, successor, 15)
     r2 = roster_body(world, 2, 20, pair, keys=rotated(15), signer=successor)
     r3 = roster_body(world, 3, 30, pair, keys=rotated(15), signer=successor)
-    rotation_reqs = ["TRUST-02", "TRUST-03", "TRUST-05"]
+    rotation_reqs = ["TRUST-02", "TRUST-03", "ADD1-06"]
     chain("TR-16", "Core signer rotation with continuity from both keys", rotation_reqs,
           [(update(v1), install), (update(r2, signer=successor, continuity=[rotation]), install),
            (update(r3, signer=successor), install)])
@@ -748,7 +748,7 @@ def trust_vectors(v: Vectors, world: World):
     rewound = roster_body(world, 4, 10, pair, keys=rotated(15), signer=successor, epoch=epoch3, head_confirmation=1)
     recovered = roster_body(world, 4, 40, pair, keys=rotated(15), signer=successor, epoch=epoch3,
                             head_confirmation=1)
-    chain("TR-19", "a retired Core key signs a new epoch or an earlier position", rotation_reqs + ["TRUST-04", "L16"],
+    chain("TR-19", "a retired Core key signs a new epoch or an earlier position", rotation_reqs + ["CORE-06", "L16"],
           [(update(v1), install), (update(r2, signer=successor, continuity=[rotation]), install),
            (update(stolen_epoch, signer=core, head=head(stolen_epoch, [world.epoch], epoch=epoch3)),
             refuse("unknown_key")),
@@ -764,12 +764,12 @@ def trust_vectors(v: Vectors, world: World):
     v4_head = head(v4, [world.epoch], replay=replay)
     r5 = roster_body(world, 5, 50, pair, keys=rotated(45), signer=successor, epoch=epoch2, head_confirmation=1)
     r6 = roster_body(world, 6, 60, pair, keys=rotated(45), signer=successor, epoch=epoch2, head_confirmation=1)
-    chain("TR-20", "first trust after a rotation needs the head re-issued by the new key", rotation_reqs + ["TRUST-04"],
+    chain("TR-20", "first trust after a rotation needs the head re-issued by the new key", rotation_reqs + ["CORE-06"],
           [(update(r5, signer=successor, continuity=[late], head=v4_head), refuse("unknown_key")),
            (update(r5, signer=successor, continuity=[late],
                    head=head(v4, [world.epoch], signer=successor, replay=replay, issued=NOW + MINUTE)), install)])
     chain("TR-21", "a held head forwarded unchanged survives the rotation; another head is re-issued",
-          rotation_reqs + ["TRUST-04", "L16"],
+          rotation_reqs + ["CORE-06", "L16"],
           [(update(v4, head=v4_head), install),
            (update(r5, signer=successor, continuity=[late], head=v4_head), install),
            (update(r6, signer=successor, head=head(v4, [world.epoch], replay=replay, issued=NOW + MINUTE)),
@@ -784,7 +784,7 @@ def trust_vectors(v: Vectors, world: World):
            (update(r2, signer=successor), install)], anchor=successor)
 
     # Recovery head codec vectors.
-    req = ["TRUST-04"]
+    req = ["TRUST-03", "CORE-06"]
     v.add("RH-A01", "message", req, "recovery head", accept(), message="recovery_head", input=b64s(cj(good_head)),
           key=b64s(core.spki))
     own = head(v4, [world.epoch, epoch2])
@@ -797,7 +797,7 @@ def trust_vectors(v: Vectors, world: World):
           message="recovery_head", input=b64s(cj(head(v4, [world.epoch], superseded=list(reversed(ordered))))))
 
     # Roster codec vectors with their digests.
-    req = ["TRUST-02", "LIMIT-01"]
+    req = ["TRUST-03", "LIMIT-01"]
     signed_v2 = core.sign("lisa-roster-v1", v2)
     v.add("RO-A01", "message", req, "signed roster and its digest",
           accept(digest=digest("lisa-roster-digest-v1", cj(v2))), message="roster", input=b64s(cj(signed_v2)),
@@ -831,7 +831,7 @@ def trust_vectors(v: Vectors, world: World):
     def signed_op(member, body, signer=None):
         return b64s(cj((signer or member["signing"]).sign("lisa-operation-v1", body)))
 
-    req = ["SYNC-02", "SYNC-03", "LIMIT-01"]
+    req = ["SYNC-01", "SYNC-02", "LIMIT-01"]
     base = operation(phone)
     v.add("OP-A01", "message", req, "signed idea creation and its digest",
           accept(digest=digest("lisa-operation-body-v1", cj(base))), message="operation",
