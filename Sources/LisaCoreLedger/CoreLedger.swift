@@ -69,8 +69,14 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
     case signerUnavailable
     /// The requester is not an active member of the dataset.
     case forbidden(String)
+    /// The request carries no credential, or one Core cannot match to an installation and its bound transport leaf.
+    case unauthenticated(String)
+    /// The credential belongs to an installation the roster has revoked.
+    case revoked
     /// Ordinary admission is closed, for example in evidence-only mode after a restore.
     case admissionClosed
+    /// The request names a recovery epoch other than Core's current one.
+    case epochMismatch
     /// The request exceeds a configured bound.
     case limitExceeded(String)
     /// The request is malformed or names something Core does not hold.
@@ -86,7 +92,10 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
         case .alreadyInitialized: "the Core ledger is already initialized"
         case .signerUnavailable: "Core's current signing key is unavailable"
         case .forbidden(let detail): "forbidden: \(detail)"
+        case .unauthenticated(let detail): "not authenticated: \(detail)"
+        case .revoked: "the installation is revoked"
         case .admissionClosed: "ordinary admission is closed"
+        case .epochMismatch: "the request names another recovery epoch"
         case .limitExceeded(let detail): "limit exceeded: \(detail)"
         case .invalidRequest(let detail): "invalid request: \(detail)"
         case .corrupt(let detail): "the ledger is inconsistent: \(detail)"
