@@ -14,7 +14,7 @@ file: replicas exchange signed operations and Core statements only.
 
 | Class | Tables | Kept |
 |---|---|---|
-| Signed operations, as received | `operations`, `causal_edges` | Always. The original signed bytes are never re-signed or rewritten. A refused or revoked operation stays, marked, for review and export. |
+| Signed operations, as received | `operations`, `causal_edges` | Always. The original signed bytes are never re-signed or rewritten. A refused or revoked operation stays, marked, for review and export. At M2 this includes the operations of a deleted item; M3 retires them (see "Known gaps"). |
 | Writer history | `writers`, `writer_links`, `received_ranges`, `gap_requests` | Always. A launch that commits nothing leaves no writer link to chain to. |
 | Dependency work | `dependency_waits`, `release_queue`, `blocked_queue`, `core_waits` | Until released, blocked or decided. |
 | Core decisions and receipts | `decisions`, `statement_floors` | Always. Decisions are not compacted in M2. |
@@ -22,7 +22,7 @@ file: replicas exchange signed operations and Core statements only.
 | Canonical base | `canonical_entities`, `tombstones` | Per installed generation. Earlier generations are retired in bounded steps. |
 | Snapshot staging | `staging`, `staging_pages`, `staging_work`, `overlay_log` | Until the cut publishes or is abandoned. |
 | Deletion holds | `holds`, `dispositions` | Outside replaceable generations, until coverage settles them (plan §3.4). |
-| Views and index | `projections`, `conflicts`, `conflict_routes`, `search_rows` | Rebuilt from the base and residual work. |
+| Views and index | `projections`, `conflicts`, `conflict_routes`, `search_rows` | Rebuilt from the base and residual work. A tombstoned item's view is empty and has no search row. |
 | Owner work in progress | `commands`, `drafts`, `follow_up` | Until consumed. |
 | Epoch lineage | `epoch_lineage` | Always. |
 
@@ -74,6 +74,19 @@ metadata (`revision`, `updatedAt`, `changeSequence`) is replaced by positions an
 
 ## Known gaps carried forward
 
+- **Raw cleanup after committed deletion (M3).** M2 suppresses deleted content logically. No read, search, nearby
+  exchange or submission returns it, whether the delete is held or committed, and also after a restart. The view
+  of a tombstoned item is empty.
+
+  Physically, the deleted text still remains after a truncating checkpoint, in two places:
+  - the item's signed envelopes in `operations`;
+  - the search index's segments in `search_index_data`. FTS5 keeps a removed row's terms until its segments merge.
+
+  A synthetic canary showed this: 5 and 2 occurrences remained in the database file, and none in the WAL
+  (`.tmp/r2/20261224-m2/logs/129-…`). `PRAGMA secure_delete` is on, so freed pages are zeroed. M3 must:
+  - retire the envelopes and keep the owner's recoverable edits separately;
+  - purge the index terms, with FTS5 `secure-delete` on SQLite 3.44 and later and a bounded `optimize` before that;
+  - schedule truncating checkpoints with reader monitoring (plan §3.4).
 - **Superseded recovery epochs.** After a restore that supersedes an epoch, its decisions stay overlay evidence and
   can raise conflicts the new baseline already settled. M4 adds the plan §6 path: repeat the authorized lookups
   and record the current epoch's decisions in their place.
