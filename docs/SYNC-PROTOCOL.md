@@ -5,9 +5,10 @@
 > negotiation and the trust decisions. M2 adds the reducers, the durable replica and the sync engine ("Replica and
 > engine rules (M2)" below, and `docs/REPLICA.md`). All of it is implemented and verified on Linux (see
 > "Verification" below). The engine talks to Core and to peers only through ports, which M2 exercises over
-> simulated links. The Core ledger and HTTPS endpoints arrive in M3, and the nearby transport in M6. Until then, a
-> feature name in this document is vocabulary, not a running service. The governing texts are `specs/R2.md`,
-> `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
+> simulated links. M3 adds the durable Core ledger (`LisaCoreLedger`, "Core ledger rules (M3)" below). The HTTPS
+> endpoints arrive later in M3, and the nearby transport in M6. Until then, a feature name in this document is
+> vocabulary, not a running service. The governing texts are `specs/R2.md`, `specs/R2-addendum-1.md` and
+> `plans/R2.md` §3–§4.
 
 ## Modules
 
@@ -262,8 +263,9 @@ keys never travel as device operations.
   - a signed greeting within 10 minutes that binds both nonces, the exporter and both trust summaries.
   Peers with different roster versions get a trust-refresh-only session when both support `trust_refresh.1`.
 - **Core statements.** Receipts, waits, batches, assignments, TLS anchors and final non-application proofs verify
-  against Core's key at the stated position. The proof must match the held delete, the outstanding challenge, the
-  current epoch and the verified revocation reference.
+  against Core's key at the stated position. For a change batch or snapshot page that position is its `cut`
+  (R2-DEC-11). The proof must match the held delete, the outstanding challenge, the current epoch and the verified
+  revocation reference.
 - **Replay identity.** An operation ID and a dot are each bound to the first body digest. An identical replay is a
   duplicate. Any other reuse is `identity_conflict` (L05).
 
@@ -354,6 +356,64 @@ the implementation. Decision R2-DEC-10 records them.
 | Submission rounds | 16 |
 | Gap requests | backoff from 30 s, doubling, capped at one hour, with random jitter |
 
+## Core ledger rules (M3)
+
+`LisaCoreLedger` keeps Core's authoritative record in the Core database (migration v5): operation identities and
+decisions with their signed receipts, writer links, dependency waits, canonical entity states, the change log, signed
+rosters, Core's signing-key history with continuity statements, recovery heads and redacted security events.
+R2-DEC-11 records why each rule below was chosen.
+
+### Decisions and positions
+
+- A decision, its effect on canonical state, its change records and its signed receipt commit in one short
+  synchronous transaction. Core signs inside it with the key its stored history names as current.
+- One position counter runs across epochs. A decision takes a position and its effect the next. A revocation, a
+  signer rotation and a new epoch each reserve a position of their own.
+- Submission order for each operation:
+  1. **Identity.** Changed content under a recorded operation ID or dot is deferred as `identity_conflict` and
+     reported; nothing is reserved.
+  2. **Authority.** Work that is not verifiably a member's is deferred as `unauthorized`; nothing is reserved.
+     Genuine work under a revoked authority is recorded and rejected as `revoked_origin`.
+  3. **Writer link.** Work needs its installation's link for its incarnation (`missing_writer_link`).
+  4. **Throttle.** At the waiting bound new work is deferred as `throttled`.
+  5. **Evaluation.** Lineage, policy and dependencies; then the reducer decides.
+- Deferred answers are not decisions: the device may submit the same bytes again.
+
+| Rejection code | When |
+|---|---|
+| `revoked_origin` | The origin's authority ended before the decision, in any incarnation. |
+| `writer_fork` | The work continues an incarnation that a successor's link closed at an earlier sequence. |
+| `unknown_lineage` | The work names an epoch Core never had. |
+| `unknown_policy` | The work needs a newer policy version than Core has. |
+| `dependency_digest_mismatch` | A declared dependency is recorded with other content. |
+| `rejected_dependency` | A dependency, declared or referenced, was rejected. |
+| `dependency_cycle` | Waiting would close a dependency cycle. |
+| `unknown_target` | No item can be determined for the work. |
+| `merge_refused`, `unresolved_reference` | The reducer refuses the work or cannot resolve what it names. |
+| `state_too_large` | The item's state after the work would not fit one batch. |
+
+### Batches, snapshots and expiry
+
+- Core signs every change batch and snapshot page with its current key; devices verify it at its `cut`.
+- Core serves a cut only from the current key's `from`, the compaction horizon and the epoch start up to the head.
+  Otherwise it answers `cutUnavailable`, and the engine starts a new cut.
+- A batch or page never exceeds the batch byte bound. No record is larger, since Core refuses a change whose item
+  state would not fit one batch (`state_too_large`).
+- Expiry removes decision records and superseded entity records but keeps each item's latest record, so every cut
+  from the horizon on is complete. An older cursor needs a snapshot.
+
+### Trust, deletion and proofs
+
+- `trust_update` carries the current roster, the continuity statements the requester's anchor needs (the newest
+  eight without an anchor) and the confirmed recovery head, re-issued under the current key after a rotation.
+- A revocation re-evaluates the origin's waiting work at once, so it is rejected even when its dependencies never
+  arrive, and its dependents follow.
+- A committed deletion clears the item's state, removes its earlier entity records from the change log and retires
+  the signed bytes of every decided operation on the item, in the deciding transaction. Identities, digests,
+  decisions and receipts remain.
+- A final non-application proof is issued only under the conditions R2-DEC-11 lists. A recorded decision is
+  returned instead, and every answer is read-only.
+
 ## Verification
 
 - **M2.**
@@ -361,6 +421,8 @@ the implementation. Decision R2-DEC-10 records them.
     files, including process kills and simulated Core and peer links. A signed simulated Core uses the production
     trust code.
   - The owner harness adds the `M2-REPLICAS` session, which `Harness/README.md` describes.
+- **M3 (in progress).** Scratch suites under `.tmp/r2/20261224-m3/` run the 32 M2 engine scenarios against the
+  durable Core ledger in place of the simulated Core, and 35 ledger tests on real Core databases.
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
   and signatures, owner texts and frames, messages, negotiation, trust, authorization and replay identity.
   - `Harness/Fixtures/vectors/generate.py` produced the vectors with Python and the OpenSSL command line,
