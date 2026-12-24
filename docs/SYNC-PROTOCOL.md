@@ -83,6 +83,8 @@ Digests use the same separation and then SHA-256:
 | Comparison code | `lisa-pairing-comparison-v1` | Transcript digest. The first 8 bytes, big-endian, modulo 10^8, as eight digits. |
 | Listener tag | `lisa-pairing-listener-v1` | Session ID ‖ frame number. First 8 bytes. |
 | Manual rendezvous | `lisa-manual-rendezvous-v1` | Rendezvous and key commitment |
+| Planning suggestion fingerprint | `lisa-planning-suggestion-v1` | Canonical planning facts of the reviewed work (M3b2) |
+| Proposal review digest | `lisa-proposal-review-v1` | Canonical reviewed content of an event proposal (M3b2) |
 
 Two inputs are fixed outside this scheme:
 - **Enrollment token hash** (plan §4.2): SHA-256 of ASCII `lisa-enroll-token-v1`, a zero byte, then the 32 token
@@ -478,6 +480,63 @@ R2-DEC-11 records why each rule below was chosen.
   - The application reads the follow-ups (`CoreFollowUps.pending`), propagates them and then completes them.
   - Work is done at least once, so propagation must be safe to repeat.
 
+### Devices' agenda actions at Core (M3b2)
+
+A device's accepted plan-block, reminder and proposal actions change Core's plans, reminders and event proposals in
+the deciding transaction. R2-DEC-13 records why each rule below was chosen.
+
+- **Planning actions.** The work's register for the action's date, occurrence and part gives the owner's intent,
+  which Core applies to its plan for the planning date and zone.
+  - **Binding.** The action acts on the work's block at the placement the owner saw (`original`), preferring the
+    block named by `plan.block_id`. An identifier alone never binds, and a new suggestion is never promoted.
+  - **Current plans.** A plan is current when its zone is the owner's and its date is today or later there. Only a
+    current plan gains a block or a move. Core computes a current plan it has not made yet, and plans a current plan
+    again after the action, around the blocks it holds.
+  - **Accept, lock and complete** set the bound block's state. Without one, a current plan holds the work at the
+    reviewed placement when the work can still be planned and the time is free of busy calendar events and other
+    held blocks. Completion needs neither check. Otherwise the plan notes why the intent waits.
+  - **Adjust** moves the block by R1's `PlanBlockMove` rules and locks it.
+  - **Reject** marks the block rejected. Core remembers the rejection only when `inputs.suggestion_fingerprint`
+    equals its own digest of the work's agreed planning facts.
+  - **Defer** releases the block's slot.
+  - **Supersession.** An earlier held placement in the same register that the action replaced stops holding time.
+  - **Disputes.** When the register is conflicted, the work's accepted and locked blocks at every candidate
+    placement become suggestions, and the plan asks the owner to choose.
+  - **Reminders.** A block that stops holding time loses its reminders in the same transaction.
+  - **Lifecycle.** Acceptance or a move schedules an idea available for planning, and completion marks it explored.
+    Completing a block never completes a task. This is a consequence every replica derives from the planning
+    action, not a lifecycle operation: the replicated lifecycle register keeps the owner's explicit choices.
+  - **Refused** (`invalid_value`): work Core does not hold, a placement outside the planning date's day in the
+    zone, and a move (`change`) that is not on whole minutes.
+- **Suggestion fingerprint** (`lisa-planning-suggestion-v1`). SHA-256, under that purpose, of the canonical JSON
+  object `{"date", "deadline"?, "estimated_minutes"?, "priority"?, "work": {"entity_id", "entity_type"}}`.
+  - `date` is the planning date as `YYYY-MM-DD`. The other facts are the work's register values as they travel.
+  - A fact that is unset, cleared or not agreed is left out. Core remembers no rejection while any of the three
+    registers is in conflict.
+- **Reminder actions.** The action must name Core's reminder and its occurrence (`invalid_value` otherwise). Core's
+  reminder takes the occurrence's canonical outcome:
+  - a closure acknowledges it when any device acknowledged, and dismisses it otherwise;
+  - a snooze defers it to the latest instant, unless Core's reminder is already snoozed to that instant or later,
+    or fired at or after it;
+  - a finished reminder stays as it is.
+  - Acknowledgement never completes the task. The reminder's notifications are resolved and its pending
+    deliveries suppressed.
+  - No snooze policy bound applies yet (M8).
+- **Proposal decisions.** `digest` is the review digest Core issues with the proposal (`lisa-proposal-review-v1`):
+  SHA-256 of the canonical JSON object `{"id", "timing", "title"}`.
+  - `timing` is `{"kind": "timed", "start_ms", "end_ms"?, "zone"?}`, `{"kind": "date", "date"}` or
+    `{"kind": "unknown"}`.
+  - Core refuses (`invalid_value`) a decision whose digest does not match the proposal's current content, whose
+    `revision` is later than Core's, or that accepts a dismissed proposal.
+  - Acceptance means the owner reports the event added to a calendar. Dismissal dismisses. Lisa never writes to a
+    calendar.
+  - Concurrent different decisions conflict on `decision`. Core keeps the one its record reflects when it is a
+    candidate, otherwise the first in display order, until the owner resolves the conflict.
+- **Audit and follow-ups.** Every change is audited under the device. A changed plan records `.planChanged`, which
+  only resynchronizes reminders, and a changed proposal records `.proposalChanged`.
+- **Core's own agenda actions** stay R1-local in M3: Core decides no canonical operation for its plans, reminders or
+  proposals.
+
 ## Verification
 
 - **M2.**
@@ -489,7 +548,8 @@ R2-DEC-11 records why each rule below was chosen.
   - the 32 M2 engine scenarios against the durable Core ledger in place of the simulated Core, plus a preference
     removal that reaches real member replicas;
   - 35 ledger tests;
-  - 26 tests of Core's writer, routing and projection (M3b).
+  - 26 tests of Core's writer, routing and projection (M3b);
+  - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
   and signatures, owner texts and frames, messages, negotiation, trust, authorization and replay identity.
   - `Harness/Fixtures/vectors/generate.py` produced the vectors with Python and the OpenSSL command line,
