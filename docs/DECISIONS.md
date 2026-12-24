@@ -1460,3 +1460,73 @@ Requirement IDs are R2 requirements unless marked R1.
     - the owner harness, 28 PASS on the debug build (logs 130–131);
     - the 35 ledger tests (logs 132–133) and the 33 engine scenarios (logs 134–135), on the final source.
 - **Requirements:** WORK-01, WORK-04, SYNC-06, SCOPE-01 (R1 behaviour kept).
+
+## R2-DEC-14 — M3c1 member authentication and replication checkpoints
+
+- **Origin.**
+  - Plan §4.1 gives each device a random 256-bit credential, with only its SHA-256 verifier at Core. Plan §5.1
+    requires application authentication on the device listener even inside the VPN, gives loopback no authority,
+    and has `POST checkpoints` persist installation acknowledgements but never advance a checkpoint on request
+    receipt. The roster binds each member's TLS client leaves (`transport_leaves`).
+  - M3c1 is the ledger's part. The TLS listener (M3c2) and the `/v2` routes (M3c3) build on it. These choices were
+    made on 2026-12-24. None changes the architecture or adds a dependency.
+  - `docs/SYNC-PROTOCOL.md` ("Member authentication and checkpoints (M3c1)") states them as rules.
+- **Decided.**
+  - **Two proofs.** A device request authenticates with both its device credential and the TLS client leaf its
+    connection proved possession of. Either alone is refused: a copied credential is useless without the private
+    key of a bound leaf, and so is that key without the credential.
+    - The credential is 32 bytes, and its SHA-256 verifier is on record.
+    - The current roster lists its installation as active. A revoked installation is refused as `revoked`.
+    - The SHA-256 of the leaf's SPKI equals one of that installation's bound leaves, compared in constant time.
+    - That binding's `not_after_ms` is later than Core's clock.
+    - Anything else is `unauthenticated`, with a reason that names no secret.
+  - **No other authority.** Loopback, a VPN address or a reverse proxy confers nothing. Such connections present
+    no client leaf, so member routes need Lisa's native TLS listener (M3c2).
+  - **Verifiers.** Core stores SHA-256 of the credential, not a slow password hash. The credential is uniformly
+    random and 256 bits long, so a fast digest suffices, and it is the `credential_verifier` the enrollment request
+    already carries. Core looks up a verifier by value, which reveals nothing about other credentials.
+  - **Admission.** Admission stores the verifier (migration v7, `ledger_member_credentials`) in the transaction that
+    publishes the roster. A verifier or installation that already has one refuses the admission and leaves the
+    roster unchanged; the table's uniqueness and length constraints repeat both checks. A member admitted without a
+    verifier cannot authenticate on the device listener.
+  - **Checkpoints.** Core keeps one report per installation and scope (migration v7, `ledger_checkpoints`): the
+    epoch, the position through which the device durably installed, and when Core received it.
+    - Only an active member reports, for itself, for Core's scope and current epoch, at a position from the epoch
+      start to the head.
+    - A lower report replaces a higher one: a device restored from its own backup really is behind.
+    - Reading changes or a snapshot never records a report.
+    - A revoked member's last report stays as evidence.
+  - **Errors.** `CoreLedgerError` gains `unauthenticated` (HTTP 401), `revoked` (403) and `epochMismatch` (409).
+    M3c3 maps them to the protocol codes `unauthenticated`, `revoked` and `epoch_mismatch`.
+- **Recorded limitations.** These are not faults of this step.
+  - No path issues credentials or leaves yet. Enrollment (M3d) admits them. Credential refresh and leaf renewal
+    (§5.1 `credentials/refresh`, `keys/renew`) need the §6 identity coverage and follow M3d and M3e.
+  - Failed authentication is not counted per source. A 256-bit credential cannot be guessed, and the listener's
+    connection and request limits bound the load.
+  - Every test ledger has one epoch starting at position 0, so the lower bound of a report at a later epoch start
+    is not exercised until M3e creates later epochs. Reports of an earlier epoch remain with their epoch; M3e
+    decides what recovery does with them.
+- **Obligations on later milestones.**
+  - **M3c2.** Request and accept client leaves on the TLS device listener, and give the router the SPKI and
+    validity of the leaf each connection proved possession of. Refuse member routes on plain and reverse-proxy
+    listeners.
+  - **M3c3.** Authenticate every member route with both proofs and map the errors. Record a checkpoint only from
+    `POST checkpoints`, after the device's durable installation.
+  - **M3d.** Admit the enrollment request's `credential_verifier` and leaf pin.
+  - **M3e.** Carry or retire credentials and checkpoints across a new epoch.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`.
+  - `ledger-tests-03/`: 41 tests in 11 suites (logs 136–139). These are the 35 earlier ledger tests and six new
+    tests of authentication and checkpoints, on real Core databases. One test confirms the database and its
+    write-ahead log hold the verifier and never the credential. The first build (log 137) failed on two missing
+    `await`s in the new tests.
+  - `mutations-05/`, logs 140–152: 13 mutations of authentication, admission and checkpoints. Each failed at
+    least one test, and every file was restored byte for byte. Two of them, removing the duplicate and length
+    checks, were refused by the table constraints instead, as an untyped database error.
+  - Before the M3c1 commits (`regression-m3c1-01/run.sh`):
+    - lint (log 153);
+    - the debug build with tests, without warnings (log 154);
+    - the R1 suite, 376 tests in 66 suites (log 155);
+    - the owner harness, 28 PASS on the debug build (logs 156–157);
+    - the 53 authority tests (logs 158–159) and the 33 engine scenarios (logs 160–161), rebuilt on the M3c1
+      source.
+- **Requirements:** TRUST-02, TRUST-04, SYNC-05, API-02, API-03.
