@@ -1,5 +1,5 @@
-// What the server tells the request handler about a caller: the listener a request arrived on and whether the peer is
-// on this machine. The host turns this into its authentication policy.
+// What the server tells the request handler about a caller: the listener a request arrived on, whether the peer is
+// on this machine and the TLS client certificate it presented. The host turns this into its authentication policy.
 
 import LisaAPIContract
 
@@ -9,10 +9,13 @@ public struct APIPeer: Hashable, Sendable {
     public var listener: APIListenerRole
     /// Whether the peer has a loopback address on a listener that is not behind a reverse proxy.
     public var isLocal: Bool
+    /// The certificate the client presented on a TLS listener that requests one, or nil.
+    public var clientLeaf: APIClientLeaf?
 
-    public init(listener: APIListenerRole, isLocal: Bool) {
+    public init(listener: APIListenerRole, isLocal: Bool, clientLeaf: APIClientLeaf? = nil) {
         self.listener = listener
         self.isLocal = isLocal
+        self.clientLeaf = clientLeaf
     }
 }
 
