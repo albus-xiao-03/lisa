@@ -3,6 +3,8 @@
 
 This document covers SEC-01 to SEC-03 and the security parts of API-01, CFG-02 and NOTIFY-06. Design decisions are cited as D-*n* from `docs/DECISIONS.md`.
 
+R2 is in progress. The final section, "R2 protocol contract", covers only what R2 has delivered so far. Every other section describes R1 as built.
+
 ## What is stored, and where
 
 All owner data stays on the authoritative host, inside its data directory. The directory is created with owner-only permissions (`0700`).
@@ -117,3 +119,57 @@ All owner data stays on the authoritative host, inside its data directory. The d
 
 - **Disabling a provider.** Disabling a provider, or removing its configuration, stops new requests to it.
 - **Dry run by default.** Delivery stays dry-run until the owner deliberately enables live mode for a channel (CFG-02). Live mode on a channel without an adapter refuses to start rather than pretending (D-36).
+
+## R2 protocol contract
+
+These properties hold in the M1 contract modules (`LisaCrypto`, `LisaSyncProtocol`, `LisaTrust`). They were checked
+on Linux with synthetic keys and data only. No R2 TLS endpoint, Core service, replica store, Keychain or Secure
+Enclave storage, or device behavior exists yet. The properties of those parts are claimed only when their milestones
+deliver and verify them.
+
+- **One byte form.** Every R2 message is canonical JSON with sorted keys, no floats or nulls, minimal escapes and
+  bounded depth, sizes and counts. Decoders refuse unknown fields and any input that does not re-encode to identical
+  bytes, before any value is used. Malformed input fails with a typed error and no effect.
+- **Signatures.**
+  - All signatures are P-256 ECDSA over SHA-256.
+  - Only the low-s form is accepted. Zero, out-of-range and high-s twins are refused.
+  - Each signature covers a purpose label unique to its message kind, a zero byte, the body length and the body, so
+    a signature made for one purpose cannot verify for another.
+  - A message verifies only with the key its body names.
+- **Enrollment secrets.**
+  - Core keeps only the hash of the 32-byte enrollment token.
+  - Every check of an owner invitation text (format, checksum, origin, pin mode, expiry and Core key fingerprint)
+    runs before anything is sent, so a refused text discloses no token.
+  - The re-anchor text grants no membership and changes no TLS pin.
+- **Pairing.**
+  - Each party commits to its signing, transport, export and one-attempt agreement keys before revealing them.
+  - Both approvals sign the exact transcript, and both screens show the same eight-digit comparison code.
+  - Each approval proves possession of the party's export key: an HMAC under a key derived by ECDH with the peer's
+    one-attempt challenge key.
+  - A key, contribution or nonce shared between the two parties is refused as reflection.
+- **Trust.**
+  - Trust starts only from the Core key pinned in the owner text and advances only through Core-signed rosters.
+  - Refused rosters include those that:
+    - go back in version, policy or position;
+    - differ at an already held version;
+    - change Core's key without old-and-new continuity;
+    - drop a member without revocation, move an installation to another device or revive a revoked member;
+    - change epoch without a signed recovery head continuing the lineage;
+    - start a new epoch with any key but Core's current one, so a retired Core key cannot take over after a
+      restore;
+    - carry a recovery head signed by another key, or a different head for an already held confirmation.
+  - Names, hosts and labels are compared byte for byte, never by Unicode equivalence.
+  - Cached trust older than 30 days, or than the roster's own limit, blocks new data sessions, and so does a clock
+    more than five minutes before the roster's issue time.
+- **Sessions.**
+  - Negotiation never falls back below protocol 2. A missing required feature on either side ends it.
+  - A nearby session needs fresh trust, both members active, the peer's TLS leaf bound to its roster entry, and
+    greetings signed with roster-bound keys over both challenges, both trust summaries and the exporter of that exact
+    connection.
+- **Replay.** An operation ID and a writer position are each bound to the first body digest seen. Any different
+  reuse is an identity conflict.
+- **Harness.**
+  - `lisa-verify` uses synthetic data only, and in fixture mode it opens no network connection.
+  - It refuses protected, unknown and changed targets, records every action's intent before acting, and never
+    retries an uncertain action without the owner's explicit acceptance.
+  - Its exports contain allowlisted fields only and are refused if they contain anything resembling a secret.
