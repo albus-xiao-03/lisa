@@ -11,8 +11,10 @@ import LisaSyncProtocol
 
 /// A committed change to canonical state, projected into Core's domain records inside the deciding transaction.
 public enum LedgerEffect: Hashable, Sendable {
-    /// The entity's merged state after an accepted operation, with its state before (nil for a new entity).
-    case entity(key: EntityKey, revision: Int64, state: EntityState, previous: EntityState?, operation: OperationID)
+    /// The entity's merged state after an accepted operation, with its state before (nil for a new entity) and the
+    /// operation itself, whose payload carries facts the state does not keep, such as a planning action's reviewed
+    /// placement.
+    case entity(key: EntityKey, revision: Int64, state: EntityState, previous: EntityState?, operation: MergeOperation)
     /// The entity was deleted by a committed decision.
     case tombstone(key: EntityKey, deletion: OperationID)
 }
@@ -108,7 +110,7 @@ extension CoreLedger {
                                 .map(\.reference)
                             effect = .entity(
                                 key: target, revision: revision, state: reduction.state, previous: entity?.state,
-                                operation: body.operationID)
+                                operation: merge)
                         }
                     }
                 }
