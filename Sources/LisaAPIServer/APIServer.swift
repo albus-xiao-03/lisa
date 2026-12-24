@@ -140,8 +140,8 @@ public final class APIServer: Sendable {
 
     private func bind(_ listener: APIListenerConfiguration) async throws -> Listener {
         let address = try SocketAddress(ipAddress: listener.address, port: listener.port)
-        let tls: NIOSSLContext? =
-            if case .tls(let identity) = listener.transport { identity.context } else { nil }
+        let tls: APIServerTLS? =
+            if case .tls(let identity) = listener.transport { identity } else { nil }
         let decoderLimits = limits.decoderLimits
         let timeouts = ConnectionDeadlineHandler.Timeouts(
             firstRequest: TimeAmount(limits.firstRequestTimeout), keepAlive: TimeAmount(limits.keepAliveTimeout),
@@ -152,7 +152,7 @@ public final class APIServer: Sendable {
             .bind(to: address) { channel in
                 channel.eventLoop.makeCompletedFuture {
                     let pipeline = channel.pipeline.syncOperations
-                    if let tls { try pipeline.addHandler(NIOSSLServerHandler(context: tls)) }
+                    if let tls { try pipeline.addHandler(tls.makeHandler()) }
                     try pipeline.configureHTTPServerPipeline(
                         withPipeliningAssistance: true, withErrorHandling: false, withOutboundHeaderValidation: true,
                         withEncoderConfiguration: HTTPResponseEncoder.Configuration(),
@@ -198,7 +198,13 @@ public final class APIServer: Sendable {
         let peer = APIPeer(
             listener: configuration.role,
             isLocal: configuration.peersMayBeLocal && PeerAddress.isLoopback(channel.remoteAddress))
-        let session = APIConnection(peer: peer, limits: limits, handler: handler)
+        let clientLeaf: (@Sendable () async -> APIClientLeaf?)? =
+            if case .tls(let identity) = configuration.transport, identity.clientCertificates == .requested {
+                { await Self.clientLeaf(of: channel) }
+            } else {
+                nil
+            }
+        let session = APIConnection(peer: peer, limits: limits, handler: handler, clientLeaf: clientLeaf)
         do {
             try await connection.executeThenClose { inbound, outbound in
                 try await session.serve(inbound: inbound, outbound: outbound)
@@ -206,6 +212,17 @@ public final class APIServer: Sendable {
         } catch {
             logger.debug("api connection ended", ["error": .public(Self.errorClass(error))])
         }
+    }
+
+    /// The certificate the client of `channel` presented, once its handshake has completed. Renegotiation is off, so
+    /// it cannot change during the connection.
+    static func clientLeaf(of channel: any Channel) async -> APIClientLeaf? {
+        guard let certificate = try? await channel.nioSSL_peerCertificate().get() else { return nil }
+        // The handshake already parsed this key to verify the client's signature, so it can be encoded.
+        guard let spki = try? certificate.extractPublicKey().toSPKIBytes() else { return nil }
+        return APIClientLeaf(
+            subjectPublicKeyInfo: spki, notValidBefore: Int64(certificate.notValidBefore),
+            notValidAfter: Int64(certificate.notValidAfter))
     }
 
     // MARK: - Validation and errors
