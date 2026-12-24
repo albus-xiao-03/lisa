@@ -1222,3 +1222,119 @@ Requirement IDs are R2 requirements unless marked R1.
 
   No mutation checks were run for the four review fixes.
 - **Requirements:** SYNC-02, SYNC-03, SYNC-05–07, TRUST-03, CORE-06.
+
+## R2-DEC-12 — M3b Core writer, routing and projection
+
+- **Origin.**
+  - These choices fill details that plan §3.3 step 3 and §3.4 leave to the implementation. They were made on
+    2026-12-24 while building Core's writer and `LisaCoreDomain` (M3b).
+  - None changes the architecture or a dependency. Four were found in review before the M3b commits.
+  - `docs/SYNC-PROTOCOL.md` ("Core's own changes and the domain projection (M3b)") states them as rules.
+- **Decided.**
+  - **Scope.**
+    - M3b covers Core's own operations, the routing of R1 task, idea, capture and preference writes, the
+      projection of devices' work on those four types, and durable follow-ups.
+    - Devices' plan-block, reminder and proposal actions, which feed R1's agenda and review effects (plan §7 inputs,
+      §8 suppression), move to a new step, M3b2.
+  - **Core's writer.**
+    - Core writes under a random origin fixed for the dataset and absent from every roster (migration v6,
+      `ledger_core_writer`).
+    - `CoreLedger.create` and `open` each start a new incarnation that records its predecessor and the
+      predecessor's last sequence. A ledger is opened once per process.
+  - **One transaction.**
+    - `CoreLedger.coreWrite` runs a service's write and Core's decisions on it in one `ledgerWrite` transaction.
+    - The whole transaction rolls back, domain write included, when Core's change would be rejected, would have no
+      effect (a deleted item), holds a value that cannot travel (`coreWriteRefused`), or arrives while admission is
+      closed (`admissionClosed`).
+    - `LedgerRecordStore` maps these errors to R1 errors. Closed admission and an unavailable signer become
+      `StoreError.unavailable`. A refusal becomes `DomainError.invalidValue`.
+  - **Core's operations are not projected.** The domain write that caused them is their projection. Only devices'
+    operations pass `CoreDomainEffects.admits` and `apply`.
+  - **Dependencies of Core's operations** are informational, since Core decides at once against everything
+    current. They are, in order, creations, named operations and observed versions, cut at the immediate-edge
+    bound (32).
+  - **Routing.**
+    - Only changed fields travel. An update observes every current candidate of the fields it sets.
+    - Task status uses terminals and an explicit reopen of every effective terminal. The active states use the
+      status register.
+    - Tag changes are additions and removals that name the additions they remove, at most 64 per removal.
+    - A saved capture never changes.
+    - Preferences replicate only for device-writable keys, and only with an effective value.
+  - **Wire bounds.**
+    - A title or summary travels as its longest whole-character prefix within 512 bytes.
+    - Other content over its bound is refused, never silently cut: notes 16 KiB, an idea's original text and a
+      capture's text 48 KiB, URLs 2 KiB, at most 32 tags of 1–64 bytes.
+  - **Projection.**
+    - Only changed registers are written.
+    - A conflicted register keeps Core's value when it is a candidate. That choice carries no authority.
+    - A device's edits count as the owner's corrections.
+    - A shared text or link capture also becomes R1's news item.
+    - A deletion is audited under `.pairedDevice(<installation>)`. Each deleted item has its own deletion
+      operation; deleting one item deletes no other.
+  - **Follow-ups.**
+    - Follow-ups are stored in `ledger_followups` (migration v6) in the deciding transaction and done at least once.
+    - A read deduplicates them. Payloads that no longer decode are counted and dropped on completion.
+  - **Found in review, before the M3b commits.**
+    1. **Deleting a synced preference.**
+       - *The fault.* The first version refused the deletion. That broke R1's requirement that the owner can
+         inspect, edit and delete preferences (R1 MEM-01 and DATA-05).
+       - *Why not reset to a default.* Schema 1 has no verb that clears a preference. Setting the configured
+         default instead cannot always be expressed: `ideas.explorationPerWeek` maps to a rounded budget, and
+         `reminders.channels` cannot be empty.
+       - *The fix.* Core publishes the preference's empty state as an ordinary entity record, without an
+         operation. It removes the earlier values from the change log and retires the signed content of the
+         operations that set them (R2-SYNC-07).
+       - *A failed first attempt.* The protocol's `removal` record was tried first. The replica-level test showed
+         that members then showed their own earlier accepted value again. A replica overlays accepted work until
+         its base for the item reaches the decision (M2 rule), and a removal leaves no base. The empty state
+         moves the base past every earlier decision.
+       - *Later sets.* A set decided after the removal sets the value again, even one a device made before it
+         learned of the removal. A cleared preference is a setting returned to its default, not a deleted item,
+         so "deletion wins" does not apply.
+    2. **Channel choices.**
+       - *The fault.* `reminders.channels` sets the host-wide `notifications.enabled`, so a device could turn on
+         notifications that the host's configuration turns off.
+       - *The fix.* Core rejects a device's channel choice as `invalid_value` when it names notifications while the
+         configuration turns them off, or email while Core's administration turns it off. The `ProjectionAllowlist`
+         contract and plan §3.3 ("Channel choices cannot enable a global channel") require this.
+       - *Consequence.* `DomainProjection` now takes the host's configured owner settings.
+    3. **Whole display text.**
+       - *The fault.* The projection compared candidates with Core's whole text, while the register holds its
+         512-byte prefix. A device re-saving the title it showed, or a conflict, could replace Core's whole title
+         or summary with the prefix.
+       - *The fix.* A candidate equal to the prefix of Core's text keeps the whole text.
+    4. **No projection failure on Core's own values** (the R2-DEC-11 obligation). Core's current deadline or
+       preference value is converted to the wire only to find it among the candidates. A value that cannot travel
+       is no longer an error, so it cannot block later releases.
+  - **Recorded differences and limitations.** These are not faults of this step.
+    - A device may set an estimate up to the schema-1 bound of 10,080 minutes. R1's own commands keep 1–1,440.
+      Core stores the device's value as given.
+    - Appended notes (`add_note`) stay in the canonical state but are not projected into R1's notes text.
+    - An idea that arrives before its capture is not linked from the capture (`resultingIdeaID`).
+    - Content over the wire bounds waits for artifacts, which come in a later milestone.
+    - Suppression of escalation for conflicted fields belongs to §8 (M8).
+- **Obligations on later milestones.**
+  - **M3c.**
+    - Compose the host's services over `LedgerRecordStore`.
+    - Open the ledger once per process with `DomainProjection(configured:)` from the host's configuration.
+    - Run a consumer that propagates `CoreFollowUps` as R1 propagates `DomainChange`, then completes them.
+  - **M3f.**
+    - The v1 legacy path applies the channel rule and the preference removal.
+    - Existing R1 records get canonical states before routing applies. Changing a record that has none is refused
+      as corrupt.
+  - **M3b2.** Devices' plan-block, reminder and proposal actions.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`.
+  - `authority-tests-03/`: 26 tests in 4 suites (logs 67–68). The first version, `authority-tests-01/`, passed 22
+    (logs 32–33 and 45–46).
+  - `ledger-engine-tests-03/`: 33 tests, the 32 engine scenarios plus the preference removal on real member
+    replicas (logs 69–70). The `removal`-record attempt failed that test (`ledger-engine-tests-02/`, log 54).
+  - `ledger-tests-02/`: 35 ledger tests (logs 71–72).
+  - Mutation checks: seven on the first version (`mutations-01/`, logs 38–44) and seven on the review fixes
+    (`mutations-02/`, logs 59–65). Every mutation failed at least one test, and every file was restored byte for
+    byte.
+  - Before the M3b commits:
+    - lint (log 66);
+    - the debug build with tests, without warnings (log 73);
+    - the R1 suite, 376 tests in 66 suites (log 74);
+    - the owner harness, 28 PASS on the debug build (log 75).
+- **Requirements:** SYNC-01, SYNC-03, SYNC-06, SYNC-07, TRUST-05, ARCH-02, SCOPE-01 (R1 behaviour kept).
