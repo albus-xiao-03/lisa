@@ -1,0 +1,278 @@
+<!-- The R2 shared data and replication contract as implemented in LisaCrypto, LisaSyncProtocol and LisaTrust. -->
+# Lisa R2 — Sync protocol contract
+
+> **Status (M1).** This document describes the contract layer that milestone M1 delivers: codecs, the message
+> catalogue, signatures, limits, typed errors, negotiation and the trust decisions. These parts are implemented and
+> verified on Linux (see "Verification" below). Nothing here sends or stores anything yet. Replica storage and
+> reducers arrive in M2. The Core ledger and HTTPS endpoints arrive in M3. The nearby transport arrives in M6. Until
+> then, a feature name in this document is vocabulary, not a running service. The governing texts are `specs/R2.md`,
+> `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
+
+## Modules
+
+| Module | Holds | Depends on |
+|---|---|---|
+| `LisaCrypto` | P-256 public keys as 91-byte uncompressed SubjectPublicKeyInfo; low-s ECDSA signatures; signing and agreement key handles; domain separation; the enrollment token hash; HMAC key confirmation | swift-crypto |
+| `LisaSyncProtocol` | Canonical JSON and base64url; identifiers; limits; typed errors; negotiation; every wire message; owner text; pairing frames and transcripts | Foundation, `LisaTime`, `LisaCrypto` |
+| `LisaTrust` | Pure decisions over verified Core-signed state: roster installation and rollback refusal, freshness, nearby admission and greetings, Core statement and member verification, enrollment preflight and pins, replay identity | `LisaSyncProtocol`, `LisaCrypto` |
+
+None of these modules opens a socket, touches a store or imports an Apple-only framework. Platform key storage plugs
+in through `P256SigningKeyHandle` and `P256AgreementKeyHandle`. Each decision takes the current time as an explicit
+argument.
+
+## Encoding
+
+**Canonical JSON** is the only wire and signing encoding.
+- UTF-8 without a byte-order mark and without whitespace.
+- Object keys are ASCII names matching `[a-z][a-z0-9_]*`, 1–64 bytes. They are sorted bytewise, with no duplicates.
+- Integers are decimal without leading zeros or `-0`, within ±(2^53−1). Floats, exponents and `null` are refused.
+- Strings use minimal escapes: `\"`, `\\`, `\b`, `\t`, `\n`, `\f` and `\r`. Other control characters use `\u00xx`
+  with lower-case hex. Every other character, including `/`, DEL and non-ASCII, is written raw. Invalid UTF-8,
+  overlong forms and encoded surrogates are refused.
+- Nesting depth is at most 32. Each message also bounds total bytes, string bytes, array elements and object fields.
+- A decoder refuses unknown fields, missing fields and wrong types. It also requires that re-encoding the decoded
+  message reproduces the input exactly. A message therefore has exactly one byte form.
+
+**Values.**
+- Binary values are unpadded base64url with zero trailing bits.
+- Identifiers are 16 random bytes (22 characters).
+- Digests are 32 bytes (43 characters).
+- Key identifiers are the SHA-256 of the SPKI DER, as 64 lower-case hexadecimal digits.
+- Public keys are the SPKI DER in base64url. Only uncompressed P-256 points on the curve are accepted.
+- Instants are UTC milliseconds. Log positions are non-negative integers.
+- A dot is (origin installation, writer incarnation, sequence ≥ 1).
+
+## Signatures and digests
+
+ECDSA P-256 with SHA-256. Signatures are 64 raw bytes r‖s with s in the lower half of the group order. A high-s twin
+is refused, and so are r or s equal to zero or at least the order.
+
+The signing input is the purpose label in ASCII, a zero byte, the body length as a 64-bit big-endian integer, then
+the canonical body. A signed message is the canonical object `{"body": …, "sig": …}`. Verifying with a key other
+than the one the body's `key_id` names fails with `unknown_key` before any signature arithmetic.
+
+| Purpose label | Used for |
+|---|---|
+| `lisa-operation-v1`, `lisa-writer-link-v1` | Member operations and writer incarnation links |
+| `lisa-receipt-v1`, `lisa-dependency-wait-v1`, `lisa-batch-v1` | Core decisions, waits and change-batch headers |
+| `lisa-final-non-application-v1` | Core's §3.4 final non-application proof |
+| `lisa-roster-v1`, `lisa-signer-continuity-v1`, `lisa-recovery-head-v1`, `lisa-tls-anchors-v1`, `lisa-assignment-v1` | Core trust statements and assignments |
+| `lisa-greeting-initiator-v1`, `lisa-greeting-responder-v1` | Nearby session greetings |
+| `lisa-enrollment-request-v1`, `-result-v1`, `-pending-v1`, `-query-v1`, `lisa-bootstrap-challenge-v1` | Enrollment |
+| `lisa-introduction-v1`, `lisa-pairing-confirmation-v1` | Dynamic Picture pairing signatures |
+
+A purpose label is ASCII `lisa-`, a name of lower-case letters, digits and single hyphens, `-v` and a decimal
+version without leading zeros, at most 64 bytes. The check works on the label's bytes; a label without a name or a
+version is refused.
+
+Digests use the same separation and then SHA-256:
+
+| Digest | Purpose label | Input |
+|---|---|---|
+| Payload digest | `lisa-payload-v1` | Canonical payload |
+| Operation body digest | `lisa-operation-body-v1` | Canonical operation body |
+| Roster digest | `lisa-roster-digest-v1` | Canonical roster body |
+| Enrollment request digest | `lisa-enrollment-request-digest-v1` | Whole signed request bytes |
+| Batch records digest | `lisa-batch-records-v1` | Canonical record array |
+| Pairing commitment and transcript | `lisa-pairing-commitment-v1`, `lisa-pairing-transcript-v1` | Canonical commitment and transcript bodies |
+| Comparison code | `lisa-pairing-comparison-v1` | Transcript digest. The first 8 bytes, big-endian, modulo 10^8, as eight digits. |
+| Listener tag | `lisa-pairing-listener-v1` | Session ID ‖ frame number. First 8 bytes. |
+| Manual rendezvous | `lisa-manual-rendezvous-v1` | Rendezvous and key commitment |
+
+Two inputs are fixed outside this scheme:
+- **Enrollment token hash** (plan §4.2): SHA-256 of ASCII `lisa-enroll-token-v1`, a zero byte, then the 32 token
+  bytes. There is no length field. Core stores only this hash.
+- **Export-key possession**: `lisa-export-possession-v1` is HKDF-SHA256 info, not a signature purpose.
+
+## Versions, features and downgrade
+
+- **Protocol.** This build speaks wire protocol 2 and nothing below it.
+  - A peer offering a lower protocol is refused with `downgrade_refused`.
+  - When Core's capabilities document lists several protocols, a member negotiates protocol 2 if it is listed.
+    Otherwise it takes Core's highest, so the refusal names the real reason.
+  - Protocol 1 is the frozen legacy HTTP API, which never negotiates into protocol 2.
+- **Operation schema.** Schema 1. Peers agree on the highest common schema, or refuse with `unsupported_schema`.
+- **Features.** Protocol 2 defines nine versioned feature names (`ProtocolFeature.defined`): `operations.1`,
+  `receipts.1`, `changes.1`, `snapshots.1`, `artifacts.1`, `final_non_application.1`, `trust_refresh.1`, `relay.1`
+  and `assignments.1`.
+  - Features are negotiated separately from the protocol version.
+  - Defining a feature is not serving it. An endpoint builds its offer with `FeatureOffer.local(supported:required:)`
+    from the subsystems it actually runs. A name protocol 2 does not define is refused.
+  - A peer's unknown optional feature is ignored. A missing required feature on either side ends negotiation with
+    `unsupported_feature`, and callers do not retry in a loop.
+  - At M1 no subsystem serves any feature yet. Each feature becomes advertisable at the milestone that delivers it.
+- **Versioned texts.** Owner texts (`lisa-pair:4:`, `lisa-reanchor:2:`), picture frames (`lisa-frame:1:`) and
+  transcripts carry their own version. An unknown version is refused before any effect.
+
+Versioning for stored data is settled at M1, before any store exists:
+- Every stored or signed form is one of the canonical messages above.
+- An unknown field is a refusal, never something to ignore.
+- A new incompatible form needs a new protocol, schema, feature or text version.
+
+## Limits
+
+| Limit | Default |
+|---|---|
+| Enrolled active devices per dataset | 10 |
+| Operations per batch / batch bytes | 100 / 512 KiB |
+| Operation payload / whole operation | 64 KiB / 96 KiB |
+| Nearby frame | 1 MiB |
+| JSON depth / immediate dependencies | 32 / 32 |
+| Owner text / pairing frame text | 4 KiB / 1 KiB |
+| Cached roster age for new data sessions | 30 days, or less if the roster says so |
+
+Limits are configurable through `ProtocolLimits`. Inputs are refused as soon as a bound is exceeded, before any
+effect.
+
+## Typed errors
+
+Every refusal is a `ProtocolError` with a stable code:
+
+| Kind | Codes |
+|---|---|
+| Malformed input | `malformed_json`, `malformed_base64`, `unknown_field`, `missing_field`, `wrong_type`, `invalid_value`, `limit_exceeded` |
+| Versions and features | `unsupported_protocol`, `unsupported_schema`, `unsupported_feature`, `downgrade_refused` |
+| Keys and integrity | `invalid_key`, `invalid_signature`, `unknown_key`, `digest_mismatch`, `checksum_mismatch` |
+| Bindings and time | `dataset_mismatch`, `epoch_mismatch`, `binding_mismatch`, `expired`, `not_yet_valid`, `replayed` |
+| Trust | `rollback`, `divergent_version`, `revoked`, `stale_trust`, `not_a_member`, `unauthenticated`, `forbidden` |
+| State | `identity_conflict`, `dependency_missing`, `conflict` |
+| Capacity | `throttled`, `insufficient_storage`, `temporarily_unavailable` |
+
+Each code also maps to an HTTP status for the Core API.
+
+## Message catalogue
+
+Field lists are exact. Fields marked `?` are optional and present only when meaningful.
+
+| Message | Signer | Fields |
+|---|---|---|
+| Operation | Origin member | audit_ms, dataset, dependencies[{digest, operation}], entity_id, entity_type, incarnation, key_id, observed[{field, versions}], operation_id, origin, payload, payload_digest, policy, protocol, recovery_head{confirmation, epoch}, schema, sequence, verb |
+| Writer link | Member | dataset, incarnation, installation, key_id, started_ms, predecessor?, predecessor_last_sequence? |
+| Receipt | Core | dataset, epoch, issued_ms, key_id, operation_digest, operation_id, outcome (`accepted`, `accepted_with_conflict`, `rejected`), position, conflicts?, reason?, remedy? |
+| Dependency wait | Core | dataset, epoch, key_id, missing, observed_ms, operation_digest, operation_id |
+| Change batch | Core (header) | header{after, count, cut, dataset, epoch, issued_ms, key_id, records_digest, scope, through}, records |
+| Final non-application lookup | — | body_digest, challenge, dataset, epoch, head_confirmation, incarnation, operation_id, origin, origin_key_id, revocation{roster_digest, roster_version}, sequence |
+| Final non-application proof | Core | The lookup's fields plus covered_position, effective_position, issued_ms, key_id, requester |
+| Roster | Core | capabilities, core{export_key, origin, signing_keys, tls_pins}, dataset, epoch, head_confirmation, issued_ms, key_id, max_age_s, members, policy, position, version |
+| Roster member | — | capabilities, class, device, installation, name, signing_keys[{from, key, until?}], status, transport_leaves[{not_after_ms, spki_sha256}], export_key?, revoked_at? |
+| Signer continuity | Old and new Core keys | body{dataset, effective_position, epoch, issued_ms, new_key, old_key_id}, new_sig, old_sig |
+| Recovery head | Core | ancestors, confirmation, dataset, epoch, issued_ms, key_id, replay_manifest_digest, roster_digest, roster_version, superseded |
+| Trust update | — | continuity (at most 8), roster, recovery_head? |
+| Trust refresh acknowledgement | — | outcome, roster_digest, roster_version |
+| TLS anchors | Core | ca_digest, certificates, expires_ms, issued_ms, key_id, leaf_pins, origin |
+| Assignment | Core | assignment, dataset, device, epoch, expires_ms, fire_ms, generation, interruption, issued_ms, key_id, occurrence, subject_id, subject_type |
+| Capabilities | — | dataset, epoch, features, head_confirmation, head_position, legacy, limits{batch_bytes, batch_operations, payload_bytes}, protocols, readiness, required_features, schemas |
+| Nearby hello | — | dataset, features, installation, nonce, protocol, required_features, role, schemas, trust{epoch, head_confirmation, head_position, roster_digest, roster_version} |
+| Greeting | Member | dataset, exporter, features, key_id, protocol, receiver, receiver_nonce, receiver_trust, role, sender, sender_nonce, sender_trust, sent_ms |
+| Bootstrap challenge | Core | challenge, dataset, enrollment_id, expires_ms, key_id, nonce |
+| Enrollment request | Enrolling device | attempt, certificate_sha256, class, credential_verifier, dataset, export_key, incarnation, installation, issuer, leaf_pin, mode, name, proof, requested_ms, signing_key, transport_key, ca_digest? |
+| Enrollment proof | — | kind `bootstrap` {challenge, token}, or kind `introduction` {display_confirmation, introduction, scanner_confirmation} |
+| Enrollment result | Core | attempt, capabilities, certificate_sha256, dataset, device, epoch, export_key_id, installation, issued_ms, key_id, request_digest, roster_digest, roster_version, signing_key_id, transport_key_id |
+| Enrollment pending | Core | attempt, dataset, deadline_ms, epoch, issued_ms, key_id, pending_version, request_digest, state (`waiting_for_owner_approval`) |
+| Enrollment query | Enrolling device | attempt, challenge, key_id, query, request_digest |
+| Pairing frame (`lisa-frame:1:`) | — | challenge, ephemeral_key_sha256, expires_ms, frame, purpose, role, session, v |
+| Pairing party | — | agreement_key, class, contribution, export_key, name, nonce, role, signing_key, transport_key |
+| Pairing transcript | — | challenge, core{core_key, leaf_pins, mode, origin, ca_digest?}, dataset, display, display_commitment, ephemeral_key_sha256, expires_ms, exporter, presenter, presenter_epoch, scanner, scanner_commitment, session, v |
+| Pairing confirmation | Party's operation and transport keys | export_proof, op_sig, role, session, transcript_digest, transport_sig |
+| Introduction | Presenter | candidate_class, candidate_export_key, candidate_name, candidate_signing_key, candidate_transport_key, confirmed_ms, dataset, epoch, expires_ms, key_id, presenter, scope, session, transcript_digest, delegation_policy? |
+
+The operation catalogue (schema 1) lists 30 entity-verb pairs, each with a payload schema:
+- task: create, update, set_status, complete, cancel, reopen, delete, add_note
+- idea: create, update, set_lifecycle, add_tag, remove_tag, add_note, delete
+- capture: create, delete
+- preference: set
+- plan_block: accept, adjust, lock, reject, defer, complete
+- reminder: acknowledge, dismiss, snooze
+- proposal: accept, dismiss
+- conflict: resolve
+
+Devices may write only the preference keys in `ProjectionAllowlist.deviceWritablePreferenceKeys`. Core-administered
+keys never travel as device operations.
+
+## Owner texts and pairing
+
+- **`lisa-pair:4:<object>:<checksum>`.** Printable ASCII, at most 4 KiB.
+  - The object is base64url canonical JSON. The checksum is the first 8 hex digits of SHA-256(prefix ‖ object).
+  - The text carries the origin, pin or CA mode, leaf pin, CA digest, dataset, enrollment ID, intended name and
+    class, expiry, the 32-byte token and Core's key with its full fingerprint.
+  - A fingerprint without its key is refused.
+  - Origins are `https://` with a lower-case DNS name, a canonical dotted IPv4 address or a bracketed RFC 5952 IPv6
+    address, and an optional port without leading zeros.
+  - Every check runs before anything is sent, so a refused text discloses no token.
+- **`lisa-reanchor:2:`.** Re-anchors after loss of Core's signing key. It grants no membership and changes no TLS
+  pin.
+- **Dynamic Picture.**
+  - Frames carry only the version, purpose, display role, session, an increasing frame number, a one-use challenge,
+    the expiry and the SHA-256 of the attempt's ephemeral key.
+  - Each party commits to its signing, transport, export and one-attempt agreement keys and a 32-byte contribution
+    before revealing them.
+  - The transcript binds both parties, both commitments, the intended Core descriptor, the dataset and presenter
+    epoch, the expiry and the TLS exporter. Both screens show its eight-digit comparison code.
+  - Each party approves the exact transcript with both its operation key and its transport key. The approval
+    includes an export-key possession proof: HMAC-SHA256 of the transcript digest under HKDF-SHA256(ECDH(export key,
+    peer's challenge key), salt = session, info = `lisa-export-possession-v1` ‖ 0 ‖ role). Core checks the
+    signatures. The peer checks the proof with its challenge key.
+  - Any key shared between the parties is refused as reflection.
+
+## Trust decisions (LisaTrust)
+
+- **First trust** (`TrustEvaluator.establish`).
+  - Starts from the Core key the owner text pinned or the pairing transcript confirmed.
+  - The roster must be for the dataset and signed by a key that continues the anchor. Keys before the anchor are
+    not trusted.
+  - A roster that names a confirmed recovery head must bring that head.
+- **Updates** (`TrustEvaluator.evaluate`) install, report "current", or refuse:
+  - a lower version, policy or in-epoch position (`rollback`);
+  - a different roster with a held version (`divergent_version`);
+  - another dataset;
+  - an unproven signer change (`unknown_key`);
+  - a member that disappears without revocation (`binding_mismatch`);
+  - an installation that changes device (`identity_conflict`);
+  - a revoked member that reappears;
+  - a new epoch without a signed recovery head continuing the lineage (`epoch_mismatch`).
+- **Core signers.**
+  - A roster is signed by the Core key whose validity covers the roster's position. The key must be held already,
+    or be the anchor, or be introduced by a continuity statement that both the old and the new key signed and whose
+    positions the roster's history records.
+  - Within the held epoch positions only move forward, so a key retired before the held position cannot sign.
+  - A new epoch may rewind positions, so its roster must also be signed by the history's open (current) key. A
+    retired key never signs a new epoch. Core therefore starts a new epoch at or after its current key's first
+    position, and never during an announced rotation.
+  - A continuity statement must come from an epoch of the installed lineage: the roster's epoch, the held epoch, or
+    an epoch the recovery head continues or supersedes (`epoch_mismatch`).
+- **Recovery heads.**
+  - A head must be for the roster's dataset, epoch and confirmation. It names this roster or an earlier version,
+    with the digest this replica verified for that version when it holds one.
+  - A head is signed by its roster's signer. When Core rotates its signing key, it re-issues the current head under
+    the new key with the same lineage and replay manifest, and serves it with every roster.
+  - A held head forwarded again byte for byte is kept. Another head for the same confirmation must repeat the held
+    head's lineage and replay manifest (`divergent_version`).
+- **Freshness.** A roster is usable for new data sessions for min(30 days, its own maximum age) from issue. A clock
+  earlier than issue minus 5 minutes is unreliable.
+- **Nearby admission.** A data session needs:
+  - fresh trust and opposite roles;
+  - no reflected installation or nonce;
+  - both members active;
+  - a bound, unexpired TLS leaf;
+  - negotiated features;
+  - a signed greeting within 10 minutes that binds both nonces, the exporter and both trust summaries.
+  Peers with different roster versions get a trust-refresh-only session when both support `trust_refresh.1`.
+- **Core statements.** Receipts, waits, batches, assignments, TLS anchors and final non-application proofs verify
+  against Core's key at the stated position. The proof must match the held delete, the outstanding challenge, the
+  current epoch and the verified revocation reference.
+- **Replay identity.** An operation ID and a dot are each bound to the first body digest. An identical replay is a
+  duplicate. Any other reuse is `identity_conflict` (L05).
+
+## Verification
+
+- **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
+  and signatures, owner texts and frames, messages, negotiation, trust, authorization and replay identity.
+  - `Harness/Fixtures/vectors/generate.py` produced the vectors with Python and the OpenSSL command line,
+    independently of the Swift code.
+  - Case M1-XC verifies Swift-signed operations and receipts with OpenSSL.
+  - The S-24 cases check the harness itself.
+  - See `Harness/README.md`.
+- **Temporary contract tests.** The contract tests used during development are temporary files under `.tmp/r2/`,
+  as `CONSTRICTION.md` requires.
+- **Results.** Outcomes and evidence locations are recorded in `docs/VERIFICATION-SCENARIOS.md` and
+  `docs/REQUIREMENTS-MATRIX.md`.
