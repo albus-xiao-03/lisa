@@ -17,7 +17,7 @@ public struct Migration: Hashable, Sendable {
 
 /// Lisa's migrations, oldest first.
 public enum Migrations {
-    public static let all: [Migration] = [version1, version2, version3, version4, version5]
+    public static let all: [Migration] = [version1, version2, version3, version4, version5, version6]
 
     /// The newest schema version this build understands.
     public static var latestVersion: Int { all.map(\.version).max() ?? 0 }
@@ -283,6 +283,34 @@ public enum Migrations {
                 operation_id BLOB,
                 recorded_digest BLOB,
                 observed_digest BLOB
+            ) STRICT
+            """,
+        ])
+
+    /// Core's own writer and its durable follow-ups (R2 plan §3.2, §3.3): Core writes its own changes as signed
+    /// operations under a Core origin that is never a roster member, with a new writer incarnation at every start so
+    /// no dot is reused after a restore. Follow-ups are the recomputation work a decision leaves for the application,
+    /// recorded in the deciding transaction.
+    static let version6 = Migration(
+        version: 6, summary: "R2 Core writer and follow-ups",
+        statements: [
+            """
+            CREATE TABLE ledger_core_writer (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                origin BLOB NOT NULL,
+                incarnation BLOB NOT NULL,
+                sequence INTEGER NOT NULL CHECK (sequence >= 0),
+                predecessor BLOB,
+                predecessor_last_sequence INTEGER,
+                started_ms INTEGER NOT NULL,
+                CHECK ((predecessor IS NULL) = (predecessor_last_sequence IS NULL))
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_followups (
+                id INTEGER PRIMARY KEY,
+                payload BLOB NOT NULL,
+                created_ms INTEGER NOT NULL
             ) STRICT
             """,
         ])
