@@ -1,0 +1,62 @@
+// Purpose labels for every signed or hashed R2 object (R2 plan §3.2). Each label is unique to one object kind and
+// version, so a signature or digest made for one purpose never verifies for another.
+
+import LisaCrypto
+
+extension SigningPurpose {
+    /// Origin signature over an operation body.
+    public static let operation = SigningPurpose(fixed: "lisa-operation-v1")
+    /// Replay identity: the digest of the canonical operation body, independent of signature bytes.
+    public static let operationBody = SigningPurpose(fixed: "lisa-operation-body-v1")
+    /// The digest of an operation's canonical payload.
+    public static let payload = SigningPurpose(fixed: "lisa-payload-v1")
+    /// A writer incarnation's link to its predecessor, signed with the installation key.
+    public static let writerLink = SigningPurpose(fixed: "lisa-writer-link-v1")
+    /// Core's final decision receipt.
+    public static let receipt = SigningPurpose(fixed: "lisa-receipt-v1")
+    /// Core's non-final report that an operation waits for dependencies.
+    public static let dependencyWait = SigningPurpose(fixed: "lisa-dependency-wait-v1")
+    /// A canonical change batch header.
+    public static let batch = SigningPurpose(fixed: "lisa-batch-v1")
+    /// The digest of a batch's records.
+    public static let batchRecords = SigningPurpose(fixed: "lisa-batch-records-v1")
+    /// The §3.4 proof that an unseen delete was finally not applied.
+    public static let finalNonApplication = SigningPurpose(fixed: "lisa-final-non-application-v1")
+    /// A signed roster.
+    public static let roster = SigningPurpose(fixed: "lisa-roster-v1")
+    /// The digest that names one roster version.
+    public static let rosterDigest = SigningPurpose(fixed: "lisa-roster-digest-v1")
+    /// Core signer rotation, signed by the old and the new key.
+    public static let signerContinuity = SigningPurpose(fixed: "lisa-signer-continuity-v1")
+    /// Nearby greetings, one purpose per role.
+    public static let greetingInitiator = SigningPurpose(fixed: "lisa-greeting-initiator-v1")
+    public static let greetingResponder = SigningPurpose(fixed: "lisa-greeting-responder-v1")
+    /// Enrollment request, result, pending consent, and the proof-bound status or cancellation query.
+    public static let enrollmentRequest = SigningPurpose(fixed: "lisa-enrollment-request-v1")
+    public static let enrollmentResult = SigningPurpose(fixed: "lisa-enrollment-result-v1")
+    public static let enrollmentPending = SigningPurpose(fixed: "lisa-enrollment-pending-v1")
+    public static let enrollmentQuery = SigningPurpose(fixed: "lisa-enrollment-query-v1")
+    /// The digest of an exact signed enrollment request, bound into the result.
+    public static let enrollmentRequestDigest = SigningPurpose(fixed: "lisa-enrollment-request-digest-v1")
+    /// Core's token-free challenge for first bootstrap.
+    public static let bootstrapChallenge = SigningPurpose(fixed: "lisa-bootstrap-challenge-v1")
+    /// A presenter's signed introduction of a candidate.
+    public static let introduction = SigningPurpose(fixed: "lisa-introduction-v1")
+    /// Pairing commitments, transcript, role-specific confirmations and the comparison code.
+    public static let pairingCommitment = SigningPurpose(fixed: "lisa-pairing-commitment-v1")
+    public static let pairingTranscript = SigningPurpose(fixed: "lisa-pairing-transcript-v1")
+    public static let pairingConfirmation = SigningPurpose(fixed: "lisa-pairing-confirmation-v1")
+    public static let pairingComparison = SigningPurpose(fixed: "lisa-pairing-comparison-v1")
+    /// The manual pairing value's fingerprint commitment and checksum.
+    public static let manualRendezvous = SigningPurpose(fixed: "lisa-manual-rendezvous-v1")
+    /// The rotating hash that identifies a pairing listener without publishing the session.
+    public static let pairingListener = SigningPurpose(fixed: "lisa-pairing-listener-v1")
+    /// HKDF info label for export-key possession proofs in pairing confirmations.
+    public static let exportPossession = SigningPurpose(fixed: "lisa-export-possession-v1")
+    /// A notification assignment.
+    public static let assignment = SigningPurpose(fixed: "lisa-assignment-v1")
+    /// A signed recovery head after restore.
+    public static let recoveryHead = SigningPurpose(fixed: "lisa-recovery-head-v1")
+    /// The signed TLS anchor bundle served without a bearer.
+    public static let tlsAnchors = SigningPurpose(fixed: "lisa-tls-anchors-v1")
+}
