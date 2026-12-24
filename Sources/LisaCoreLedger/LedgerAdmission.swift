@@ -24,6 +24,7 @@ enum LedgerRejection: String {
     case mergeRefused = "merge_refused"
     case unresolvedReference = "unresolved_reference"
     case stateTooLarge = "state_too_large"
+    case invalidValue = "invalid_value"
 
     var reason: RejectionReason {
         let remedy =
@@ -38,6 +39,7 @@ enum LedgerRejection: String {
             case .unknownTarget: "The item this change refers to is unknown. Review it."
             case .mergeRefused, .unresolvedReference: "This change cannot be applied as written. Review it."
             case .stateTooLarge: "This change would make the item too large to sync. Shorten it or split the item."
+            case .invalidValue: "Lisa Core cannot use a value in this change. Review it."
             }
         // Both values are fixed in source and valid; a failure here is a programming error.
         return try! RejectionReason(code: rawValue, remedy: remedy)
