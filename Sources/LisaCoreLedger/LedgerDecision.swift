@@ -11,23 +11,46 @@ import LisaSyncProtocol
 
 /// A committed change to canonical state, projected into Core's domain records inside the deciding transaction.
 public enum LedgerEffect: Hashable, Sendable {
-    /// The entity's merged state after an accepted operation.
-    case entity(key: EntityKey, revision: Int64, state: EntityState, operation: OperationID)
+    /// The entity's merged state after an accepted operation, with its state before (nil for a new entity).
+    case entity(key: EntityKey, revision: Int64, state: EntityState, previous: EntityState?, operation: OperationID)
     /// The entity was deleted by a committed decision.
     case tombstone(key: EntityKey, deletion: OperationID)
 }
 
-/// Projects committed ledger effects into Core's domain records. It runs inside the deciding transaction: a thrown
-/// error rolls the decision back, so the ledger and the domain records never disagree.
+/// Projects the committed effects of devices' operations into Core's domain records. It runs inside the deciding
+/// transaction: a thrown error rolls the decision back, so the ledger and the domain records never disagree. Core's
+/// own operations are never projected: the domain write that produced them is their projection.
 public protocol CoreDomainEffects: Sendable {
-    func apply(_ effect: LedgerEffect, records: any RecordWriting, nowMilliseconds: Int64) throws
+    /// Whether Core can take the effect into its domain records. A refused effect is rejected with `invalid_value`
+    /// before anything is applied.
+    func admits(_ effect: LedgerEffect, origin: InstallationID, records: any RecordReading) -> Bool
+
+    /// Applies an admitted effect of a device's operation and returns the follow-up work it leaves, as opaque
+    /// payloads Core stores in the same transaction (see ``CoreLedger/pendingFollowUps(limit:)``).
+    func apply(_ effect: LedgerEffect, origin: InstallationID, records: any RecordWriting, nowMilliseconds: Int64)
+        throws -> [Data]
 }
 
 /// No domain projection: the ledger alone.
 public struct NoDomainEffects: CoreDomainEffects {
     public init() {}
 
-    public func apply(_ effect: LedgerEffect, records: any RecordWriting, nowMilliseconds: Int64) throws {}
+    public func admits(_ effect: LedgerEffect, origin: InstallationID, records: any RecordReading) -> Bool { true }
+
+    public func apply(
+        _ effect: LedgerEffect, origin: InstallationID, records: any RecordWriting, nowMilliseconds: Int64
+    )
+        throws -> [Data]
+    { [] }
+}
+
+/// What deciding one operation produced.
+struct LedgerDecisionResult {
+    let receipt: Data
+    let outcome: DecisionOutcome
+    let rejection: LedgerRejection?
+    /// Whether the operation changed canonical state.
+    let applied: Bool
 }
 
 /// One entity's row in the ledger.
@@ -43,6 +66,15 @@ extension CoreLedger {
         _ session: SQLiteSession, _ records: any RecordWriting, _ operation: SignedOperation,
         rejection initial: LedgerRejection?, nowMilliseconds now: Int64
     ) throws -> Data {
+        try decision(session, records, operation, rejection: initial, projecting: true, nowMilliseconds: now).receipt
+    }
+
+    /// Decides a reserved operation. With `projecting` off the effect changes canonical state only: Core's own
+    /// operations come from a domain write that is already their projection.
+    func decision(
+        _ session: SQLiteSession, _ records: any RecordWriting, _ operation: SignedOperation,
+        rejection initial: LedgerRejection?, projecting: Bool, nowMilliseconds now: Int64
+    ) throws -> LedgerDecisionResult {
         let identity = try identity(session)
         let body = operation.body
         var rejection = initial
@@ -75,13 +107,18 @@ extension CoreLedger {
                                 .filter { summary in summary.candidates.contains { $0.operation == merge.id } }
                                 .map(\.reference)
                             effect = .entity(
-                                key: target, revision: revision, state: reduction.state, operation: body.operationID)
+                                key: target, revision: revision, state: reduction.state, previous: entity?.state,
+                                operation: body.operationID)
                         }
                     }
                 }
             } else {
                 rejection = .unknownTarget
             }
+        }
+        if projecting, let proposed = effect, !effects.admits(proposed, origin: body.dot.origin, records: records) {
+            rejection = .invalidValue
+            effect = nil
         }
         let outcome: DecisionOutcome =
             rejection != nil ? .rejected : conflicts.isEmpty ? .accepted : .acceptedWithConflict
@@ -114,7 +151,9 @@ extension CoreLedger {
         // A decided operation waits for nothing: a rejection can come before its waits were rechecked.
         try session.query("DELETE FROM ledger_waits WHERE operation_id = ?", [.blob(body.operationID.bytes)])
         if outcome != .rejected, let effect {
-            try apply(effect, session, records, epoch: identity.epoch, revision: revision, nowMilliseconds: now)
+            try apply(
+                effect, session, records, epoch: identity.epoch, revision: revision,
+                origin: projecting ? body.dot.origin : nil, nowMilliseconds: now)
         }
         if let target, try isTombstoned(session, target) {
             // Work decided on a deleted item keeps no content at Core either, whatever its outcome (R2-DEC-10).
@@ -122,7 +161,8 @@ extension CoreLedger {
                 "UPDATE ledger_operations SET envelope = NULL WHERE operation_id = ?", [.blob(body.operationID.bytes)])
         }
         try releaseDependents(session, of: body.operationID, rejected: outcome == .rejected)
-        return receipt
+        return LedgerDecisionResult(
+            receipt: receipt, outcome: outcome, rejection: rejection, applied: outcome != .rejected && effect != nil)
     }
 
     /// Whether the item's change record with `state` fits one batch on its own, at any position, so every device can
@@ -144,14 +184,15 @@ extension CoreLedger {
         ).isEmpty
     }
 
-    /// Writes an effect: its change record at the next position, the entity's row, and the domain projection.
+    /// Writes an effect: its change record at the next position, the entity's row and, for a device's operation
+    /// (`origin` set), the domain projection and the follow-ups it leaves.
     private func apply(
         _ effect: LedgerEffect, _ session: SQLiteSession, _ records: any RecordWriting, epoch: RecoveryEpoch,
-        revision: Int64, nowMilliseconds now: Int64
+        revision: Int64, origin: InstallationID?, nowMilliseconds now: Int64
     ) throws {
         let position = try nextPosition(session)
         switch effect {
-        case .entity(let key, let revision, let state, _):
+        case .entity(let key, let revision, let state, _, _):
             let canonical = state.canonical
             try appendChange(
                 session, epoch: epoch, position: position,
@@ -196,7 +237,11 @@ extension CoreLedger {
                 WHERE target_type = ? AND target_id = ? AND state = 'decided'
                 """, keyValues)
         }
-        try effects.apply(effect, records: records, nowMilliseconds: now)
+        guard let origin else { return }
+        for payload in try effects.apply(effect, origin: origin, records: records, nowMilliseconds: now) {
+            try session.query(
+                "INSERT INTO ledger_followups (payload, created_ms) VALUES (?, ?)", [.blob(payload), .integer(now)])
+        }
     }
 
     func appendChange(
