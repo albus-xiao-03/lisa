@@ -175,3 +175,36 @@ R2 replaces the single host with one authoritative Linux Core and durable Mac, i
     OpenSSL, plus an OpenSSL verification of Swift-made signatures and the S-24 self-checks.
   - Broader positive and negative checks ran as temporary contract tests under `.tmp/r2/`.
   - Results are in `docs/VERIFICATION-SCENARIOS.md`.
+
+### M2 — durable, convergent replicas
+
+| Component | Modules | Status |
+|---|---|---|
+| Reducers | `LisaMerge`: per-entity reduction from a base and operations, field candidates and conflicts, deletion and terminal actions, conflict identities | Implemented and verified on Linux |
+| Replica | `LisaReplicaStore`: one SQLite database per installation, on `LisaSQLite`; local save, custody, causal indexes, dependency queues, decisions, delete holds, staged snapshot generations, projections and FTS5 search | Implemented and verified on Linux with real files, process kills and page-limited storage. Real disk exhaustion is not yet tested (E-4). |
+| Sync engine | `LisaSyncEngine`: one actor per replica; verified saves, reconnect order, catch-up and snapshot installation, submission, hold settlement, peer inventory, offer and acceptance | Implemented and verified on Linux over simulated Core and peer links |
+
+- **Ownership.**
+  - `LisaMerge` is pure.
+  - `LisaReplicaStore` depends on `LisaSQLite`, `LisaMerge`, `LisaSyncProtocol` and `LisaCrypto`.
+  - `LisaSyncEngine` adds `LisaTrust` and `LisaTime`.
+  - None imports an Apple-only framework.
+- **Ports.** The engine reaches Core through the `CoreLink` protocol and peers through `PeerInventory`, `PeerOffer`
+  and `PeerAcceptance` values. M3 implements the Core side and M6 the nearby transport. Signed material crosses
+  every port as canonical bytes and is verified on arrival.
+- **Persistence.**
+  - Each installation has its own database, with WAL and `STRICT` tables. Databases are never copied between
+    devices.
+  - A snapshot installs as an invisible generation and switches view, index and cursor in one transaction.
+  - Delete holds live outside replaceable generations.
+  - `docs/REPLICA.md` lists the retained data, offline outcomes, measured limits and known gaps.
+- **Concurrency.**
+  - The engine actor serializes saves in arrival order.
+  - Long work runs in bounded passes that yield, so interactive saves stay responsive during large fan-outs.
+- **Not yet built.** The Core ledger and HTTPS endpoints (M3), the Apple clients (M5) and the nearby transport (M6).
+  No R1 component uses the replica yet, and the R1 behavior is unchanged.
+- **Dependencies.** M2 adds no package. `Package.resolved` is unchanged.
+- **Verification.**
+  - Temporary suites under `.tmp/r2/20261224-m2/` cover the reducers, replica and engine.
+  - The owner harness adds the `M2-REPLICAS` session.
+  - Results are in `docs/VERIFICATION-SCENARIOS.md`.
