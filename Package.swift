@@ -28,6 +28,8 @@ let package = Package(
         .library(name: "LisaSQLite", targets: ["LisaSQLite"]),
         .library(name: "LisaStore", targets: ["LisaStore"]),
         .library(name: "LisaCrypto", targets: ["LisaCrypto"]),
+        .library(name: "LisaSyncProtocol", targets: ["LisaSyncProtocol"]),
+        .library(name: "LisaTrust", targets: ["LisaTrust"]),
         .library(name: "LisaDelivery", targets: ["LisaDelivery"]),
         .library(name: "LisaDevices", targets: ["LisaDevices"]),
         .library(name: "LisaOwnerData", targets: ["LisaOwnerData"]),
@@ -59,6 +61,8 @@ let package = Package(
         .library(name: "LisaAPNs", targets: ["LisaAPNs"]),
         .library(name: "LisaOpenAICompatible", targets: ["LisaOpenAICompatible"]),
         .executable(name: "lisa", targets: ["LisaCLI"]),
+        // The owner verification harness (R2 plan §10); no product app links it.
+        .executable(name: "lisa-verify", targets: ["lisa-verify"]),
     ],
     dependencies: [
         // Approved by the owner on 2026-11-15 (plan §11, REC-DEP-06).
@@ -97,6 +101,10 @@ let package = Package(
         .target(name: "LisaSQLite", dependencies: ["CSQLite"]),
         .target(name: "LisaStore", dependencies: ["LisaSQLite", "LisaPorts", "LisaDomain", "LisaTime"]),
         .target(name: "LisaCrypto", dependencies: [.product(name: "Crypto", package: "swift-crypto")]),
+        // R2 shared contracts (plan §3.1): Foundation, LisaTime and LisaCrypto only; no sockets, stores or UI.
+        .target(name: "LisaSyncProtocol", dependencies: ["LisaTime", "LisaCrypto"]),
+        // R2 trust decisions over verified Core-signed state; pure functions without I/O.
+        .target(name: "LisaTrust", dependencies: ["LisaSyncProtocol", "LisaCrypto"]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
         .target(
@@ -233,6 +241,13 @@ let package = Package(
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
             ]),
+        // The owner verification harness (R2 plan §10): its own targets under Harness/, linked by no product app.
+        .target(name: "LisaVerifyKit", dependencies: ["LisaCrypto"], path: "Harness/Sources/LisaVerifyKit"),
+        .target(
+            name: "LisaVerifyCases", dependencies: ["LisaVerifyKit", "LisaCrypto", "LisaSyncProtocol", "LisaTrust"],
+            path: "Harness/Sources/LisaVerifyCases"),
+        .executableTarget(
+            name: "lisa-verify", dependencies: ["LisaVerifyKit", "LisaVerifyCases"], path: "Harness/Sources/lisa-verify"),
         // The R1 test suite (plan §9, §10; spec §16): every library through its public API, in debug and release.
         .testTarget(
             name: "LisaTests",
