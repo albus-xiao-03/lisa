@@ -17,7 +17,7 @@ public struct Migration: Hashable, Sendable {
 
 /// Lisa's migrations, oldest first.
 public enum Migrations {
-    public static let all: [Migration] = [version1, version2, version3, version4]
+    public static let all: [Migration] = [version1, version2, version3, version4, version5]
 
     /// The newest schema version this build understands.
     public static var latestVersion: Int { all.map(\.version).max() ?? 0 }
@@ -138,5 +138,152 @@ public enum Migrations {
                 END) || ':' || json_extract(body, '$.requestID')
             WHERE json_extract(body, '$.requestID') IS NOT NULL
             """
+        ])
+
+    /// The R2 Core ledger (R2 plan §3.2–§3.4, §4.5): Core's identity and epochs, its signing-key history and signer
+    /// continuity, signed rosters and recovery heads, writer links, every operation identity with its decision and
+    /// signed receipt, dependency waits, canonical entity states and the change log, plus redacted security events.
+    /// Positions increase across epochs; each epoch records where it starts. Secrets never enter these tables.
+    static let version5 = Migration(
+        version: 5, summary: "R2 Core ledger",
+        statements: [
+            """
+            CREATE TABLE ledger_identity (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                dataset BLOB NOT NULL,
+                epoch BLOB NOT NULL,
+                head_confirmation INTEGER NOT NULL CHECK (head_confirmation >= 0),
+                position INTEGER NOT NULL CHECK (position >= 0),
+                epoch_start INTEGER NOT NULL CHECK (epoch_start >= 0),
+                compacted_through INTEGER NOT NULL CHECK (compacted_through >= 0),
+                roster_version INTEGER NOT NULL CHECK (roster_version >= 0),
+                policy_version INTEGER NOT NULL CHECK (policy_version >= 0),
+                origin TEXT NOT NULL,
+                tls_pins BLOB NOT NULL,
+                export_key BLOB NOT NULL,
+                roster_max_age_s INTEGER NOT NULL,
+                coverage_complete INTEGER NOT NULL CHECK (coverage_complete IN (0, 1)),
+                admission_open INTEGER NOT NULL CHECK (admission_open IN (0, 1)),
+                created_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_epochs (
+                epoch BLOB PRIMARY KEY,
+                ordinal INTEGER NOT NULL UNIQUE,
+                confirmation INTEGER NOT NULL,
+                start_position INTEGER NOT NULL,
+                superseded INTEGER NOT NULL CHECK (superseded IN (0, 1)),
+                started_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+            "CREATE TABLE ledger_heads (ordinal INTEGER PRIMARY KEY, confirmation INTEGER NOT NULL, head BLOB NOT NULL) STRICT",
+            """
+            CREATE TABLE ledger_signing_keys (
+                ordinal INTEGER PRIMARY KEY,
+                key_id TEXT NOT NULL UNIQUE,
+                public_key BLOB NOT NULL,
+                from_position INTEGER NOT NULL,
+                until_position INTEGER CHECK (until_position IS NULL OR until_position > from_position)
+            ) STRICT
+            """,
+            "CREATE TABLE ledger_continuity (ordinal INTEGER PRIMARY KEY, statement BLOB NOT NULL) STRICT",
+            """
+            CREATE TABLE ledger_rosters (
+                version INTEGER PRIMARY KEY,
+                epoch BLOB NOT NULL,
+                position INTEGER NOT NULL,
+                digest BLOB NOT NULL,
+                roster BLOB NOT NULL,
+                issued_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_writer_links (
+                origin BLOB NOT NULL,
+                incarnation BLOB NOT NULL,
+                predecessor BLOB,
+                predecessor_last_sequence INTEGER,
+                link BLOB NOT NULL,
+                received_ms INTEGER NOT NULL,
+                PRIMARY KEY (origin, incarnation),
+                CHECK ((predecessor IS NULL) = (predecessor_last_sequence IS NULL))
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_writer_links_predecessor ON ledger_writer_links (origin, predecessor)",
+            """
+            CREATE TABLE ledger_operations (
+                operation_id BLOB PRIMARY KEY,
+                digest BLOB NOT NULL,
+                origin BLOB NOT NULL,
+                incarnation BLOB NOT NULL,
+                sequence INTEGER NOT NULL CHECK (sequence >= 1),
+                signer_key_id TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                verb TEXT NOT NULL,
+                target_type TEXT,
+                target_id TEXT,
+                envelope BLOB,
+                state TEXT NOT NULL CHECK (state IN ('waiting', 'ready', 'decided')),
+                outcome TEXT CHECK (outcome IN ('accepted', 'accepted_with_conflict', 'rejected')),
+                reason TEXT,
+                epoch BLOB,
+                position INTEGER,
+                receipt BLOB,
+                received_ms INTEGER NOT NULL,
+                decided_ms INTEGER,
+                UNIQUE (origin, incarnation, sequence),
+                CHECK ((state = 'decided') = (outcome IS NOT NULL AND position IS NOT NULL AND receipt IS NOT NULL))
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_operations_pending ON ledger_operations (state, received_ms) WHERE state != 'decided'",
+            "CREATE INDEX ledger_operations_target ON ledger_operations (target_type, target_id) WHERE target_type IS NOT NULL",
+            """
+            CREATE TABLE ledger_waits (
+                operation_id BLOB NOT NULL REFERENCES ledger_operations (operation_id),
+                dependency BLOB NOT NULL,
+                digest BLOB,
+                PRIMARY KEY (operation_id, dependency)
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_waits_dependency ON ledger_waits (dependency)",
+            """
+            CREATE TABLE ledger_entities (
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                revision INTEGER NOT NULL CHECK (revision >= 0),
+                state BLOB,
+                tombstone_operation BLOB,
+                tombstone_digest BLOB,
+                position INTEGER NOT NULL,
+                PRIMARY KEY (entity_type, entity_id),
+                CHECK ((tombstone_operation IS NULL) = (tombstone_digest IS NULL)),
+                CHECK (tombstone_operation IS NULL OR state IS NULL)
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_changes (
+                position INTEGER PRIMARY KEY,
+                epoch BLOB NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('entity', 'tombstone', 'removal', 'decision')),
+                entity_type TEXT,
+                entity_id TEXT,
+                record BLOB NOT NULL,
+                committed_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_changes_entity ON ledger_changes (entity_type, entity_id, position) WHERE entity_type IS NOT NULL",
+            """
+            CREATE TABLE ledger_security_events (
+                id INTEGER PRIMARY KEY,
+                at_ms INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                principal BLOB,
+                operation_id BLOB,
+                recorded_digest BLOB,
+                observed_digest BLOB
+            ) STRICT
+            """,
         ])
 }
