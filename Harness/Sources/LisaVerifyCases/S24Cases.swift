@@ -150,7 +150,7 @@ enum S24Cases {
             + " fixtures into the case directory, change the vector file by one byte and require it to be refused."
     ) { context in
         var checks = Checks()
-        let cases = M1Suite.cases
+        let cases = HarnessSuite.cases
         let catalogue = try CaseCatalogue(cases.map(\.descriptor))
         checks.expect(catalogue.cases.count == cases.count, "every case validates")
         let tags = Set(catalogue.cases.flatMap(\.scenarios))
@@ -190,7 +190,7 @@ enum S24Cases {
             + " a case does not support."
     ) { context in
         var checks = Checks()
-        let catalogue = try CaseCatalogue(M1Suite.cases.map(\.descriptor))
+        let catalogue = try CaseCatalogue(HarnessSuite.cases.map(\.descriptor))
         let s24 = try catalogue.select(Selection(session: "S-24"))
         checks.expect(s24.allSatisfy { $0.session == "S-24" } && s24.count == all.count, "session S-24 selects S-24")
         checks.expect(try catalogue.select(Selection(caseID: "M1-L05")).map(\.id) == ["M1-L05"], "one case")
@@ -401,9 +401,10 @@ enum S24Cases {
         let sandbox = try Sandbox.make(context, name: "launch")
         let first = try sandbox.run.lock()
         checks.expect(await errorKind { _ = try sandbox.run.lock() } == .alreadyRunning, "a second launch is refused")
-        let executor = try CaseExecutor(cases: [M1Suite.cases[0]])
+        let executor = try CaseExecutor(cases: [HarnessSuite.cases[0]])
         let other = try executor.createRun(
-            in: sandbox.store, selection: Selection(caseID: M1Suite.cases[0].descriptor.id), runID: RunStore.newRunID(),
+            in: sandbox.store, selection: Selection(caseID: HarnessSuite.cases[0].descriptor.id),
+            runID: RunStore.newRunID(),
             revision: "s-24", executor: .agent, command: "s-24")
         let otherLock = try other.lock()
         checks.expect(
