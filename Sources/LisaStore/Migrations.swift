@@ -17,7 +17,7 @@ public struct Migration: Hashable, Sendable {
 
 /// Lisa's migrations, oldest first.
 public enum Migrations {
-    public static let all: [Migration] = [version1, version2, version3, version4, version5, version6]
+    public static let all: [Migration] = [version1, version2, version3, version4, version5, version6, version7]
 
     /// The newest schema version this build understands.
     public static var latestVersion: Int { all.map(\.version).max() ?? 0 }
@@ -311,6 +311,32 @@ public enum Migrations {
                 id INTEGER PRIMARY KEY,
                 payload BLOB NOT NULL,
                 created_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+        ])
+
+    /// Member authentication and replication acknowledgements on Core's device listener (R2 plan §4.1, §5.1): the
+    /// SHA-256 verifier of each installation's 256-bit device credential, never the credential, and the latest
+    /// installed position each installation reported for a scope. A report is evidence about the device; Core never
+    /// advances it on its own.
+    static let version7 = Migration(
+        version: 7, summary: "R2 member credentials and replication checkpoints",
+        statements: [
+            """
+            CREATE TABLE ledger_member_credentials (
+                installation BLOB PRIMARY KEY,
+                verifier BLOB NOT NULL UNIQUE CHECK (length(verifier) = 32),
+                issued_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_checkpoints (
+                installation BLOB NOT NULL,
+                scope TEXT NOT NULL,
+                epoch BLOB NOT NULL,
+                position INTEGER NOT NULL CHECK (position >= 0),
+                reported_ms INTEGER NOT NULL,
+                PRIMARY KEY (installation, scope)
             ) STRICT
             """,
         ])
