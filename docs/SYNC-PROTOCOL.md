@@ -8,7 +8,8 @@
 > simulated links. M3 adds the durable Core ledger (`LisaCoreLedger`, "Core ledger rules (M3)" below), Core's `/v2`
 > member API (`LisaCoreAPI`, "Core's member API (M3c2, M3c3)" below) and devices' link to it (`LisaCoreLink`,
 > "Devices' link to Core (M3c4)" below). A host in Core mode serves that API on its TLS listener for devices ("Core
-> mode in the host (M3c5a)" below), but no device can enroll before M3d, and the nearby transport arrives in M6.
+> mode in the host (M3c5a)" below), and the owner inspects Core and revokes installations with `lisa core` ("Core's
+> administration (M3c5b)" below). No device can enroll before M3d, and the nearby transport arrives in M6.
 > Until then, a feature name in this document is vocabulary, not a running service. The governing texts are
 > `specs/R2.md`, `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
 
@@ -718,6 +719,58 @@ records why each rule below was chosen.
   holds one. Restoring would rewind members' confirmed history; Core recovery restores under a new recovery epoch
   (plan §6, M3e). A database that cannot be read is still replaced, as in R1.
 
+### Core's administration (M3c5b)
+
+The owner inspects Core and revokes its installations with `lisa core` (`docs/OPERATIONS.md`, `docs/API.md`).
+R2-DEC-18 records why each rule below was chosen.
+
+- **Documents.** `GET /admin/core/status` and `GET /admin/core/devices` are built from one ledger overview, read in a
+  single transaction. The overview holds Core's summary, every member of the current roster and each installation's
+  replication reports.
+  - The status names the dataset, epoch, history positions, roster version, signer key ID, origin and published TLS
+    pins. It also gives the member, operation and security-event counts, and whether admission is open and coverage
+    complete. It carries no owner content.
+  - The devices list keeps roster order. For each installation it shows the latest report of the current epoch, by
+    the time Core recorded it. A report from an earlier epoch says nothing about the current history and is left
+    out.
+- **Revocation.** `POST /admin/core/devices/{installation}/revoke` reserves a position. It publishes a roster that
+  marks the installation revoked from that position, without transport leaves or capabilities. Core then evaluates
+  the installation's waiting operations again, which rejects them.
+  - Revoking an installation already revoked changes nothing and answers `alreadyRevoked`. The ledger's write
+    transaction decides whether a request revoked it (`CoreLedger.revocation(of:nowMilliseconds:)`), so of two
+    revocations that run at once exactly one answers that it revoked.
+  - Before it answers, the host drains the follow-ups once, on the consumer's actor, so the agenda takes in what the
+    revocation released. A drain that stops at its bound wakes the consumer. A failed drain is reported as
+    `agendaProblem`; the revocation stands, and a later drain applies the rest.
+- **Who may administer.**
+  - The owner listener serves `/admin/core` to local peers with the owner credential of the run. The host's
+    in-process owner transport serves it too.
+  - The listener for devices answers it with v1's `426` in Core mode, and as an unknown route otherwise.
+  - A host without Core mode answers `404` once the owner credential is checked.
+- **Inspection without a host.** While no host holds the data directory's lock, `lisa core status` and `devices`
+  take the lock themselves.
+  - They open the database read-only with `query_only` set (`LisaStorage.openForReading`), and read it through a
+    keyless ledger that cannot sign (`CoreLedgerInspection`).
+  - SQLite reads the committed changes in the write-ahead log. Nothing is migrated, no writer incarnation starts and
+    no roster is published; the database and its log stay byte for byte as they were.
+  - A database of another schema version is refused; only opening it for writing migrates it.
+  - A missing database, or one without a ledger, is refused, and nothing is created.
+- **The running host.** While `lisa serve` holds the lock, the command asks it over the owner listener, after
+  checking the owner endpoint file:
+  - the file names the process that holds the lock;
+  - it names the data directory's identity on its volume, its device and inode, following symbolic links;
+  - its dataset is the one the data directory holds, read read-only without the lock;
+  - every answer carries the listener generation that the file names (`Lisa-Listener-Generation`, random for each
+    start of the server) and names that dataset.
+
+  A revocation is sent only after a status request has passed these checks. A mismatch exits 4 without using the
+  answer.
+- **The owner endpoint file.** `lisa serve` writes the listener generation beside the port and the credential. In
+  Core mode it also writes the dataset and the directory identity.
+  - A file without these fields, as earlier versions wrote it, still reads.
+  - Reading the file changes nothing. Only the writer, which holds the lock, removes the staging directories that
+    an interrupted write left.
+
 ## Verification
 
 - **M2.**
@@ -737,6 +790,10 @@ records why each rule below was chosen.
   - 35 tests of Core mode in the host (M3c5a). Hosts open from configuration files through Lisa's own loader and
     serve on loopback TLS; devices use the HTTPS link over curl, and the owner uses the CLI's loopback transport.
     Devices are admitted directly in the ledger, because enrollment arrives in M3d;
+  - 35 tests of Core's administration (M3c5b): on the owner listener over curl, through the host's in-process
+    transports, through read-only inspection of stopped hosts, and end to end through the `lisa` executable. Those
+    run offline and against `lisa serve` as a separate process, including one killed mid-run, and revoke
+    installation IDs that begin with dashes;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
