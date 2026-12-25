@@ -101,6 +101,31 @@ These answers are not recorded for replay, because the request never reaches the
   - A connection must send its first request head within 20 seconds, which includes any TLS handshake, and each body within 30 seconds. An idle kept-alive connection is closed after 30 seconds. At most 64 connections are served at once.
 - **Shutdown.** On SIGINT or SIGTERM, `lisa serve` stops accepting connections and lets requests in progress finish, marked `Connection: close`, for up to 5 seconds. It then stops the runtime and releases the data directory.
 
+## Core mode (R2)
+
+With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a task, idea, capture or preference is decided in Core's signed ledger. [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md) describes Core's member API; [SETUP-LINUX.md](SETUP-LINUX.md#9-lisa-core-r2) describes the setup.
+
+- **Members use `/v2` on the device listener.**
+  - Core mode needs `api.tls.mode native`.
+  - In Core mode the device listener asks every connection for a client certificate. A member request needs both the device's transport certificate and its credential.
+- **v1 is closed to devices.**
+  - On the device listener, every request outside `/v2` gets `426` with v1's error body, code `forbidden`, and `Lisa-API-Version`. This includes health and pairing.
+  - An R1 app reads this as a refusal: a queued change is marked failed and kept for the owner to resolve.
+  - v1 reopens to devices with the legacy converter, a later step of R2.
+- **The owner keeps v1.**
+  - The owner listener serves v1 to the owner's command line as before.
+  - The owner's changes to tasks, ideas, captures and preferences are decided in Core's ledger, so enrolled devices receive them.
+  - `/v2` on the owner listener is refused with `426` and a v2 error document, code `unsupported_feature`. Nothing of the request is reflected.
+- **Body bounds by route.**
+  - Requests under `/v2` may carry up to Core's transport bound, 715,436 bytes, the size of the largest operations batch. Each route applies its own smaller bound after authentication.
+  - Every other request keeps the 256 KiB bound.
+  - The bound follows the request target exactly as sent: a percent-encoded prefix such as `/%762` gets the 256 KiB bound.
+  - A body above its bound gets the server's own `413` in v1's format, before Core reads it.
+- **Follow-up work.**
+  - When a device's change is decided, Core's agenda follows it as R1 follows its own changes: notifications, reminders and the plan.
+  - `lisa serve` applies this work right after the submission. `lisa run-once` and the Mac app's embedded host apply it in each runtime cycle.
+  - The work is recorded with the decision, so work that a crash or a stop interrupts is done by the next run.
+
 ## Routes
 
 | Operation | Route | Notes |
