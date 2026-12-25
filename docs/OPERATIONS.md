@@ -103,8 +103,8 @@ When the host opens, it reconciles before doing anything else:
     - While a restore holds Core for review, it adds a line saying so. The line names the restore, when the backup was taken and at what position, the coverage still held (identity, content, submission), and the fresh recovery epoch the restore reserved.
     - Until the review releases the hold, Core publishes nothing and serves no device. `revoke` and `delegate` are refused, naming the hold, and `invite` is refused because admission is closed.
     - The restore retired every device credential the backup carried.
-    - `lisa core restore` restores a backup into this state ("Backups and restore" below). The review that releases
-      the hold is a later step of R2.
+    - `lisa core restore` restores a backup into this state, and `lisa core recovery` reviews the restore and releases
+      the hold ("Backups and restore" below).
   - `lisa core devices` lists every installation of the roster, active or revoked. For each one it shows how far the device reported installing Core's history, and how many positions it is behind. An active device that Core has never authenticated since it enrolled is marked "never seen since it enrolled", with the time it enrolled. A device you delegated introductions to is marked "introduces devices without your approval".
   - `lisa core revoke <installation>` revokes an installation for good. It can never act again, and its device must enroll anew. Revoking it again changes nothing and says so.
   - `lisa core invite --name <name> --class mac|iphone|ipad` creates a single-use invitation for one device and prints its owner text once, to standard output. The device enrolls by entering or pasting the text within ten minutes.
@@ -119,6 +119,7 @@ When the host opens, it reconciles before doing anything else:
   - `lisa core approve-introduction <presenter> <session> --request=<digest>` enrolls a device that waits for your approval. Approve only a device you recognize, whose comparison code both screens showed you. The digest names the request you reviewed: the command first checks that Core still holds that request waiting, and Core checks it again with every check of the introduction before the device enrolls. A full roster or closed admission leaves the device waiting; a check that no longer passes closes the introduction.
   - `lisa core reject-introduction <presenter> <session> --request=<digest>` refuses a device that waits: it cannot enroll with this introduction.
   - `lisa core delegate <installation>` lets an installation introduce devices that enroll as soon as both pairing screens confirm, without your separate approval. `lisa core delegate --withdraw <installation>` stops it. Each change publishes a new roster, and an introduction signed before it waits for your approval. A revoked installation never holds the delegation.
+  - `lisa core recovery` reviews a restore, `lisa core fence` fences another copy of the dataset for that review, and `lisa core admission open|close` opens or closes the admission of new devices. They run only while no host runs ("Reviewing a Core restore" under "Backups and restore").
   - An installation, invitation or pairing session ID is 22 base64url characters, as `lisa core devices`, `lisa core invitations` or `lisa core introductions` prints it, and may begin with `-`. `lisa core revoke`, `cancel-invitation`, `approve-introduction`, `reject-introduction` and `delegate` read such an ID as written, and their only help option is `--help`, so `-h` is never read as help. After `--`, any ID is read: `lisa core revoke --config <file> -- <installation>`; give every option before `--`. Only an ID that begins with three dashes needs this; without `--` the parser refuses it (exit 64) and nothing changes.
 - **Reviewing devices never seen.** Core records the first time it authenticates each installation on its listener for devices.
   - A device that enrolled but has not connected since, for example because someone else entered its owner text, is counted by `lisa core status` and marked by `lisa core devices`. If it is not your device, revoke it.
@@ -225,13 +226,51 @@ When the host opens, it reconciles before doing anything else:
     - its v1 API answers only `GET /v1/health`. Every other v1 request answers 503 `unavailable` naming the hold, after the owner listener's check that the caller is on this machine and before the owner's credential is checked;
     - Core's administration still answers the owner. `lisa core status` shows the hold, and `revoke` and `delegate` are refused.
 
-    The review that releases the hold is a later step of R2. A host stays in evidence-only mode until it stops, even once the hold is released: start it again afterwards.
+    `lisa core recovery` reviews the restore and releases the hold, while no host runs (below). A host that was running stays in evidence-only mode until it stops, even once the hold is released: start it again afterwards.
   - Exit codes:
     - 0: restored, finished or abandoned;
     - 1: refused, or stopped, with the reason and what to do next;
     - 3: the configuration is invalid;
     - 4: the data directory is in use;
     - 64: `--abandon` was given a manifest.
+- **Reviewing a Core restore (R2).** A restore holds Core until its review releases it. Any other copy of the dataset that could start may have written after the backup was taken, and could write again: the machine you restored from, a copy of its data directory, another restore of its backups. The review fences each such copy for good and imports its tail, so that the restored Core holds whatever any copy decided. It then settles the deliveries and reminders the restore holds, and releases it.
+  - Every command below runs only while no host runs. It holds the data directory's lock, so while `lisa serve` runs it exits 4 and changes nothing. It is refused while a restore or the install of a tail has not finished there, with what to do next, and in a data directory without a Core dataset. Each accepts `--config`, `--data-dir` and `--json`.
+  - `lisa core recovery`, or `lisa core recovery list`, lists every restore of the dataset, newest first. For one that holds Core it shows the scopes held, the backup's cut, the reserved epoch, the inventory and each copy in it, the settlement, and what keeps the release from taking effect. A released restore takes one line, with the basis of its release. Then it lists the fences that this copy's own ledger records. A fence that a restore consumed names that restore: a restored Core lists, consumed, the fence of a copy whose tail it installed.
+  - **1. Name every copy.** `lisa core recovery add-copy --name <name>` adds a copy to the inventory of the newest restore that holds Core, or of `--restore <restore>`, and prints its fence request: owner text that begins `lisa-fence:1:`.
+    - The name is 1–64 bytes without control characters or line breaks, and unique in the inventory. An inventory holds at most 16 copies.
+    - `lisa core recovery request <copy>` prints the request again. It is the same request, so a fence already made from it stands.
+    - Adding a copy withdraws the confirmation of the inventory and the settlement of the deliveries and reminders: give them again with the copy in view.
+  - **2. Fence each copy, at the copy.** Stop the copy's host, then run `lisa core fence <request> --output <directory>` there, with that copy's configuration and signing key.
+    - The fence is recorded in the copy's own ledger, at its head. From then on no host opens the copy, and `lisa serve` there exits 6 saying so. Do not start it again: keep it as evidence.
+    - The tail, a Core backup of the fenced database signed with the copy's current key, and the statement beside it, named after the tail's database with `.fence.json` appended, go into the output directory. It must lie outside the copy's data directory.
+    - A request for another dataset is refused, and so is the restored Core's own request: it is the copy under review. A signing key that is not the copy's current key is refused.
+    - Running it again for the same request writes another tail and statement, should the first be lost. The fence stays as it was.
+  - **3. Import each tail.** Carry the tail's database, its manifest and the statement to the restored Core's machine, outside its data directory, and run `lisa core recovery import-tail <statement>` there. The tail is verified against the restored history:
+    - a tail that the restored history holds, from a copy that stopped before the backup, settles its copy, and nothing is installed;
+    - a tail that holds the restored history, from a copy that went on after the backup or wrote nothing since, is installed in place of the restored database, with the review carried over. The restored database is moved aside to `lisa.sqlite.before-core-tail-<copy>`, never deleted, and the install's record is kept as `core-recovery-tail-<copy>.json`;
+    - a tail that competes with the restored history, where neither holds the other, is refused and the fork recorded. Its copy stays outstanding, and the restore keeps holding Core.
+  - **A copy that cannot be fenced**, because it was destroyed or lost: `lisa core recovery attest <copy> --attestation <text>` records your word that it is stopped and cannot start. An attestation settles nothing: the restore stays held while any copy in its inventory is not fenced.
+  - **4. Confirm the inventory.** `lisa core recovery confirm-inventory` confirms that the inventory names every copy that could start.
+  - **5. Settle the deliveries and reminders.** `lisa core recovery settle-deliveries cancel-open|resume-open` is the last step before the release. It is refused until the inventory is confirmed and every copy in it is fenced and its tail imported, since a copy may send or fire until its fence. The settlement and its effect are recorded in one transaction, audited as yours.
+    - `cancel-open` closes every delivery still open and suppresses every reminder already due, with a reason that names the restore. A delivery whose attempt was submitting becomes outcome unknown and is never resent, as after an interrupted submission; any other open delivery is cancelled. A reminder not yet due stays scheduled. Choose it when a copy that the restore replaced may have sent or fired them.
+    - `resume-open` changes none of them, and the host handles them as after any downtime when it starts. Choose it only when no copy that the restore replaced could have sent them.
+    - Settling again replaces the settlement.
+  - **6. Release.** `lisa core recovery release` releases the newest restore that holds Core, or `--restore <restore>`, once nothing is outstanding; otherwise it lists what is. The last release confirms Core's new recovery epoch with a recovery head signed by the configured signing key, which must be Core's current key. The host serves again from its next start.
+  - **7. Open admission.** Admission stays closed after the release. `lisa core admission open` opens it once no restore holds Core and coverage is complete. `lisa core admission close` closes it at any time.
+  - A copy or restore ID is 22 base64url characters, as `lisa core recovery` prints it, and may begin with `-`. `request` and `attest` read the copy's ID as written, as `lisa core revoke` reads an installation's, and their only help option is `--help`. A restore ID that begins with `-` is given as `--restore=-…`, and an attestation as `--attestation=-…`.
+  - **An install that stopped** leaves `core-recovery-tail.json`, as a restore that stopped leaves `core-restore.json`. The message says why it stopped and what to do next.
+    - While the file is there, no host opens the data directory, and neither the `lisa core` commands that read it nor `lisa restore` run there. Each refusal names the install and what to do.
+    - Run `lisa core recovery import-tail` again to finish it: with the same statement, even at another path, or with none, from the statement it recorded. Once its held copy is whole, it finishes without the statement or the tail. Another tail is refused until it finishes.
+    - While it has replaced nothing, `lisa core recovery import-tail --abandon` abandons it. Its record is kept as `core-recovery-tail-<copy>.abandoned-<milliseconds>.json`, and the copies it staged stay beside the database. A run that finds a staged copy left by an earlier run moves it aside as `lisa.sqlite.core-tail-<copy>.interrupted-<milliseconds>`.
+    - Once its held copy is whole, the install may have begun to move the restored database aside, so it can only be finished.
+    - A record that cannot be read refuses all of these. Move it aside only once the data directory's database is known to be whole.
+    - A `-wal` or `-journal` file beside the held copy that is not empty means something wrote to the copy after it was held, and the install refuses it.
+  - Exit codes:
+    - 0: done;
+    - 1: refused, or stopped, with the reason and what to do next;
+    - 3: the configuration is invalid;
+    - 4: the data directory is in use;
+    - 64: the command line could not be parsed, for example `--abandon` given a statement.
 - **Restore.** `lisa restore <backup file>` restores into a data directory that no host holds. The replaced database is kept beside it.
   - A backup from a newer schema is refused.
   - An older one is migrated forward after a pre-migration backup.
