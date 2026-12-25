@@ -1344,9 +1344,9 @@ A Core database that a restore installs from a verified backup comes back held f
 - **Retired credentials.** A credential that a restore retired never authenticates again, even once every scope is
   released. It answers `unauthenticated` (401) with "a restore of Core retired this device credential". How a device
   is reauthorized is for the review and the recovery routes (M3e3, M3e5).
+- **Since then.** M3e3 added the review that releases scopes and confirms the reserved epoch, in the ledger (M3e3a)
+  and in the owner's commands (M3e3b), below.
 - **Not yet.**
-  - M3e3: the review that releases scopes and confirms the reserved epoch, in the ledger (M3e3a, below) and in the
-    owner's commands (M3e3b).
   - M3e4: the evidence journal.
   - M3e5: devices' recovery routes.
   - M3e6: re-anchoring.
@@ -1435,10 +1435,9 @@ rule below was chosen.
   - Imports and local installations are refused, naming the hold.
   - The hold is read once, when the host opens. A host stays in evidence-only mode even once a review releases the
     hold, and the next start opens normally.
-- **Not yet.**
-  - M3e3: the review that releases scopes, confirms the reserved epoch and reopens admission, in the ledger (M3e3a,
-    below) and in the owner's commands (M3e3b). A host must then start again to leave evidence-only mode.
-  - M3e4–M3e6: as above.
+- **Since then.** M3e3 added the review that releases scopes, confirms the reserved epoch and reopens admission, in
+  the ledger (M3e3a) and in the owner's commands (M3e3b), below. A host must start again to leave evidence-only mode.
+- **Not yet.** M3e4–M3e6: as above.
 
 ### The review that releases a restore (M3e3a)
 
@@ -1584,14 +1583,105 @@ owner's commands come in M3e3b. R2-DEC-29 records why each rule below was chosen
   nothing. The other restores' reserved epochs are never confirmed.
 - **Admission** stays closed after the release. The owner opens it only once no restore holds the ledger and coverage
   is complete, and may close it at any time. Each change records `admission_opened` or `admission_closed`.
+- **Since then.** M3e3b added the owner's commands, the staged install with its record, the settlement's effect on
+  R1's outbox and reminders, and the host's refusal of a fenced copy (below).
 - **Not yet.**
-  - M3e3b:
-    - the owner's commands: `lisa core recovery`, `lisa core fence` and `lisa core admission`;
-    - the staged install with its record;
-    - the settlement applied to R1's outbox and reminders;
-    - the host's refusal of a fenced copy, with guidance.
   - M3e5: identity review and devices' recovery routes. Credentials a restore retired stay retired.
   - M3e4 and M3e6: as above.
+
+### The owner's review of a restore (M3e3b)
+
+The owner reviews a restore with `lisa core recovery`, fences each other copy with `lisa core fence` run at that copy,
+and opens admission with `lisa core admission`. `HostCoreRecovery.swift` in `LisaHost` runs the review's steps over
+the ledger's (M3e3a) and installs an extending tail; `DeliveryRecoverySettlement.swift` in `LisaDelivery` and
+`ReminderRecoverySettlement.swift` in `LisaAgenda` apply the settlement to R1's records; `CoreRecoveryCommand.swift`
+in `LisaCLI` holds the commands. `docs/OPERATIONS.md` ("Reviewing a Core restore") describes them, and R2-DEC-30
+records why each rule below was chosen.
+
+- **Offline steps.** Every step holds the data directory's lock, so none runs while a host does. Each refuses:
+  - while a restore or the install of a tail has not finished in the data directory;
+  - a data directory without a database, or whose database holds no Core dataset. That is read through a connection
+    that cannot write, without migrating.
+
+  A step that changes the review opens the database as a host opens it, migrating it, and is one transaction of the
+  ledger. The listing and a request drawn again read through a connection that cannot write. A refused step changes
+  nothing, except that a read may leave an empty log and shared memory beside a database in WAL mode.
+- **The fence at the copy** runs with the copy's own configuration and data directory.
+  - The tail's directory must lie outside the data directory, once symbolic links and `..` are resolved.
+  - The signing key is the configured one, which must be the copy's current key.
+  - The fence is recorded in one transaction, and its connection closes. The tail is then written as a Core backup
+    from a connection that cannot write, signed with that key, and the statement beside it.
+  - The same request again writes another tail and statement for the fence already recorded.
+- **A fenced copy.** A host refuses a database that records a fence no restore consumed, naming the fence, telling the
+  owner to keep the copy as evidence and how to write a lost tail again. Every step of a review there refuses the
+  same way, while the listing and a fence still run.
+- **Importing a tail.**
+  - The statement must lie outside the data directory.
+  - The tail is verified against the restored database as M3e3a describes. That database is open only while the tail
+    is verified and staged, so that the install can move it aside.
+  - A prefix settles its copy, and a competing tail is refused with its fork recorded, each in one transaction.
+  - An extending tail is installed through a record, as a restore is (M3e2b).
+- **The install's record** is `core-recovery-tail.json`: a JSON object of format `lisa-core-tail-intent-1`.
+  - It holds the restore, the copy and its name, the stage, the statement's path as the last run named it and the
+    digest of its body, when the install started, and, for an abandonment, when it was abandoned.
+  - It is written as the restore's record is: to `core-recovery-tail.json.partial`, synced, renamed over the record,
+    and then the directory is synced.
+  - The restore and the copy must parse as identifiers and the digest as a digest, since the copy names files in the
+    data directory.
+- **Stages.**
+  - `staging`. Nothing in the data directory's database has changed.
+    - A copy that an earlier run left is moved aside, with its companions, to
+      `lisa.sqlite.core-tail-<copy>.interrupted-<ms>`.
+    - The tail's database is copied to `lisa.sqlite.core-tail-<copy>` as a restore copies a backup, checked against
+      its manifest, and held as M3e3a describes.
+    - The directory is synced and the stage recorded as `prepared`.
+  - `prepared`. The held copy is whole.
+    - The restored database is moved aside to `lisa.sqlite.before-core-tail-<copy>`, with the same suffixes: its
+      companions first, then the file.
+    - The directory is synced, the copy is renamed to `lisa.sqlite`, and the directory is synced again.
+    - A log or rollback journal beside the held copy that is not empty is refused.
+  - Then the installed database must record the copy settled by the statement's digest, with its tail extending the
+    restored history. The stage is recorded as `installed`, and the record is rewritten whenever the run differs from
+    it, as when the statement was named at another path. The record is renamed to `core-recovery-tail-<copy>.json`.
+  - Every move refuses a name that exists, and nothing is deleted.
+- **Stopping and resuming.**
+  - A run that stops after the record exists reports why the import stopped, and what to do next according to the
+    record: `CoreTailImportStopped`. So does a run that cannot go on with an install an earlier run began, for example
+    because it names another tail.
+  - Running again resumes from the record:
+    - while staging, from the statement named or recorded, which must have the recorded digest;
+    - from `prepared` on, without the statement or the tail, or with a statement of the recorded digest, whose path
+      is then recorded.
+  - A resumed run clears an abandonment time that an unfinished abandonment recorded.
+- **Abandonment** is possible only while staging. The record gains the time it was abandoned and is renamed to
+  `core-recovery-tail-<copy>.abandoned-<ms>.json`; the staged files are kept. From `prepared` on, the install may
+  have begun to move the restored database aside, so it can only be finished.
+- **While a record exists**, every host is refused, and so are Core's inspections, backups, restores, fences and
+  review steps, and R1's `lisa restore`, each naming the install and the next step. A record that cannot be read
+  refuses all of them: it is not a regular file of at most 64 KiB, not JSON of the format, or names an identifier or
+  digest that does not parse or another format. The owner moves it aside only once the database is known to be
+  whole.
+- **The settlement** of a restore's deliveries and reminders is refused until the inventory is confirmed and every
+  copy in it is fenced and its tail imported, listing what is missing. It runs in the transaction that records it.
+  - `cancel_open`:
+    - every pending delivery is cancelled;
+    - every delivery in progress whose last attempt was submitting becomes `outcome_unknown` and is never resent, as
+      after an interrupted submission (D-26), and every other delivery in progress is cancelled;
+    - the attempt that a delivery in progress holds open is finished with the reason, and its lease is cleared;
+    - each closed delivery is audited as `delivery.<channel>` by the local owner, `failed` for outcome unknown and
+      `skipped` for cancelled, with the detail `state=<state> mode=<mode> reason=<reason>`;
+    - every reminder `scheduled` or `snoozed` and due at the settlement is suppressed with the reason, and audited as
+      `reminder.recovery-settled` (`skipped`).
+
+    The reason is `closed when the owner settled Lisa Core restore <restore> as cancel_open: a copy that the restore
+    replaced may have sent or fired it`.
+  - `resume_open` changes none of them: R1's recovery after downtime handles them when the host starts.
+  - Either is audited as `core.recovery-settled` (`succeeded`), naming the restore, with the detail
+    `settlement=<settlement> cancelled=<n> outcome_unknown=<n> suppressed=<n>`.
+- **Release** signs the recovery head with Core's configured signing key, as M3e3a describes. The host serves again
+  from its next start.
+- **Admission** opens and closes as M3e3a describes, while no host runs.
+- **Not yet.** M3e4–M3e6, as above; the review's harness cases (M3h).
 
 ## Verification
 
@@ -1703,6 +1793,22 @@ owner's commands come in M3e3b. R2-DEC-29 records why each rule below was chosen
     - a host opened on a held Core: nothing published, the runtime paused, v1 closed but for the health check, imports,
       local installations and follow-ups held, and a normal start after a release that the tests write in SQL;
     - `lisa core restore` through the `lisa` executable;
+  - 36 tests of the review that releases a restore, in the ledger (M3e3a):
+    - an original Core that kept writing after its backup, a stale copy and the restored Core, over databases the
+      production ledger wrote: copies fenced in their own ledgers, and their tails verified, then installed, settled
+      as prefixes or refused as competing;
+    - forged and changed statements and tails, two restores under review, restores whose clocks disagree, and schema
+      12's backfill;
+    - the release, the confirmation of the reserved epoch, and admission;
+  - 26 tests of the owner's review through the `lisa` executable (M3e3b):
+    - an original Core and a stale copy fenced with `lisa core fence` at their own data directories, their tails
+      imported, the inventory confirmed, the deliveries settled and the restore released, then admission opened;
+    - the settlement over R1 deliveries and reminders that a stopped host left;
+    - the install's record at each stage, written as a stopped run leaves it, then finished or abandoned, and
+      unreadable records;
+    - every refusal: while a host runs, while a restore or an install has not finished, without a restore, a Core
+      dataset or a database, of malformed inputs, of a competing tail and of fences, and a fenced copy that no host
+      opens;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
