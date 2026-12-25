@@ -3,21 +3,34 @@
 import Foundation
 import LisaAPI
 import LisaAPIContract
+import LisaCoreAPI
 import LisaRuntime
 
 /// Sends requests straight to the router inside the host process. The owner transport acts as the local owner; the
-/// device transport authenticates each request by its device credential, exactly like the network server.
+/// device transport authenticates each request by its device credential, exactly like the network server. The owner
+/// transport also reaches Lisa Core's administration, as the owner listener does (R2 plan §5.1).
 public struct InProcessTransport: APITransport {
     let router: APIRouter
     let origin: RequestOrigin
+    let administration: (@Sendable (APIRequest) async -> APIResponse)?
 
-    public init(router: APIRouter, origin: RequestOrigin) {
+    /// - Parameter administration: answers Core's administration requests for the trusted local owner; nil on a host
+    ///   without Core mode, where they are refused.
+    public init(
+        router: APIRouter, origin: RequestOrigin,
+        administration: (@Sendable (APIRequest) async -> APIResponse)? = nil
+    ) {
         self.router = router
         self.origin = origin
+        self.administration = administration
     }
 
     public func send(_ request: APIRequest) async throws -> APIResponse {
-        await router.handle(request, origin: origin)
+        if case .trustedLocalOwner = origin, CoreAdministrationRoutes.serves(request.path) {
+            guard let administration else { return CoreAdminAPI.coreOff }
+            return await administration(request)
+        }
+        return await router.handle(request, origin: origin)
     }
 }
 
