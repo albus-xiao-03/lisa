@@ -1897,3 +1897,162 @@ Requirement IDs are R2 requirements unless marked R1.
     record that replicates.
 - **Requirements:** API-01, API-02, API-03, CORE-03, CORE-04, CORE-06, TRUST-02, TRUST-03, TRUST-04, MIG-04, LIMIT-01,
   NOT-01, WORK-01 (each in part).
+
+## R2-DEC-18 — M3c5b: `lisa core` status, devices and revocation
+
+- **Origin.**
+  - Plan §5.1 proposes `core` commands for health and devices, with administrative equivalents for listing and
+    revoking members. An owner command against a running host uses the protected credential of its run and verifies
+    the dataset, the volume, the listener generation and the process. Offline commands hold the exclusive lock and
+    read SQLite with its write-ahead log, and inspecting the files grants no power to change them. §4.5 has the owner
+    revoke a lost device: its credentials and waiting work stop, and the remaining devices learn of it.
+  - R2-DEC-17 left this step the three commands, and the obligation that a revocation, which releases waiting
+    operations, wakes the follow-up consumer as a submission does.
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency.
+  - `docs/SYNC-PROTOCOL.md` ("Core's administration (M3c5b)") states them as rules. `docs/API.md`,
+    `docs/OPERATIONS.md` ("Lisa Core administration") and `docs/SETUP-LINUX.md` §9 describe them for the owner.
+- **Decided.**
+  - **Three commands now.** `lisa core status` (the default), `lisa core devices` and `lisa core revoke`. The
+    commands for enrollment, recovery, conversion, the cutover and delivery arrive with their features (M3d–M3f, M4,
+    M8).
+  - **Routes on the owner listener only.**
+    - `GET /admin/core/status`, `GET /admin/core/devices` and `POST /admin/core/devices/{installation}/revoke`. None
+      takes a body.
+    - The checks run in this order: a local peer; the owner credential of the run; Core mode, without which the
+      answer is `404` "does not run Lisa Core"; the route and method (`404`); no body (`400`); the installation
+      (`400` with field `installation`, or `404` when it is not enrolled).
+    - The listener for devices never serves them: it answers v1's `426` in Core mode and an unknown route otherwise.
+    - The host's in-process owner transport serves them too, to the trusted local owner.
+  - **v1 error bodies.** The owner's command line already reads `APIErrorBody`, and administration is no member
+    protocol. Every answer has `Cache-Control: no-store`, and a `503` has `Retry-After`. The server adds the Bearer
+    challenge to every `401`, so the administration adds none of its own.
+  - **One overview in one transaction.** Status and devices are built from `CoreLedger.overview()`: Core's summary,
+    the members of the current roster and the replication reports. The devices list shows, for each installation,
+    the latest report of the current epoch by the time Core recorded it.
+  - **Revocation.**
+    - It reserves a position and publishes a roster that marks the installation revoked from there, without
+      transport leaves or capabilities. The installation's waiting operations are evaluated again, which rejects
+      them.
+    - Revoking an installation already revoked changes nothing and answers `alreadyRevoked`.
+    - Whether a request revoked the installation comes from the ledger's write transaction
+      (`CoreLedger.revocation(of:nowMilliseconds:)`), not from a read before it. Of two revocations that run at
+      once, exactly one answers that it revoked. `revoke(_:nowMilliseconds:)` keeps its signature and returns the
+      same position.
+    - Before it answers, the host drains the follow-ups once, on the consumer's actor, so the agenda takes in what the
+      revocation released. A drain that stops at its bound wakes the consumer. This discharges R2-DEC-17's
+      obligation. A failed drain is reported as `agendaProblem`; the revocation stands, and a later drain applies the
+      rest.
+  - **Inspection without a host.**
+    - `status` and `devices` take the data directory's lock and open the database with
+      `LisaStorage.openForReading`: a read-only SQLite connection with `query_only` set, which reads the committed
+      changes in the write-ahead log.
+    - The schema must be the current one; only opening for writing migrates. A missing database, or one without a
+      ledger, is refused and nothing is created.
+    - The ledger is read through `CoreLedgerInspection`, which holds no key and cannot sign. No writer incarnation
+      starts and no roster is published, so the database and its log stay byte for byte as they were.
+  - **Revocation without a host opens the host.** Signing the new roster needs Core's key and its writer, as every
+    changing command does. A data directory without a Core dataset is refused first, because opening the host there
+    would create a dataset.
+  - **A data directory that cannot be used exits 4**, as R1's commands exit for every lock failure. No running host
+    is asked.
+  - **The running host is verified before it is trusted.**
+    - The owner endpoint file must name the process that holds the lock, and carry a listener generation, a dataset
+      and the data directory's identity. A file without them comes from a host without Core mode or an earlier
+      version.
+    - The identity is the directory's device and inode, following symbolic links, and must be the command's own data
+      directory.
+    - The dataset, read read-only without the lock, must be the one the data directory holds.
+    - Every answer must carry the listener generation of the file (`Lisa-Listener-Generation`, 128 random bits for
+      each start of the server) and name the dataset. A revocation is sent only after a status request has passed
+      these checks. A mismatch exits 4 without using the answer.
+  - **The owner endpoint file.** `lisa serve` writes the generation for every run, and the dataset and the directory
+    identity in Core mode only, so a host without Core mode never computes them. The fields are optional, so a file
+    of an earlier version still reads.
+  - **Installation IDs on the command line.**
+    - An installation ID is 22 base64url characters, so about one in 64 begins with `-`. ArgumentParser splits a
+      token with one leading dash into short options, and looks for help among them before parsing.
+      `lisa core revoke` with such an ID holding an `h` printed its help and exited 0 without revoking; without an
+      `h` it failed as an unknown option.
+    - `lisa core revoke` now answers help to `--help` only. It collects every input that is not an option
+      (`.allUnrecognized`, which also collects the `--` that ends the options, so `--` is dropped), and requires
+      exactly one, of 22 base64url characters. Anything else exits 1 and names the problem.
+    - An ID that begins with `-` or `--` is read as written, and `lisa core revoke --config <file> -- <installation>`
+      reads any ID.
+  - **An R1 defect fixed on the way: reading the owner endpoint changed it.**
+    - `OwnerEndpointFile.read()` removed staging directories as leftovers of an interrupted write. A reader that ran
+      while `lisa serve` wrote the file removed the write in progress, and `lisa serve` failed to start with exit 1.
+      Any `lisa` command in client mode could cause this.
+    - Only the writer, which holds the lock, now removes leftovers, before it writes. Reading changes nothing.
+    - No R1 test or harness case covered the removal on read, and D-44 does not describe it.
+- **Rejected.**
+  - Opening the host for `status` and `devices` without a running host. Opening migrates, starts a writer
+    incarnation and may publish a roster, so inspection would change what it inspects.
+  - Trusting the owner endpoint file on its process ID alone, as R1's client mode does. §5.1 asks for the dataset,
+    the volume and the listener generation too.
+  - Draining the released follow-ups only by waking the consumer. The answer would come before the agenda took them
+    in.
+  - Requiring `--` before installation IDs that begin with `-`. A copied ID would fail about once in 64.
+  - Telling revocations apart by the overview read before the write. Two requests that ran at once both read the
+    installation active and both answered that they revoked it.
+- **Recorded limitations.**
+  - The owner listener's local-peer check cannot be exercised over loopback.
+  - The ledger failures that answer `400`, `409`, `500` and `503` cannot be reached through the routes without fault
+    injection. A non-nil `agendaProblem`, and a drain that stops at its bound, are not exercised either.
+  - Epochs change only from M3e, so the tests write reports of an earlier epoch directly in SQL.
+  - An installation ID that begins with three dashes, about one in 262,144, must follow `--`. ArgumentParser refuses
+    such a token before parsing (exit 64), and nothing is revoked.
+  - The concurrent-revocation test depends on the scheduler to interleave two requests. It finds the race it guards
+    against often, not always (Evidence).
+  - The other R1 commands keep ArgumentParser's convention, so positional text that begins with `-` needs `--`.
+- **Obligations on later milestones.**
+  - **M3d.** Enrolled devices appear in `lisa core devices`, and enrollment's own commands join `lisa core`.
+  - **M3e.** Recovery changes the epoch. The devices list already leaves out reports of earlier epochs.
+  - **M3h.** The R1 defect above enters the findings register and the R1 rows of the matrix.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, over loopback, with synthetic keys,
+  certificates and data. No Apple platform, physical device or deployed host took part.
+  - Logs 409–416 and 419, 424, 486, on the M3c5b source as it grew:
+    - the debug builds without warnings (log 410 failed on a compiler diagnostic, then fixed);
+    - lint (log 412 found formatting, then fixed; logs 413, 427 and 506 clean);
+    - the R1 suite after the first source (log 415).
+  - The administration tests: a scratch package, copied anew for each change. Hosts open through `LisaHost.open`
+    from configuration files that Lisa's loader reads. The owner listener is reached over curl, the in-process
+    transports directly, and the command line through the `lisa` executable of the repository's debug build,
+    offline and against `lisa serve` running as its own process. Members are admitted directly in the ledger,
+    because enrollment arrives in M3d.
+    - `core-admin-tests-01/` (logs 417–418): two failures. `DirectoryIdentity.of` did not follow symbolic links, a
+      defect, fixed. The devices test expected a report that no device had made, a test error.
+    - `core-admin-tests-02/` (logs 420–421): 29 of 29. One start of `lisa serve` failed with exit 1 and was retried:
+      the R1 reader cleanup above.
+    - `core-admin-tests-03/`: against the unfixed source, 300 of 300 writes of the owner endpoint failed while two
+      readers read it (logs 422–423); after the fix, none of 300 (logs 425–426), 30 of 30.
+    - `core-admin-tests-04/` (logs 428–429): one failure, a test error (admitting members reserves no position).
+      `core-admin-tests-05/` (logs 430–431): 31 of 31.
+    - `core-admin-tests-06/` (logs 489–490): 35 of 35, adding installation IDs that begin with dashes, the shapes of
+      `lisa core revoke`'s inputs, an unusable data directory, concurrent revocations and the ledger's answer.
+    - `core-admin-tests-07/` (logs 507–508): 35 of 35, with 30 rounds of concurrent revocations instead of 6.
+  - Probes of the `lisa` executable's parsing (logs 487–488): `--help` is help and `-h` is an input; IDs with one
+    or two leading dashes are read; three dashes exit 64; `--` is collected and dropped.
+  - Mutations. Each ran against a whole scratch suite, after the `lisa` executable was built, and every file was
+    restored byte for byte.
+    - `mutations-13/` (logs 432–485), 53 against `core-admin-tests-05/`. 50 failed a test. They cover the documents,
+      the routes and their refusals, the owner listener's and in-process dispatch, read-only inspection and its
+      storage, the owner endpoint file, `lisa serve`'s endpoint, and the command line's checks of the running host.
+      - m32, without `query_only`, survives: the read-only connection already refuses every write.
+      - m49 did not compile, and m53 changed nothing. Both were replaced in `mutations-14/`.
+      - Under m03, a random installation ID that began with `-` showed the parsing defect above (log 434).
+    - `mutations-14/` (logs 491–505), 14 against `core-admin-tests-06/`. 13 failed a test.
+      - n01 drops the use of the ledger's answer and was run three times. The concurrent test found it twice; one run
+        (log 491) survived, because the scheduler never interleaved two requests.
+      - n06 keeps `--` among the inputs and fails: ArgumentParser does collect it.
+    - `mutations-15/` (logs 509–514): n01 five times against `core-admin-tests-07/`, whose 30 rounds found it
+      every time.
+  - Regression before the M3c5b commits (`regression-m3c5b-01/run.sh`, logs 515–535):
+    - lint;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS;
+    - rebuilt on the final source: `core-admin-tests-07/` (35 tests), `host-core-tests-03/` (35), `link-tests-10/`
+      (19), `router-tests-02/` (18), `tls-tests-02/` (6), `ledger-tests-03/` (41), `authority-tests-08/` (53) and
+      `ledger-engine-tests-03/` (33).
+- **Requirements:** API-02, API-04, CORE-05, TRUST-03, TRUST-05 (each in part). The R1 fix concerns R1's ARCH-03
+  (D-44).
