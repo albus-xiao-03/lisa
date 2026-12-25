@@ -100,6 +100,10 @@ When the host opens, it reconciles before doing anything else:
 
 - **Commands.** In Core mode, `lisa core` inspects Core, invites devices, decides on introduced devices and revokes devices. Each subcommand accepts `--config`, `--data-dir` and `--json`.
   - `lisa core status`, the default, reports Core's dataset, epoch and history positions, the roster version and signer, the origin devices use, and the published TLS pins. It also gives the device and operation counts, how many active devices Core has never seen since they enrolled, and how many introduced devices wait for your approval.
+    - While a restore holds Core for review, it adds a line saying so. The line names the restore, when the backup was taken and at what position, the coverage still held (identity, content, submission), and the fresh recovery epoch the restore reserved.
+    - Until the review releases the hold, Core publishes nothing and serves no device. `revoke` and `delegate` are refused, naming the hold, and `invite` is refused because admission is closed.
+    - The restore retired every device credential the backup carried.
+    - Restoring a Core backup and the review are later steps of R2.
   - `lisa core devices` lists every installation of the roster, active or revoked. For each one it shows how far the device reported installing Core's history, and how many positions it is behind. An active device that Core has never authenticated since it enrolled is marked "never seen since it enrolled", with the time it enrolled. A device you delegated introductions to is marked "introduces devices without your approval".
   - `lisa core revoke <installation>` revokes an installation for good. It can never act again, and its device must enroll anew. Revoking it again changes nothing and says so.
   - `lisa core invite --name <name> --class mac|iphone|ipad` creates a single-use invitation for one device and prints its owner text once, to standard output. The device enrolls by entering or pasting the text within ten minutes.
