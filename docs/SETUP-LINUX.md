@@ -109,3 +109,46 @@ lisa restore --config ~/.config/lisa/config.json5 ~/lisa-backups/lisa-backup-<ti
 ```
 
 Restore requires that no host is running. It keeps the replaced database beside the restored one.
+
+## 9. Lisa Core (R2)
+
+Core mode makes the host its dataset's **Lisa Core**. Every change to a task, idea, capture or preference is then decided in Core's signed ledger, and enrolled devices sync with Core under `/v2` (`docs/API.md`, `docs/SYNC-PROTOCOL.md`).
+
+> **Development state.** Devices cannot enroll yet: enrollment is a later step of R2 (M3d). Until then, Core mode runs only Core's own side, and the v1 API stays closed to devices.
+
+1. **Use a new, empty data directory.** Core mode creates its dataset only there. It refuses a data directory that holds records of an earlier Lisa; this version does not convert them. A host without Core mode refuses a Core data directory.
+2. **Create Core's two keys**, readable only by the owner:
+
+   ```sh
+   umask 077
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ~/.config/lisa/core-signing.pem
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ~/.config/lisa/core-export.pem
+   ```
+
+   - The **signing key** signs Core's ledger and rosters. Keep a protected copy: Core refuses any other key, and recovering from its loss means re-anchoring every device.
+   - Devices wrap their protected exports to the **export key**, and pairing proves possession of it.
+3. **Configure native TLS** (`api.tls.mode "native"`) on the address devices reach, such as a VPN address. Devices pin the certificate's public key, so no certificate authority is needed.
+4. **Configure the `core` section** (`config.example.json5`):
+
+   ```json5
+   core: {
+     enabled: true,
+     origin: "https://lisa.vpn.example:8443",
+     signingKeySecret: "file:/home/owner/.config/lisa/core-signing.pem",
+     exportKeySecret: "file:/home/owner/.config/lisa/core-export.pem",
+   },
+   ```
+
+   `origin` is the address devices use, with `https`, a host and an optional port. Run `lisa doctor` to validate the configuration.
+5. **Changing the TLS key.** Devices accept only the keys that Core's roster pins.
+   1. Make the new key and certificate. Compute the key's pin:
+
+      ```sh
+      openssl x509 -in next.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64
+      ```
+
+   2. Add the pin to `core.nextTLSKeyPins` (at most three) and restart. The next roster publishes it beside the current key's pin.
+   3. Once devices have refreshed their trust, install the new certificate and key, remove the pin, and restart.
+
+   At every start Core publishes a new roster only if the origin, the pins or the export key changed.
+6. **Backups.** `lisa backup` copies a Core dataset as usual. `lisa restore` refuses to restore a backup that holds a Core dataset, and refuses to replace one, because restoring an older Core database would rewind what devices have confirmed. Core's own recovery, under a new recovery epoch, is a later step of R2.
