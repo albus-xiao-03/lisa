@@ -18,7 +18,8 @@ public struct EnrollmentChallengeRequest: CanonicalMessage, Hashable {
     public static let messageName = "challenge_request"
 
     public let purpose: EnrollmentChallengePurpose
-    /// The enrollment ID for first bootstrap.
+    /// The enrollment ID for first bootstrap, or for a query the attempt the query is about: the enrollment ID, or the
+    /// pairing session of an introduction.
     public let attempt: EnrollmentID
 
     public init(purpose: EnrollmentChallengePurpose, attempt: EnrollmentID) {
@@ -60,9 +61,12 @@ public struct EnrollmentChallengeAnswer: CanonicalMessage, Hashable {
 public enum EnrollmentAnswer: CanonicalMessage, Hashable {
     /// The exact bytes of Core's signed `enrollment_result`.
     case result(Data)
+    /// The exact bytes of Core's signed `enrollment_pending`: an introduction waits for the owner's separate approval.
+    /// It grants nothing.
+    case pending(Data)
 
     public static let messageName = "enrollment_answer"
-    static let fields: Set<String> = ["result"]
+    static let fields: Set<String> = ["pending", "result"]
 
     public init(canonical value: CanonicalValue) throws {
         let (kind, reader) = try TransportStatements.kind(value, at: Self.messageName, optional: Self.fields)
@@ -70,6 +74,9 @@ public enum EnrollmentAnswer: CanonicalMessage, Hashable {
         case "result":
             try TransportStatements.exactly(["result"], reader, among: Self.fields, at: Self.messageName)
             self = .result(try reader.bytes("result", maximumCount: 65_536))
+        case "pending":
+            try TransportStatements.exactly(["pending"], reader, among: Self.fields, at: Self.messageName)
+            self = .pending(try reader.bytes("pending", maximumCount: 4096))
         default:
             throw ProtocolError(.invalidValue, at: "\(Self.messageName).kind", "unknown answer kind")
         }
@@ -78,6 +85,7 @@ public enum EnrollmentAnswer: CanonicalMessage, Hashable {
     public var canonical: CanonicalValue {
         switch self {
         case .result(let bytes): .object(["kind": .string("result"), "result": .bytes(bytes)])
+        case .pending(let bytes): .object(["kind": .string("pending"), "pending": .bytes(bytes)])
         }
     }
 }
@@ -86,16 +94,22 @@ public enum EnrollmentAnswer: CanonicalMessage, Hashable {
 public enum EnrollmentState: String, Hashable, Sendable, CaseIterable {
     /// Core consumed no request for the attempt, and the invitation can still be used until the deadline.
     case open
+    /// An introduction waits for the owner's separate approval until the deadline, the introduction's own expiry. The
+    /// identical request recovers the outcome.
+    case waitingForOwnerApproval = "waiting_for_owner_approval"
     /// Core consumed the request. The identical request recovers the signed result until the deadline.
     case committed
     /// Core consumed the request, and the signed result's retention has ended.
     case purged
-    /// The owner or the candidate cancelled the attempt before Core consumed a request.
+    /// The owner, the candidate or the introduction's presenter cancelled the attempt before Core consumed a request.
     case cancelled
-    /// The invitation expired before Core consumed a request.
+    /// The invitation or the introduction expired before Core consumed a request.
     case expired
-    /// Too many failed attempts invalidated the invitation.
+    /// Too many failed attempts invalidated the invitation, or the introduction can no longer be consumed: its
+    /// presenter was revoked, or a check failed at the owner's approval.
     case invalidated
+    /// The owner rejected the introduction.
+    case rejected
 }
 
 /// The answer to `POST /v2/enrollment/status` and `POST /v2/enrollment/cancel`: the attempt's state and nothing else.
@@ -103,14 +117,17 @@ public struct EnrollmentStatusDocument: CanonicalMessage, Hashable {
     public static let messageName = "enrollment_status"
 
     public let state: EnrollmentState
-    /// Until when the identical request may be sent: the invitation's expiry while `open`, the end of the result's
-    /// retention while `committed`. Absent in every other state.
+    /// Until when the identical request may be sent: the invitation's expiry while `open`, the introduction's expiry
+    /// while `waiting_for_owner_approval`, the end of the result's retention while `committed`. Absent in every other
+    /// state.
     public let deadlineMilliseconds: Int64?
 
     public init(state: EnrollmentState, deadlineMilliseconds: Int64?) throws {
-        guard (deadlineMilliseconds != nil) == (state == .open || state == .committed) else {
+        let dated: Set<EnrollmentState> = [.open, .waitingForOwnerApproval, .committed]
+        guard (deadlineMilliseconds != nil) == dated.contains(state) else {
             throw ProtocolError(
-                .invalidValue, at: "\(Self.messageName).deadline_ms", "a deadline exactly while open or committed")
+                .invalidValue, at: "\(Self.messageName).deadline_ms",
+                "a deadline exactly while open, waiting for the owner or committed")
         }
         self.state = state
         self.deadlineMilliseconds = deadlineMilliseconds
