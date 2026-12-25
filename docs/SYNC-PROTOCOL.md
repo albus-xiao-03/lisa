@@ -11,8 +11,9 @@
 > mode in the host (M3c5a)" below), and the owner inspects Core and revokes installations with `lisa core` ("Core's
 > administration (M3c5b)" below). Core admits a device that holds the owner's invitation through its `/v2` routes
 > ("First-bootstrap enrollment at Core (M3d1)" and "Enrollment routes (M3d2)" below), and the owner creates and
-> cancels invitations and reviews devices never seen ("Owner enrollment administration (M3d3)" below). Lisa's own
-> enrollment client arrives in M3d4, and the nearby transport in M6.
+> cancels invitations and reviews devices never seen ("Owner enrollment administration (M3d3)" below). A device enrolls
+> with Lisa's own portable client ("Device enrollment client (M3d4)" below); its Apple adapters arrive in M5, and the
+> nearby transport in M6.
 > Until then, a feature name in this document is vocabulary, not a running service. The governing texts are
 > `specs/R2.md`, `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
 
@@ -929,6 +930,79 @@ records why each rule below was chosen.
   invitation loses its token hash and challenges, and a result is purged seven days after its use, while no request
   arrives. A failure is logged by its kind and reported as the cycle's problem, and the next cycle tries again.
 
+### Device enrollment client (M3d4)
+
+`DeviceEnrollment` (`LisaCoreLink`) is the device's side of first-bootstrap enrollment (plan §4.2, §4.4, §10
+S-04/05). It is portable: the platform supplies the keys, the protected store and the transports. R2-DEC-22 records
+why each rule below was chosen.
+
+- **Ports.**
+  - `CandidateIdentity` is the new identity the platform prepared: distinct signing, transport and export keys, the
+    transport certificate's DER, and `KeyReferences`, the platform's names for the keys. The certificate must carry
+    the transport key's exact SubjectPublicKeyInfo and is at most 16 KiB. Parsing it waits for P-08.
+  - `EnrollmentVault` is the protected store: one attempt record and one membership record, each stored whole in one
+    atomic step. On Apple platforms they are device-only Keychain items (M5).
+  - `CoreTransportFactory` builds transports to a `CoreEndpoint`, an origin and its pins. Each presents the identity's
+    client certificate and accepts, on every connection, only a server key that the endpoint pins. Anything else
+    fails before a request byte is sent.
+- **Before any byte.** The owner text (`PairInvitation`) must be unexpired by the device's clock, for the identity's
+  device class and in `pin` mode. An owner CA (`ca` mode) is refused until P-08. These failures throw
+  `refusedBeforeSending`, and nothing is stored or sent.
+- **The challenge.** The device asks for a bootstrap challenge without the token. The challenge must be signed by the
+  Core key that the owner text names and bound to the invitation's enrollment ID and dataset. Otherwise
+  `invalidChallenge` is thrown, and no request is prepared.
+- **One exact request.** The device draws a new installation, incarnation and 256-bit credential, signs the request
+  once and stores the attempt as `prepared`. Before the first send it stores the attempt as `submitted`, possibly sent.
+  From then on only the identical bytes are sent.
+- **Answers to the request.**
+  - A transport failure waits (`unreachable`); `resume` sends the identical request again.
+  - `not_yet_valid` waits for Core's clock (`certificateNotYetValid`); Core does not count it.
+  - `conflict` closes the attempt as `usedByAnotherRequest`, and `enrollment_response_purged` as `purged`.
+  - After `forbidden` or `expired`, a status query decides. A cancelled, expired, invalidated or purged invitation
+    closes the attempt alike. While the invitation stays open, `expired` (an expired certificate or challenge) closes
+    it as `refused(expired)`, because the same bytes can never succeed. `forbidden`, such as a full roster, waits for
+    the owner (`refusedWhileOpen`), and the same request is sent again later. A committed invitation waits, and the
+    same request recovers its result.
+  - Any other refusal with `retry` `later`, such as closed admission, waits (`coreBusy`) with Core's `Retry-After`.
+    The rest close the attempt as `refused` with the code. A new attempt may start from the owner text while the
+    invitation lasts.
+  - An answer whose status does not match its document is unusable (`outcomeUnknown`).
+- **The result.** It must decode within 64 KiB and bind the stored request and the dataset. One signed by the saved
+  issuer is verified and staged (`committed`) at once. One signed by a later Core key, after a rotation, is verified
+  against the trust that the next step establishes.
+- **First trust and pairing.** With its new credential the device fetches trust since the owner text's key and
+  establishes it from that key. The result must agree with that trust:
+  - it is signed by one of Core's verified keys, in an epoch the trust recognizes;
+  - the roster is no older than the result's, and it is the same roster when the versions match;
+  - an active member holds exactly the request's identity;
+  - Core's descriptor still has the owner text's origin and pin.
+
+  The membership record is then stored, and only after it the attempt is removed. The device's first authenticated
+  request is its first sighting at Core. When trust does not confirm the result, nothing is installed: the staged
+  result is dropped, and the identical request recovers Core's stored result. A revoked installation closes the
+  attempt as `revoked`.
+- **Recovery window.** A `prepared` attempt was never sent, so it closes as `expired` at the invitation's expiry. A
+  `submitted` or `cancelling` attempt may be sent again until a day after the invitation's expiry, and then closes as
+  `unresolved`. If Core had admitted it, the device shows as never seen, and the owner revokes it (R2-DEC-21).
+- **Status and cancellation.** Each query is signed by the identity's signing key over a fresh query challenge bound to
+  the attempt. When the saved issuer signed the challenge, its signature must verify; after a rotation of Core's key
+  the pinned connection authenticates it.
+  - Core answers `binding_mismatch` when another request used the invitation, and also when it no longer knows the
+    query's challenge. A query delivered more than two challenge lifetimes after its challenge meets the second case,
+    for example after the device was suspended in between. So a `binding_mismatch` counts only when a second query over
+    a fresh challenge repeats it.
+  - Cancelling a `prepared` attempt sends nothing. A `submitted` one is stored as `cancelling` first, and from then on
+    only the cancellation is sent, until Core answers. Core's state closes the attempt: `cancelled`, `expired`,
+    `invalidated`, `purged`, or `committedBeforeCancellation` when Core had admitted the request first. A staged
+    result closes as `committedBeforeCancellation` without a query. The device never uses such a membership; the owner
+    revokes the installation.
+- **Records.** The attempt and the membership are canonical JSON records, bounded so that every record made reads
+  back. A closed attempt keeps no request, credential or result. Descriptions and reflection name no secret.
+- **Turns.** Calls on one `DeviceEnrollment` take turns; a call while another runs is refused as `busy`. A new
+  instance over the same store continues where the last one stopped.
+- **Not yet.** The Apple adapters arrive in M5: Keychain items, and URLSession with the client identity and the pin
+  evaluation. Introductions arrive in M3d5, and an owner CA with P-08.
+
 ## Verification
 
 - **M2.**
@@ -968,6 +1042,24 @@ records why each rule below was chosen.
     - on the owner listener over curl, with a device synchronized over TLS and one never seen;
     - through the `lisa` executable, offline and against `lisa serve`. No file in the data directory holds an owner
       text or its token afterwards;
+  - 40 tests of the device enrollment client (M3d4):
+    - in process, against Core's production `/v2` API over real Core databases: pairing; the checks before any byte;
+      untrusted challenges and query challenges; lost answers and identical retries; unusable, cross-bound and
+      contradicted results, and results that name another roster or epoch; crashes around publication and before
+      submission; cancellation in each phase and while Core is unreachable; the owner's cancellation, invalidation
+      and expiry; the recovery windows; a full roster; certificates that start ahead of Core's clock, have expired or
+      stay valid too long; a rotation of Core's key while a request waits, and a result signed before a rotation and
+      recovered after it; a revocation before pairing; another request for the same invitation; Core's descriptor
+      changing; closed admission; late queries; overlapping calls; and the records' bounds, round trips and
+      redaction;
+    - over loopback TLS on a host in Core mode, with certificates made by OpenSSL and curl as the device's TLS
+      client: two devices pair from owner texts that the owner listener created, Core sees them, and they synchronize
+      a task. No file in the data directory and no stored record holds an owner text or its token. A wrong pin sends
+      nothing;
+    - against `lisa serve` running as its own process: a device enrolls over TLS with the owner text that
+      `lisa core invite` printed, and `lisa core devices` then lists it active and seen, its invitation used without a
+      failure. Neither the data directory, the server's output nor the device's records hold the owner text or its
+      token;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
