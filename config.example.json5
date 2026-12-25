@@ -394,6 +394,31 @@
     idempotencyRetentionDays: 30,
   },
 
+  // LISA CORE. Off by default. When enabled, this host is its dataset's Lisa Core: every change to a task, idea,
+  // capture or preference is decided in Core's signed ledger, and enrolled devices reach Core's API under /v2 on the
+  // listener above, each with a client certificate and its own revocable credential. Core mode needs api.tls.mode
+  // "native", and it starts only in a new, empty data directory: an existing Lisa data directory is never converted.
+  // While it is on, the v1 API stays open to the owner's command line on this machine and is closed to devices.
+  core: {
+    enabled: false,
+    // The https origin devices use to reach this host, such as "https://lisa.vpn.example:8443": a host and an optional
+    // port, without a path. Every roster Core signs publishes it. Required when Core mode is enabled.
+    origin: null,
+    // References to Core's two P-256 private keys, each an unencrypted PEM file that only the owner can read. The
+    // signing key signs Core's ledger and rosters; it cannot be replaced by another key, and its loss means
+    // re-anchoring every device. Devices wrap their protected exports to the export key, and pairing proves possession
+    // of it. Both are required when Core mode is enabled.
+    signingKeySecret: null,
+    exportKeySecret: null,
+    // Up to 3 pins of TLS keys this host will switch to: the base64 SHA-256 digest of each key's DER subject public
+    // key info. Rosters publish them beside the current key's, so devices accept the next certificate once it is
+    // installed. Default none.
+    nextTLSKeyPins: [],
+    // How far the start of a client certificate's validity may lie ahead of this host's clock, in seconds. Default
+    // 300 (0-3600).
+    certificateClockSkewSeconds: 300,
+  },
+
   // RETENTION, in days; 0 keeps a category indefinitely (0-3650).
   retention: {
     rawContentDays: 90, // raw message and feed content; default 90
