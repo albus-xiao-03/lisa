@@ -41,6 +41,9 @@ public enum ProtocolErrorCode: String, Hashable, Sendable, CaseIterable, Codable
     case identityConflict = "identity_conflict"
     case dependencyMissing = "dependency_missing"
     case conflict = "conflict"
+    // Enrollment.
+    /// Core consumed the enrollment request but no longer holds the signed result: its retention ended (plan §4.4).
+    case enrollmentResponsePurged = "enrollment_response_purged"
     // Capacity and availability.
     case throttled = "throttled"
     case insufficientStorage = "insufficient_storage"
@@ -57,6 +60,7 @@ public enum ProtocolErrorCode: String, Hashable, Sendable, CaseIterable, Codable
         case .datasetMismatch, .epochMismatch, .bindingMismatch, .rollback, .divergentVersion, .staleTrust,
             .identityConflict, .dependencyMissing, .conflict:
             409
+        case .enrollmentResponsePurged: 410
         case .limitExceeded: 413
         case .unsupportedProtocol, .unsupportedSchema, .unsupportedFeature, .downgradeRefused: 426
         case .throttled: 429
