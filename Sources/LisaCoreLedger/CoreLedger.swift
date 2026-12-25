@@ -111,6 +111,9 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
     /// A restore holds the ledger for review: until the review releases it, Core publishes nothing, reserves no
     /// position and serves no device.
     case recoveryHeld
+    /// This copy of the dataset is fenced for the review of a restore made elsewhere: it never writes again, and its
+    /// tail belongs in the restored copy. The detail names the restore and the position of the fence.
+    case fenced(String)
 
     public var description: String {
         switch self {
@@ -127,6 +130,7 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
         case .corrupt(let detail): "the ledger is inconsistent: \(detail)"
         case .coreWriteRefused(let code): "Core refused its own change (\(code))"
         case .recoveryHeld: "Core is held for review after a restore"
+        case .fenced(let detail): "this copy of the Core dataset is fenced: \(detail)"
         }
     }
 }
@@ -183,7 +187,8 @@ public struct LedgerStatus: Hashable, Sendable {
     public let securityEvents: Int
     public let admissionOpen: Bool
     public let coverageComplete: Bool
-    /// The newest restore that holds the ledger for review, or nil when none does.
+    /// The newest restore that holds the ledger for review, the one the database recorded last, or nil when none
+    /// does.
     public let recovery: CoreRecoveryHold?
 }
 
@@ -224,6 +229,17 @@ public final class CoreLedger: Sendable {
         self.storage = storage
         self.settings = settings
         keys = Mutex([:])
+        effects = NoDomainEffects()
+    }
+
+    /// A ledger for one offline step of a review while no host runs: it signs with `signingKeys`, as an open ledger
+    /// does, but starts no writer incarnation, since nothing of Core's own is written.
+    init(reviewing storage: LisaStorage, signingKeys: [SoftwareP256SigningKey], settings: CoreLedgerSettings) {
+        self.storage = storage
+        self.settings = settings
+        var keys = [KeyID: SoftwareP256SigningKey]()
+        for key in signingKeys { keys[KeyID(key.publicKey)] = key }
+        self.keys = Mutex(keys)
         effects = NoDomainEffects()
     }
 
@@ -269,8 +285,11 @@ public final class CoreLedger: Sendable {
     }
 
     /// Opens an existing ledger. One of `signingKeys` must be the private key of Core's current signing key;
-    /// otherwise the ledger refuses to open, since it could not sign anything it decides. Opening starts a new
-    /// writer incarnation for Core's own changes; open a ledger once per process.
+    /// otherwise the ledger refuses to open, since it could not sign anything it decides. A copy fenced for the review
+    /// of a restore made elsewhere never opens. Opening starts a new writer incarnation for Core's own changes; open a
+    /// ledger once per process.
+    ///
+    /// - Throws: ``CoreLedgerError/fenced(_:)`` when the database records a fence that no restore consumed.
     public static func open(
         storage: LisaStorage, signingKeys: [SoftwareP256SigningKey],
         settings: CoreLedgerSettings = CoreLedgerSettings(),
@@ -283,6 +302,7 @@ public final class CoreLedger: Sendable {
                     "SELECT key_id FROM ledger_signing_keys WHERE until_position IS NULL ORDER BY ordinal DESC LIMIT 1"
                 ).first, let text = row[0].text
             else { throw CoreLedgerError.notInitialized }
+            try requireNotFenced(session)
             return try KeyID(hex: text)
         }
         guard let key = signingKeys.first(where: { KeyID($0.publicKey) == current }) else {
@@ -384,10 +404,11 @@ extension CoreLedger {
             coverageComplete: row[12].integer == 1, admissionOpen: row[13].integer == 1)
     }
 
-    /// Reserves the next change-log position and makes it the head. While a restore holds the ledger, no position is
-    /// reserved.
+    /// Reserves the next change-log position and makes it the head. While a restore holds the ledger, or a fence keeps
+    /// this copy from writing, no position is reserved.
     func nextPosition(_ session: SQLiteSession) throws -> Int64 {
         try requireNotHeld(session)
+        try Self.requireNotFenced(session)
         try session.query("UPDATE ledger_identity SET position = position + 1 WHERE singleton = 1")
         guard let position = try session.query("SELECT position FROM ledger_identity").first?.first?.integer else {
             throw CoreLedgerError.corrupt("position")
