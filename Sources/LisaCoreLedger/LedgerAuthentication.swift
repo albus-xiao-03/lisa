@@ -34,8 +34,10 @@ extension CoreLedger {
     /// lists it as active and binds `spkiDigest`, the SHA-256 of the SPKI of the TLS client leaf the connection
     /// presented, as one of its unexpired transport leaves.
     ///
-    /// Throws ``CoreLedgerError/unauthenticated(_:)`` for a malformed or unknown credential and for a leaf the roster
-    /// does not bind to that installation now, and ``CoreLedgerError/revoked`` for a revoked installation.
+    /// Throws ``CoreLedgerError/unauthenticated(_:)`` for a malformed or unknown credential, for one a restore retired
+    /// and for a leaf the roster does not bind to that installation now, ``CoreLedgerError/revoked`` for a revoked
+    /// installation, and ``CoreLedgerError/recoveryHeld`` while a restore holds the ledger, before any credential is
+    /// looked up.
     ///
     /// The first time an installation authenticates, a short write records when, once: the owner reviews an
     /// installation that enrolled but was never seen since. Every later authentication only reads.
@@ -52,12 +54,16 @@ extension CoreLedger {
         // about other credentials.
         let verifier = Digests.sha256(credential)
         let (installation, seen) = try storage.ledgerRead { session, _ -> (InstallationID, Bool) in
+            try requireNotHeld(session)
             guard
                 let row = try session.query(
-                    "SELECT installation, first_seen_ms FROM ledger_member_credentials WHERE verifier = ?",
+                    "SELECT installation, first_seen_ms, retired_ms FROM ledger_member_credentials WHERE verifier = ?",
                     [.blob(verifier)]
                 ).first, let bytes = row[0].blob
             else { throw CoreLedgerError.unauthenticated("unknown device credential") }
+            guard row[2].integer == nil else {
+                throw CoreLedgerError.unauthenticated("a restore of Core retired this device credential")
+            }
             let installation = try InstallationID(bytes: bytes)
             guard
                 let member = try currentRoster(session).body.members.first(where: {
