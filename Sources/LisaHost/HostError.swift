@@ -8,6 +8,9 @@ public enum HostError: Error, Hashable, Sendable, CustomStringConvertible {
     case storeUnavailable(String)
     /// The network API could not be started: an unusable listener, TLS identity or address.
     case apiUnavailable(String)
+    /// Core mode could not start: its keys, TLS identity or data directory do not allow it, or the data directory
+    /// holds a Core dataset while Core mode is off.
+    case coreUnavailable(String)
 
     public var description: String {
         switch self {
@@ -16,6 +19,7 @@ public enum HostError: Error, Hashable, Sendable, CustomStringConvertible {
                 + "\(channel) mode to dryRun"
         case .storeUnavailable(let reason): "the data store could not be opened: \(reason)"
         case .apiUnavailable(let reason): "the network API could not be started: \(reason)"
+        case .coreUnavailable(let reason): "Lisa Core could not be opened: \(reason)"
         }
     }
 }
