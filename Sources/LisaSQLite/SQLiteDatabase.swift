@@ -122,6 +122,16 @@ public struct SQLiteSession {
     /// Runs a statement with positional parameters and returns every row.
     @discardableResult
     public func query(_ sql: String, _ parameters: [SQLiteValue] = []) throws -> [[SQLiteValue]] {
+        var rows: [[SQLiteValue]] = []
+        try forEachRow(sql, parameters) { rows.append($0) }
+        return rows
+    }
+
+    /// Runs a statement with positional parameters and hands each row to `body` as it is read, so a large result is
+    /// never held in memory at once. An error thrown by `body` stops the statement and is rethrown.
+    public func forEachRow(
+        _ sql: String, _ parameters: [SQLiteValue] = [], _ body: ([SQLiteValue]) throws -> Void
+    ) throws {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw lastError()
@@ -142,13 +152,12 @@ public struct SQLiteSession {
                 }
             guard result == SQLITE_OK else { throw lastError() }
         }
-        var rows: [[SQLiteValue]] = []
         while true {
             let step = sqlite3_step(statement)
             if step == SQLITE_DONE { break }
             guard step == SQLITE_ROW else { throw lastError() }
             let count = sqlite3_column_count(statement)
-            rows.append(
+            try body(
                 (0..<count).map { column in
                     switch sqlite3_column_type(statement, column) {
                     case SQLITE_INTEGER: return .integer(sqlite3_column_int64(statement, column))
@@ -162,7 +171,6 @@ public struct SQLiteSession {
                     }
                 })
         }
-        return rows
     }
 
     /// Rows changed by the most recent statement.
