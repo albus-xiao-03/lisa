@@ -147,8 +147,21 @@ Core mode makes the host its dataset's **Lisa Core**. Every change to a task, id
       openssl x509 -in next.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64
       ```
 
-   2. Add the pin to `core.nextTLSKeyPins` (at most three) and restart. The next roster publishes it beside the current key's pin.
+   2. Add the pin to `core.nextTLSKeyPins` (at most three) and restart. The next roster publishes it beside the current key's pin, and `lisa core status` lists both.
    3. Once devices have refreshed their trust, install the new certificate and key, remove the pin, and restart.
 
    At every start Core publishes a new roster only if the origin, the pins or the export key changed.
 6. **Backups.** `lisa backup` copies a Core dataset as usual. `lisa restore` refuses to restore a backup that holds a Core dataset, and refuses to replace one, because restoring an older Core database would rewind what devices have confirmed. Core's own recovery, under a new recovery epoch, is a later step of R2.
+7. **Inspect Core and revoke devices.**
+
+   ```sh
+   lisa core status
+   lisa core devices
+   lisa core revoke <installation>
+   ```
+
+   - `status` shows the dataset, the roster, the origin and the TLS pins devices are given.
+   - `devices` lists each installation with how far it has synchronized.
+   - `revoke` ends an installation's authority for good. Copy the ID from `lisa core devices` as it is printed, even
+     when it begins with `-`.
+   - The commands work whether or not `lisa serve` runs. With no host running, `status` and `devices` only read the data directory. With `lisa serve` running, they ask it, after checking that it serves this data directory and dataset (`docs/OPERATIONS.md`).
