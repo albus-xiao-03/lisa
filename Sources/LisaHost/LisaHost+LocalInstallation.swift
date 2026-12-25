@@ -16,7 +16,8 @@ extension LisaHost {
     /// reaches it: the app that supplies the host's platform services, such as the Mac app with its local-notification
     /// transport, calls this instead. A removed installation stays removed, and its permission is not recorded;
     /// registering again needs a new installation identifier. The call writes to the host's store, so callers make it
-    /// off the main actor.
+    /// off the main actor. A host whose Lisa Core a restore holds for review refuses it, as it refuses every change
+    /// until the review releases the hold (R2 plan §6).
     ///
     /// - Parameters:
     ///   - installationID: the app installation's stable identifier; it is not a secret.
@@ -27,6 +28,7 @@ extension LisaHost {
     public func registerLocalInstallation(
         installationID: String, name: String, appBundleID: String, status: NotificationStatusRequest
     ) throws -> LocalInstallationRecord {
+        if core?.hold != nil { throw HostError.refused(HostCore.heldGuidance) }
         var registration = try application.services.devices.registerLocalInstallation(
             installationID: installationID, name: name, appBundleID: appBundleID)
         if registration.state == .active {
