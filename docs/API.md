@@ -121,7 +121,7 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - An R1 app reads this as a refusal: a queued change is marked failed and kept for the owner to resolve.
   - v1 reopens to devices with the legacy converter, a later step of R2.
 - **The owner keeps v1.**
-  - The owner listener serves v1 to the owner's command line as before.
+  - The owner listener serves v1 to the owner's command line as before, except while a restore holds Core for review (below).
   - The owner's changes to tasks, ideas, captures and preferences are decided in Core's ledger, so enrolled devices receive them.
   - `/v2` on the owner listener is refused with `426` and a v2 error document, code `unsupported_feature`. Nothing of the request is reflected.
 - **Body bounds by route.**
@@ -129,6 +129,11 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - Every other request keeps the 256 KiB bound.
   - The bound follows the request target exactly as sent: a percent-encoded prefix such as `/%762` gets the 256 KiB bound.
   - A body above its bound gets the server's own `413` in v1's format, before Core reads it.
+- **While a restore holds Core for review** (`lisa core restore`; [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#core-restores-and-the-held-host-m3e2b) gives the rules):
+  - Every `/v2` route answers `503` `temporarily_unavailable` with `Retry-After: 5`, before anything of the request is read.
+  - v1 answers only `GET /v1/health`. Every other v1 request answers `503` `unavailable` with v1's error body and `Lisa-API-Version`, naming the hold. This holds in process and on the owner listener. There the answer comes after the check that the caller is on this machine and before the credential is checked.
+  - Core's administration answers its reads, and `GET /admin/core/status` carries `recovery` (absent when nothing holds Core). A revocation or a delegation answers `409`, naming the hold, and an invitation answers `409` because admission is closed.
+  - A host stays so until it stops, even once a review releases the hold.
 - **Follow-up work.**
   - When a device's change is decided, Core's agenda follows it as R1 follows its own changes: notifications, reminders and the plan.
   - `lisa serve` applies this work right after the submission. `lisa run-once` and the Mac app's embedded host apply it in each runtime cycle.
