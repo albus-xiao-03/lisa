@@ -264,9 +264,13 @@ public final class LisaHost: Sendable {
             directory: settings.dataDirectory, clock: clock, zone: settings.ownerSettings.zone.timeZone)
     }
 
-    /// A transport that acts as the local owner (the Mac app's embedded mode, the CLI, the demo).
+    /// A transport that acts as the local owner (the Mac app's embedded mode, the CLI, the demo). In Core mode it also
+    /// reaches Core's administration.
     public var ownerTransport: InProcessTransport {
-        InProcessTransport(router: router, origin: .trustedLocalOwner)
+        guard let core else { return InProcessTransport(router: router, origin: .trustedLocalOwner) }
+        return InProcessTransport(
+            router: router, origin: .trustedLocalOwner,
+            administration: { request in await core.administer(request) })
     }
 
     /// A transport that authenticates each request by its device credential, as the network server does.
