@@ -1,6 +1,7 @@
 // `lisa core`: Lisa Core's status, its enrolled devices and their revocation, and the single-use invitations devices
 // enroll with (R2 plan §5.1, §4.5, §4.2). The introductions that members make, the owner's decisions on them and the
-// delegation to introduce are in CoreIntroductionCommand.swift (§4.3, §4.4). Core mode only.
+// delegation to introduce are in CoreIntroductionCommand.swift (§4.3, §4.4), and Core's backups and their
+// verification in CoreBackupCommand.swift (§6). Core mode only.
 //
 // Privilege paths. While no host runs, `status`, `devices`, `invitations` and `introductions` hold the data
 // directory's lock and read the database through a connection that cannot write, and the other subcommands open the
@@ -21,7 +22,8 @@ struct CoreCommand: AsyncParsableCommand {
         commandName: "core", abstract: "Inspect Lisa Core, invite devices and revoke them (Core mode only).",
         subcommands: [
             Status.self, Devices.self, Revoke.self, Invite.self, Invitations.self, CancelInvitation.self,
-            Introductions.self, ApproveIntroduction.self, RejectIntroduction.self, Delegate.self,
+            Introductions.self, ApproveIntroduction.self, RejectIntroduction.self, Delegate.self, Backup.self,
+            VerifyBackup.self,
         ], defaultSubcommand: Status.self)
 
     struct Status: AsyncParsableCommand {
