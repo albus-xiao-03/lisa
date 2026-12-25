@@ -1,0 +1,315 @@
+// Core mode in the host (R2 plan §3.3, §5.1; R2-DEC-12, R2-DEC-15): the dataset's Core ledger, opened once per process
+// with the host's projection; Core's member API, served only on the TLS listener for devices, which asks every
+// connection for a client certificate; and the consumer that applies devices' decided changes to Core's agenda. A
+// Core dataset starts only in a new data directory, and an R1 host never opens one.
+
+import Foundation
+import LisaAPIContract
+import LisaAPIServer
+import LisaApplication
+import LisaCoreAPI
+import LisaCoreDomain
+import LisaCoreLedger
+import LisaCrypto
+import LisaDomain
+import LisaLogging
+import LisaSecrets
+import LisaStore
+import LisaTime
+import Synchronization
+
+/// Core mode's ledger, member API and follow-up consumer.
+public final class HostCore: Sendable {
+    /// What Core mode opens before the host's services exist: the services write through the ledger.
+    struct Opening {
+        let settings: CoreHostSettings
+        let ledger: CoreLedger
+        /// The TLS identity of the listener for devices, which asks every connection for a client certificate.
+        let identity: APIServerTLS
+    }
+
+    /// The dataset's Core ledger, opened once for this process.
+    public let ledger: CoreLedger
+    let identity: APIServerTLS
+    let api: CoreDeviceAPI
+    let followUps: CoreFollowUpConsumer
+    let clock: any WallClock
+    let logger: Logger
+    /// The time between compactions of Core's incremental history.
+    let compactionInterval: TimeInterval
+    private let lastCompaction = Mutex<Date?>(nil)
+
+    init(
+        opening: Opening, application: LisaApplication, compactionInterval: TimeInterval, clock: any WallClock,
+        logger: Logger
+    ) throws(HostError) {
+        ledger = opening.ledger
+        identity = opening.identity
+        do {
+            api = try CoreDeviceAPI(
+                ledger: opening.ledger,
+                settings: CoreDeviceAPISettings(
+                    legacy: "closed", certificateClockSkewSeconds: opening.settings.certificateClockSkewSeconds),
+                logger: logger, clock: { Self.milliseconds(clock.now()) })
+        } catch {
+            throw .coreUnavailable("Core's member API cannot be built: \(error)")
+        }
+        followUps = CoreFollowUpConsumer(ledger: opening.ledger, application: application, logger: logger)
+        self.compactionInterval = compactionInterval
+        self.clock = clock
+        self.logger = logger
+    }
+
+    // MARK: Opening
+
+    /// Opens Core's ledger in `storage` with the host's projection, creating the dataset when the data directory is
+    /// new, and publishes a roster when the origin, the TLS pins or the export key changed.
+    static func open(
+        _ settings: CoreHostSettings, api: APIServerSettings, configured: OwnerSettings, storage: LisaStorage,
+        secrets: any SecretStore, clock: any WallClock, logger: Logger
+    ) throws(HostError) -> Opening {
+        guard case .native(let chainReference, let keyReference) = api.protection else {
+            throw .coreUnavailable("Core mode needs native TLS on the listener for devices (api.tls.mode native)")
+        }
+        let identity: APIServerTLS
+        do {
+            let chain = try secrets.secret(for: chainReference).revealed
+            let key = try secrets.secret(for: keyReference).revealed
+            identity = try APIServerTLS(
+                certificateChainPEM: Array(chain.utf8), privateKeyPEM: Array(key.utf8), clientCertificates: .requested)
+        } catch {
+            throw .coreUnavailable("the TLS certificate or key cannot be used: \(error)")
+        }
+        let signingPEM: String
+        let exportPEM: String
+        do {
+            signingPEM = try secrets.secret(for: settings.signingKey).revealed
+            exportPEM = try secrets.secret(for: settings.exportKey).revealed
+        } catch {
+            throw .coreUnavailable("Core's keys cannot be read: \(error)")
+        }
+        let signingKey: SoftwareP256SigningKey
+        let exportKey: SoftwareP256AgreementKey
+        do {
+            signingKey = try SoftwareP256SigningKey(pemRepresentation: signingPEM)
+        } catch {
+            throw .coreUnavailable("Core's signing key is not an unencrypted P-256 private key in PEM")
+        }
+        do {
+            exportKey = try SoftwareP256AgreementKey(pemRepresentation: exportPEM)
+        } catch {
+            throw .coreUnavailable("Core's export key is not an unencrypted P-256 private key in PEM")
+        }
+        let current = Digests.sha256(Data(identity.serverKeySubjectPublicKeyInfo))
+        let pins = [current] + settings.nextTLSKeyPins.filter { $0 != current }
+        let now = milliseconds(clock.now())
+        let effects = DomainProjection(configured: configured)
+        do {
+            let ledger: CoreLedger
+            if try CoreLedger.exists(in: storage) {
+                ledger = try CoreLedger.open(
+                    storage: storage, signingKeys: [signingKey], effects: effects, nowMilliseconds: now)
+            } else {
+                let held = try storage.maintenance.recordCounts().values.reduce(0, +)
+                guard held == 0 else {
+                    throw HostError.coreUnavailable(
+                        "Core mode starts only in a new data directory, and this one holds \(held) record(s) of an "
+                            + "earlier Lisa. Converting them is the cutover, which this version does not do (R2 plan "
+                            + "§5.3): configure an empty data directory for Core")
+                }
+                ledger = try CoreLedger.create(
+                    storage: storage, signingKey: signingKey,
+                    descriptor: CoreLedgerDescriptor(
+                        origin: settings.origin, tlsPins: pins, exportKey: exportKey.publicKey),
+                    effects: effects, nowMilliseconds: now)
+                logger.notice("Core dataset created", ["dataset": .public(try ledger.status().dataset.text)])
+            }
+            if try ledger.updateDescriptor(
+                origin: settings.origin, tlsPins: pins, exportKey: exportKey.publicKey, nowMilliseconds: now)
+            {
+                logger.notice("Core published a roster with its current origin, TLS pins and export key", [:])
+            }
+            return Opening(settings: settings, ledger: ledger, identity: identity)
+        } catch let error as HostError {
+            throw error
+        } catch CoreLedgerError.signerUnavailable {
+            throw .coreUnavailable(
+                "the configured signing key is not the key Core signs with. A lost signing key is recovered by "
+                    + "re-anchoring (R2 plan §6), not by configuring another key")
+        } catch {
+            throw .coreUnavailable("the Core ledger cannot be opened: \(error)")
+        }
+    }
+
+    /// Refuses to let an R1 host open a Core dataset: it would change records around the ledger, and members would
+    /// never learn of those changes.
+    static func refuseCoreDataset(in storage: LisaStorage) throws(HostError) {
+        let exists: Bool
+        do {
+            exists = try CoreLedger.exists(in: storage)
+        } catch {
+            throw .storeUnavailable(String(describing: error))
+        }
+        guard !exists else {
+            throw .coreUnavailable(
+                "this data directory holds a Lisa Core dataset, which only Core mode opens: enable the core section "
+                    + "of the configuration")
+        }
+    }
+
+    // MARK: Serving
+
+    /// The largest request body under `/v2`: the bound the server puts on those requests.
+    var maximumRequestBytes: Int { api.maximumRequestBytes }
+
+    /// Answers a request under `/v2`. Members are served only on the TLS listener for devices, which asks every
+    /// connection for a client certificate. A submission that Core answered may have left decided changes, so the
+    /// follow-up consumer is woken.
+    func handle(_ request: APIRequest, peer: APIPeer) -> APIResponse {
+        guard peer.listener == .devices else { return api.refuseOffMemberListener(request) }
+        let response = api.handle(request, clientLeaf: peer.clientLeaf)
+        if response.status == 200, CoreDeviceAPI.submits(request) { followUps.signal() }
+        return response
+    }
+
+    /// The answer to a v1 request on the listener for devices. Devices reach Core through `/v2`, and the frozen v1 API
+    /// stays closed to them until its legacy converter exists (R2 plan §5.2). It is v1's own error document, which R1
+    /// clients read: `forbidden`, with status 426, as plan §5.2 gives refusals that need an upgrade.
+    static let legacyClosed: APIResponse = {
+        let body = APIErrorBody(
+            code: .forbidden,
+            message: "this Lisa host is a Lisa Core: devices use its v2 API, and the v1 API is closed to devices")
+        return APIResponse(
+            status: 426,
+            headers: ["Content-Type": "application/json", APIVersioning.versionHeader: APIVersioning.version],
+            body: (try? APIJSON.encoder().encode(body)) ?? Data())
+    }()
+
+    /// Drains follow-ups whenever a submission wakes the consumer, until the task is cancelled.
+    func run() async {
+        await followUps.run()
+    }
+
+    // MARK: Runtime cycle
+
+    /// Core's part of every runtime cycle: pending follow-ups, then compaction of expired history when it is due.
+    /// Returns the problems to report, or nil.
+    func cycle() async -> String? {
+        var problems: [String] = []
+        switch await followUps.drain() {
+        case .done:
+            break
+        case .more:
+            followUps.signal()
+        case .failed(let problem):
+            problems.append(problem)
+        }
+        if let problem = compactIfDue() { problems.append(problem) }
+        return problems.isEmpty ? nil : problems.joined(separator: "; ")
+    }
+
+    /// Expires incremental history older than its retention once per compaction interval.
+    func compactIfDue() -> String? {
+        let now = clock.now()
+        let due = lastCompaction.withLock { last in
+            if let last, now.timeIntervalSince(last) < compactionInterval { return false }
+            last = now
+            return true
+        }
+        guard due else { return nil }
+        do {
+            let removed = try ledger.compact(nowMilliseconds: Self.milliseconds(now))
+            if removed > 0 { logger.notice("Core compacted its history", ["records": .count(removed)]) }
+            return nil
+        } catch {
+            lastCompaction.withLock { $0 = nil }
+            logger.warning("Core's history could not be compacted", ["error": .public(Self.kind(error))])
+            return "Core's history could not be compacted; the next cycle tries again"
+        }
+    }
+
+    static func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded(.down)) }
+
+    /// The kind of an error, safe to log.
+    static func kind(_ error: any Error) -> String { String(describing: type(of: error)) }
+}
+
+/// Applies devices' decided changes to Core's agenda as R1 applies its own: notifications, reminders and the plan
+/// follow them (R2-DEC-12, R2-DEC-13). One drain runs at a time. A drain is safe to repeat: a crash before a batch is
+/// completed applies it again.
+actor CoreFollowUpConsumer {
+    /// How a drain ended.
+    enum Outcome: Hashable, Sendable {
+        /// Nothing is pending.
+        case done
+        /// The drain stopped at its bound with follow-ups still pending.
+        case more
+        /// A batch could not be read or applied; it stays pending.
+        case failed(String)
+    }
+
+    let ledger: CoreLedger
+    let application: LisaApplication
+    let logger: Logger
+    /// Follow-ups read per batch.
+    let batchSize: Int
+    /// Batches per drain, so one drain cannot hold the consumer indefinitely.
+    let maximumBatches: Int
+    /// Wakes the running consumer, when one runs.
+    private nonisolated let wake = Mutex<AsyncStream<Void>.Continuation?>(nil)
+
+    init(
+        ledger: CoreLedger, application: LisaApplication, logger: Logger, batchSize: Int = 256,
+        maximumBatches: Int = 16
+    ) {
+        self.ledger = ledger
+        self.application = application
+        self.logger = logger
+        self.batchSize = batchSize
+        self.maximumBatches = maximumBatches
+    }
+
+    /// Asks the running consumer to drain soon. It never blocks, and wakes during a drain coalesce into one more.
+    nonisolated func signal() {
+        wake.withLock { _ = $0?.yield() }
+    }
+
+    /// Propagates pending follow-ups, batch by batch, and completes each batch once it is applied.
+    func drain() -> Outcome {
+        for _ in 0..<maximumBatches {
+            let batch: CoreFollowUps.Batch
+            do {
+                batch = try CoreFollowUps.pending(in: ledger, limit: batchSize)
+            } catch {
+                logger.warning("Core's follow-ups could not be read", ["error": .public(HostCore.kind(error))])
+                return .failed("devices' decided changes could not be read for the agenda; the next cycle tries again")
+            }
+            guard let through = batch.through else { return .done }
+            if batch.unreadable > 0 {
+                logger.warning("Core dropped follow-ups that no longer decode", ["count": .count(batch.unreadable)])
+            }
+            do {
+                try application.propagate(batch.changes)
+                try ledger.completeFollowUps(through: through)
+            } catch {
+                logger.warning(
+                    "devices' decided changes could not be applied to the agenda",
+                    ["error": .private(String(describing: error))])
+                return .failed(
+                    "devices' decided changes could not be applied to the agenda; the next cycle tries again")
+            }
+        }
+        return .more
+    }
+
+    /// Drains once, then whenever woken, until the task is cancelled.
+    func run() async {
+        let (wakes, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        wake.withLock { $0 = continuation }
+        continuation.yield()
+        for await _ in wakes {
+            if drain() == .more { continuation.yield() }
+        }
+        wake.withLock { $0 = nil }
+    }
+}
