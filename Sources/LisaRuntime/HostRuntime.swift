@@ -68,15 +68,20 @@ public final class HostRuntime: Sendable {
     let random: @Sendable () -> Double
     /// The host's own work in every cycle, in order.
     let steps: [RuntimeCycleStep]
+    /// Why the runtime does no work, or nil. A host whose Lisa Core a restore holds for review opens in evidence-only
+    /// mode (R2 plan §6): its cycles synchronize no source and run none of the host's steps, no application cycle and
+    /// no maintenance, and recovery after downtime waits, until the review releases the hold and the host starts again.
+    let paused: String?
     private let healthState: Mutex<RuntimeHealth>
 
     public init(
         application: LisaApplication, jobs: [SourceJob], schedule: ScheduleStore, options: RuntimeOptions,
         logger: Logger, random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) },
-        steps: [RuntimeCycleStep] = []
+        steps: [RuntimeCycleStep] = [], paused: String? = nil
     ) {
         self.application = application
         self.steps = steps
+        self.paused = paused
         self.runner = ConnectorRunner(
             store: application.services.store, clock: application.services.clock, logger: logger)
         self.jobs = jobs
@@ -95,8 +100,13 @@ public final class HostRuntime: Sendable {
     }
 
     /// Recovers after downtime (REM-04): expired delivery leases first, then missed reminders. Returns what was
-    /// skipped and why.
+    /// skipped and why. A paused runtime recovers nothing and returns why it is paused.
     public func recover() throws -> [String] {
+        if let paused {
+            logger.notice("recovery waits", ["reason": .public(paused)])
+            healthState.withLock { $0.warnings = [paused] }
+            return [paused]
+        }
         let notes = try application.recoverAfterDowntime()
         for note in notes { logger.notice("recovery", ["note": .public(note)]) }
         healthState.withLock { $0.warnings = Array(notes.prefix(10)) }
@@ -104,10 +114,19 @@ public final class HostRuntime: Sendable {
     }
 
     /// One bounded cycle: due sources (isolated from each other), the host's own steps, then application work, then
-    /// maintenance when due.
+    /// maintenance when due. A paused runtime does none of it, saves no state and reports why it is paused.
     @discardableResult
     public func runOnce() async -> CycleOutcome {
         let clock = application.services.clock
+        if let paused {
+            let finishedAt = clock.now()
+            healthState.withLock { health in
+                health.lastCycleAt = finishedAt
+                health.lastCycleProblem = paused
+                health.cycles += 1
+            }
+            return CycleOutcome(synchronized: [], cycle: nil, problem: paused, maintenance: nil)
+        }
         var state = schedule.load()
         let now = clock.now()
         let due = jobs.filter { (state.jobs[$0.key]?.nextRunAt ?? .distantPast) <= now }
