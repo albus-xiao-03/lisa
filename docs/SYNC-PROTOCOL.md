@@ -9,7 +9,10 @@
 > member API (`LisaCoreAPI`, "Core's member API (M3c2, M3c3)" below) and devices' link to it (`LisaCoreLink`,
 > "Devices' link to Core (M3c4)" below). A host in Core mode serves that API on its TLS listener for devices ("Core
 > mode in the host (M3c5a)" below), and the owner inspects Core and revokes installations with `lisa core` ("Core's
-> administration (M3c5b)" below). No device can enroll before M3d, and the nearby transport arrives in M6.
+> administration (M3c5b)" below). Core admits a device that holds the owner's invitation through its `/v2` routes
+> ("First-bootstrap enrollment at Core (M3d1)" and "Enrollment routes (M3d2)" below), and the owner creates and
+> cancels invitations and reviews devices never seen ("Owner enrollment administration (M3d3)" below). Lisa's own
+> enrollment client arrives in M3d4, and the nearby transport in M6.
 > Until then, a feature name in this document is vocabulary, not a running service. The governing texts are
 > `specs/R2.md`, `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
 
@@ -775,7 +778,7 @@ R2-DEC-18 records why each rule below was chosen.
 ### First-bootstrap enrollment at Core (M3d1)
 
 `LedgerEnrollment.swift` admits a device that holds the owner's single-use invitation (plan §4.2, §4.4). The next
-section gives its routes (M3d2); the owner's commands arrive in M3d3. Introductions (M3d5), X.509 policy and the `ca`
+sections give its routes (M3d2) and the owner's administration (M3d3). Introductions (M3d5), X.509 policy and the `ca`
 mode (P-08) are not here: Core binds the key and the exact certificate digest of the TLS client certificate that the
 candidate's connection presented. R2-DEC-19 records why each rule below was chosen.
 
@@ -843,8 +846,8 @@ candidate's connection presented. R2-DEC-19 records why each rule below was chos
     an unknown nonce.
 
   Every enrollment operation runs it in a transaction of its own first, so that a refusal afterwards cannot undo it.
-  Once recorded, an expiry stands even if the clock later reads earlier. A host should run it periodically too, so
-  that retention holds while no request arrives (M3d3).
+  Once recorded, an expiry stands even if the clock later reads earlier. A host in Core mode also runs it in every
+  runtime cycle (M3d3), so that retention holds while no request arrives.
 - **Status and cancellation.** A candidate signs an `enrollment_query` of kind `status` or `cancel`.
   - It must carry a live, unused query challenge issued for its attempt. An unknown nonce, or one issued for another
     attempt or purpose, is `binding_mismatch`; a used one `replayed`; an expired one `expired`. Using the challenge
@@ -894,6 +897,38 @@ each request carries its own proof. R2-DEC-20 records why each rule below was ch
 - **Refusals.** As for members. The ledger's refusals of the previous section keep their codes; closed admission is
   `temporarily_unavailable` (503, `Retry-After: 5`). Core logs each refusal by route and code.
 
+### Owner enrollment administration (M3d3)
+
+The owner creates, lists and cancels invitations, and reviews installations never seen since they enrolled, with
+`lisa core` (`docs/OPERATIONS.md`) over `/admin/core` (`docs/API.md`), as for the administration of M3c5b. R2-DEC-21
+records why each rule below was chosen.
+
+- **Creation.** `POST /admin/core/invitations` creates an invitation of the M3d1 rules for one device.
+  - Its answer is the only place the owner text appears. Core stores only the token's hash, and neither the API,
+    the host nor `lisa core` logs the text; `lisa core invite` prints it once, to standard output.
+  - The name is 1–64 bytes of UTF-8 without control characters or line breaks (Unicode categories Cc, Zl and Zp), so
+    every listing shows it on one line. `lisa core invite` checks it before it opens anything, and Core checks it
+    again.
+  - A request body over 1,024 bytes is refused before it is decoded.
+- **Listing.** `GET /admin/core/invitations` reads each invitation's state as of the request and writes nothing, so an
+  invitation past its expiry reads `expired` before a cycle records it. While no host runs, `lisa core invitations`
+  reads through `CoreLedgerInspection`, as `status` and `devices` do.
+- **Cancellation.** The ledger's write transaction decides whether a request closed the invitation
+  (`CoreLedger.invitationCancellation(_:nowMilliseconds:)`). Of cancellations that run at once, exactly one answers
+  that it cancelled. An invitation that is not open is left as it is.
+- **First sightings.** Core records when an installation first authenticates on its listener for devices
+  (`ledger_member_credentials.first_seen_ms`, schema 9).
+  - The first successful authentication writes it once, in a short transaction after the read that authenticated.
+    The write applies only while the time is still unset, so first requests that run at once record one time. Every
+    later authentication only reads, and a refused one records nothing. A request that authenticates and is then
+    refused for its content still records the sighting.
+  - Schema 9 fills it in from each installation's earliest checkpoint report, since reporting needed authentication.
+  - The status counts the active installations without a first sighting (`neverSeenDevices`); a revoked one is not
+    counted. The devices list gives `enrolledAt`, when Core registered the credential, and `firstSeenAt`.
+- **Deadlines.** Each runtime cycle of a host in Core mode runs `expireEnrollments` in its own transaction. An expired
+  invitation loses its token hash and challenges, and a result is purged seven days after its use, while no request
+  arrives. A failure is logged by its kind and reported as the cycle's problem, and the next cycle tries again.
+
 ## Verification
 
 - **M2.**
@@ -924,6 +959,15 @@ each request carries its own proof. R2-DEC-20 records why each rule below was ch
     the certificate's presence, start, end and digest, and the routes' names in logs. Over real TLS on the host,
     with certificates made by OpenSSL and curl as the client: an enrollment followed by the new member's trust fetch,
     the refusals, and certificates dated ahead of Core's clock;
+  - 20 tests of the owner's invitations and the never-seen review (M3d3):
+    - in the ledger: first sightings, with 20 rounds of concurrent first authentications and a second connection
+      that holds SQLite's write lock; cancellations, with 30 rounds of concurrent ones; and schema 9's backfill;
+    - over the administration API: the routes and their refusals and bounds, each state of an invitation, and the
+      review;
+    - in the host: its transports, and the deadlines of each cycle, including a cycle whose deadline step fails;
+    - on the owner listener over curl, with a device synchronized over TLS and one never seen;
+    - through the `lisa` executable, offline and against `lisa serve`. No file in the data directory holds an owner
+      text or its token afterwards;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
