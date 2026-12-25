@@ -1,13 +1,18 @@
-// Reading a Core ledger for the owner's administration (R2 plan §5.1): the same overview from the host's open ledger
-// and, while no host runs, from a database that the owner's command opened for reading only. Inspection holds no
-// signing key and starts no writer, so it can neither sign nor change anything.
+// Reading a Core ledger for the owner's administration (R2 plan §5.1): the same overview and invitations from the
+// host's open ledger and, while no host runs, from a database that the owner's command opened for reading only.
+// Inspection holds no signing key and starts no writer, so it can neither sign nor change anything.
 
 import LisaStore
 
 /// What the owner's administration reads of a ledger.
 public protocol CoreLedgerReading: Sendable {
-    /// The summary, the current roster's members and the replication reports, from one consistent snapshot.
+    /// The summary, the current roster's members, the replication reports and the sightings, from one consistent
+    /// snapshot.
     func overview() throws -> LedgerOverview
+
+    /// Every invitation, newest first, with its state at `now`. Reading never closes an invitation: one past its
+    /// expiry reads `expired` whether or not a sweep has recorded it.
+    func invitations(nowMilliseconds now: Int64) throws -> [LedgerInvitation]
 }
 
 extension CoreLedger: CoreLedgerReading {}
@@ -26,5 +31,9 @@ public struct CoreLedgerInspection: CoreLedgerReading {
 
     public func overview() throws -> LedgerOverview {
         try ledger.overview()
+    }
+
+    public func invitations(nowMilliseconds now: Int64) throws -> [LedgerInvitation] {
+        try ledger.invitations(nowMilliseconds: now)
     }
 }
