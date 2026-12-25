@@ -2260,3 +2260,158 @@ Requirement IDs are R2 requirements unless marked R1.
     `link-tests-10/` build client leaves without a DER in process and pass unchanged.
 - **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: first bootstrap at Core over its routes, without a
   client, introductions or local approval).
+
+## R2-DEC-21 — M3d3: the owner's invitations and the never-seen review
+
+- **Origin.**
+  - Plan §4.2 has the owner create each invitation "on an owner-only administrative surface". It asks to "support
+    list/cancel and never-seen device review" and to "present single-use owner text once". §5.1's administrative
+    equivalents also report unseen devices.
+  - R2-DEC-19 and R2-DEC-20 left this step the owner's routes and commands for invitations, and a periodic run of the
+    ledger's deadlines in the host. R2-DEC-18 left enrollment's commands to `lisa core`.
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency. Schema 9 adds one
+    column.
+  - `docs/SYNC-PROTOCOL.md` ("Owner enrollment administration (M3d3)") states them as rules. `docs/API.md` and
+    `docs/OPERATIONS.md` ("Lisa Core administration") describe them for the owner.
+- **Decided.**
+  - **Three routes on the owner listener, three commands.**
+    - `POST /admin/core/invitations` creates an invitation, `GET /admin/core/invitations` lists them newest first, and
+      `POST /admin/core/invitations/{enrollment}/cancel` cancels one. They are checked in M3c5b's order (R2-DEC-18),
+      and the listener for devices never serves them.
+    - `lisa core invite --name <name> --class <class>`, `lisa core invitations` and `lisa core cancel-invitation
+      <enrollment>`. An enrollment ID is read as an installation ID is (R2-DEC-18): help answers `--help` only, and an
+      ID that begins with `-` is read as written.
+  - **The owner text appears once.**
+    - Only the creating answer carries it, and `lisa core invite` prints it once, to standard output. Core keeps only
+      the token's hash (R2-DEC-19), so no listing, log or later answer can show it.
+    - An owner who loses it cancels the invitation, or lets it expire, and creates another.
+  - **The contract checks names.** `CoreInvitationRequestDTO.nameProblem` accepts 1–64 bytes of UTF-8 without control
+    characters or line breaks (Unicode categories Cc, Zl and Zp). Every listing therefore shows a name on one line,
+    and the bound is the protocol's. `lisa core invite` checks a name before it opens anything, and Core checks it
+    again.
+  - **The request is bounded.** A body over 1,024 bytes is refused (`413`) before it is decoded. A missing, empty or
+    undecodable body is `400`. Keys the schema does not name are ignored, as on every route.
+  - **The ledger's write decides a cancellation.**
+    - `CoreLedger.invitationCancellation(_:nowMilliseconds:)` first applies time's decisions, in their own
+      transaction and again inside its own. It then closes the invitation only if it is still open, and says whether
+      it did. Of cancellations that run at once, exactly one answers that it cancelled.
+    - `cancelInvitation(_:nowMilliseconds:)` keeps its signature.
+    - An invitation that is no longer open answers `alreadyClosed: true` and stays as it is. A used one keeps its
+      device, and `lisa core cancel-invitation` names the revocation that would remove it.
+  - **Core records each installation's first sighting.**
+    - Schema 9 adds `ledger_member_credentials.first_seen_ms`. An installation's first successful authentication on
+      the listener for devices writes Core's time there. The write is a short transaction after the read that
+      authenticated, and it applies only while the column is unset.
+    - Every later authentication only reads. A refused authentication writes nothing.
+    - A request that authenticates and is then refused for its content still records the sighting: the device
+      connected with both proofs. The refusal itself changes nothing else.
+    - The migration fills the column from each installation's earliest checkpoint report, since only an authenticated
+      member reports.
+  - **The never-seen review.**
+    - The status counts the active installations without a first sighting (`neverSeenDevices`). A revoked one is not
+      counted: nothing is left for the owner to do about it.
+    - The devices list gives `enrolledAt`, when Core registered the credential, and `firstSeenAt`.
+    - `lisa core status` names the count and the command to review it, and `lisa core devices` marks each device
+      never seen.
+  - **Listing only reads.** The route and the offline `lisa core invitations` compute each state as of the request
+    (`CoreLedger.invitations(nowMilliseconds:)`), so an invitation past its expiry reads `expired` before anything
+    records it. While no host runs, the command reads through `CoreLedgerInspection`, as `status` and `devices` do.
+  - **Creating and cancelling write the ledger.** While no host runs, `lisa core invite` and `lisa core
+    cancel-invitation` open the host, as `lisa core revoke` does.
+  - **Deadlines in every cycle.**
+    - A host in Core mode runs `expireEnrollments` in each runtime cycle, in its own transaction, after the follow-ups
+      and compaction. An expired invitation loses its token hash and challenges, and a result is purged seven days
+      after its use, while no request arrives.
+    - A failure is logged by its kind and reported as the cycle's problem, and the next cycle tries again.
+    - This discharges R2-DEC-19's obligation.
+  - **Logs name no invitation.** Creation and an effective cancellation are logged as notices without the owner text,
+    the name or the ID.
+  - **Refusals.**
+    - `409` while ten invitations are open, or while admission is closed.
+    - `404` for an invitation Core does not hold.
+    - `400` with field `enrollment` for a malformed invitation ID, and with field `name` for a name Core cannot use.
+- **Rejected.**
+  - Recording the time of every authentication, a "last seen". Every request would write, and §4.2 asks only about
+    devices never seen.
+  - Writing the first sighting within the authentication's read. Every authentication would take the write lock,
+    although only the first one writes.
+  - Storing the owner text, or any way to show it again. It holds the token, of which Core keeps only the hash.
+  - Counting revoked installations as never seen.
+  - Telling cancellations apart by a read before the write. R2-DEC-18 found that race for revocations.
+  - Applying deadlines only when a request arrives. On a quiet Core, an expired invitation would keep its token hash
+    and challenges, and a result would outlive its seven days.
+- **Recorded limitations.**
+  - Admission can be closed only through SQL until M3e, so the tests reach the `409` for closed admission that way.
+  - An installation that authenticated before schema 9 but never reported a checkpoint reads as never seen until it
+    next authenticates.
+  - Of first authentications that run at once, the time recorded is that of the write that commits first. It can be
+    slightly later than the earliest request.
+  - An installation's first authentication costs one write transaction more.
+  - If the creating answer is lost, for example on a dropped connection, the owner text is lost with it. The
+    invitation then expires unused after ten minutes, or the owner cancels it.
+  - The revocation hint of `lisa core cancel-invitation` names `lisa core revoke <installation>`. For an installation
+    ID that begins with three dashes, about one in 262,144, that command is refused (exit 64) and nothing changes;
+    the owner adds `--`, as R2-DEC-18 describes.
+- **Obligations on later milestones.**
+  - **M3d4.** The portable client enrolls with the owner text that `lisa core invite` prints, over TLS end to end. Its
+    first authenticated request is its first sighting.
+  - **M3e.** The owner opens and closes admission. A restore invalidates open invitations (§6).
+  - **M3h.** Harness cases, matrix rows and the register for the owner's invitations and the never-seen review.
+  - **Core's export.** The export that §5.1 lists reports unseen devices from `first_seen_ms` when it is built. No
+    step of the plan's M3 list builds it yet.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, with synthetic keys, certificates and
+  data. TLS ran over loopback with certificates made by OpenSSL and curl as the client. No Apple platform, physical
+  device or external network took part.
+  - Builds without warnings (logs 686, 694, 696). Log 689 failed when the disk filled. That left two truncated static
+    libraries, which failed the next build (log 692). Superseded scratch build output was removed (log 691), then the
+    truncated libraries (log 693). Lint found five long lines, an indentation and a missing line break (log 687),
+    then was clean (logs 688, 695).
+  - The invitation tests: a scratch package, copied anew for each change.
+    - Hosts open from configuration files that Lisa's loader reads. The owner listener is reached over curl, the
+      in-process transports directly, and the command line through the `lisa` executable of the repository's debug
+      build, offline and against `lisa serve` running as its own process.
+    - Members are admitted directly in the ledger, or enrolled through the ledger with synthetic candidates, because
+      Lisa's own enrollment client arrives in M3d4.
+    - `core-invitations-tests-01/` (log 697) did not compile: a missing import, a test error.
+    - `core-invitations-tests-02/` (logs 698–699): one of 18 tests failed. The concurrent first sightings admitted 20
+      members at once, beyond the roster's 10 active devices, a test error.
+    - `core-invitations-tests-03/` (logs 700–701): 18 of 18. Each round of concurrent first sightings revokes its
+      member.
+    - `core-invitations-tests-04/` (logs 702–703): 19 of 19. It adds a cycle whose deadline step fails.
+    - `core-invitations-tests-05/` (logs 704–705): 19 of 19. The command line's offline listing now reads an
+      invitation past its expiry. The superseded copies' build output was removed (log 706).
+    - `core-invitations-tests-06/` (logs 757–758): 20 of 20. A second SQLite connection holds the write lock: an
+      installation already seen authenticates at once, and a first authentication waits for the lock and keeps
+      the time that connection recorded meanwhile. A probe typechecked its helpers first (log 756).
+    - Concurrency: 20 rounds of 8 first authentications at once, and 30 rounds of 8 cancellations at once.
+    - The command-line tests search every file of the test's folder and data directory, the database and logs
+      included, for each owner text and its token, raw and in base64url, base64 and hex. No file holds one.
+  - Mutations. Each ran against a whole scratch suite, after the `lisa` executable was built, and every file was
+    restored byte for byte.
+    - `mutations-19/` (logs 707–755), 48 against `core-invitations-tests-05/`. 46 failed a test. They cover the
+      first sighting's write, its time, its row and its guard; the sightings in the overview; the backfill;
+      the cancellation's outcome, sweep and closing state; the name rule and the routes in the contract; the owner
+      routes' bodies, bound, refusals, logging and answers; the never-seen review; the cycle's deadlines and their
+      failure; the offline listing's clock; and the command line's checks and texts.
+    - Two survived: a02, which writes at every authentication behind the guard, and a04, which drops the guard.
+      Neither changes anything that suite observed.
+    - `mutations-20/` (logs 759–761): both against `core-invitations-tests-06/`, both failing its write-lock test.
+      Under a02 a later authentication waited for the lock and failed as busy after five seconds. Under a04 the
+      waiting write replaced the time recorded meanwhile.
+  - Regression before the M3d3 commits (`regression-m3d3/run.sh`, logs 762–788):
+    - lint, clean;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS with the expected case-list digest;
+    - rebuilt on the final source and passing: `core-invitations-tests-06/` (20 tests),
+      `enrollment-routes-tests-02/` (14), `enrollment-tests-05/` (29), `authority-tests-08/` (53),
+      `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `link-tests-10/` (19), `host-core-tests-03/` (35) and
+      `core-admin-tests-07/` (35).
+    - `ledger-tests-03/` failed one test (log 774) and `router-tests-02/` four (log 780). Each compared table
+      fingerprints across requests that included a member's first successful authentication, which now records
+      its first sighting. Under M3c1 no authentication wrote, so the tests assumed none would.
+    - `ledger-tests-04/` (logs 789–790, 41 tests) and `router-tests-03/` (logs 791–792, 18 tests) have each member
+      authenticate once before the fingerprint is taken, and check that its first sighting was recorded. Every
+      refusal, and every later success, must still leave the tables unchanged. Both pass.
+- **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: the owner's side of first bootstrap, without the
+  device's client, introductions or local approval).
