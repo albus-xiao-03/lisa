@@ -40,6 +40,14 @@ public struct LedgerMember: Hashable, Sendable {
     }
 }
 
+/// What a revocation did.
+public struct LedgerRevocation: Hashable, Sendable {
+    /// The position from which the installation is revoked.
+    public let position: LogPosition
+    /// Whether this revocation revoked the installation; false when it was already revoked, and nothing changed.
+    public let revoked: Bool
+}
+
 extension CoreLedger {
     // MARK: Reading trust
 
@@ -228,13 +236,19 @@ extension CoreLedger {
     /// Its undecided work is queued for re-evaluation, which rejects it even if its dependencies never arrive.
     @discardableResult
     public func revoke(_ installation: InstallationID, nowMilliseconds now: Int64) throws -> LogPosition {
-        let effective = try storage.ledgerWrite { session, _ -> Int64 in
+        try revocation(of: installation, nowMilliseconds: now).position
+    }
+
+    /// Revokes an installation as `revoke(_:nowMilliseconds:)` does, and says whether this call revoked it. The answer
+    /// comes from the write transaction itself, so of two revocations that run at once only one says it revoked.
+    public func revocation(of installation: InstallationID, nowMilliseconds now: Int64) throws -> LedgerRevocation {
+        let outcome = try storage.ledgerWrite { session, _ -> (position: Int64, revoked: Bool) in
             var members = try currentRoster(session).body.members
             guard let index = members.firstIndex(where: { $0.installation == installation }) else {
                 throw CoreLedgerError.invalidRequest("the installation is not enrolled")
             }
             let member = members[index]
-            if let revokedAt = member.revokedAt { return revokedAt.value }
+            if let revokedAt = member.revokedAt { return (revokedAt.value, false) }
             let position = try nextPosition(session)
             members[index] = try RosterMember(
                 installation: member.installation, device: member.device, deviceClass: member.deviceClass,
@@ -244,10 +258,10 @@ extension CoreLedger {
             try session.query(
                 "UPDATE ledger_operations SET state = 'ready' WHERE origin = ? AND state = 'waiting'",
                 [.blob(installation.bytes)])
-            return position
+            return (position, true)
         }
         _ = try releasePending(nowMilliseconds: now)
-        return try LogPosition(effective)
+        return LedgerRevocation(position: try LogPosition(outcome.position), revoked: outcome.revoked)
     }
 
     /// Rotates Core's signing key. The rotation reserves a position: the old key signed everything before it and
