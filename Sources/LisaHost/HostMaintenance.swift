@@ -10,10 +10,12 @@ import LisaStore
 
 extension LisaHost {
     /// Imports one local directory once, as source `key`, and applies the results. Re-importing the same files is
-    /// deduplicated (L05).
+    /// deduplicated (L05). A host whose Lisa Core a restore holds for review refuses: it changes nothing until the
+    /// review releases the hold (R2 plan §6).
     public func importDirectory(_ directory: URL, format: LocalSourceFormat, key: String, name: String) async throws
         -> SyncReport
     {
+        if core?.hold != nil { throw HostError.refused(HostCore.heldGuidance) }
         let services = application.services
         let kind: SourceKind =
             switch format {
@@ -71,10 +73,12 @@ extension LisaHost {
         + "Core's dataset with `lisa core backup --output <directory>` while no host runs. Core signs that backup, "
         + "and Core recovery restores it under a new recovery epoch"
 
-    /// Restores a backup into a data directory that no runtime holds. The replaced database is kept beside it.
+    /// Restores a backup into a data directory that no runtime holds. The replaced database is kept beside it. A data
+    /// directory where a Lisa Core restore stopped before it finished is refused: only that restore may continue.
     public static func restore(backupFile: URL, dataDirectory: URL, now: Date) throws -> RestoreReport {
         let lock = try DataDirectoryLock.acquire(directory: dataDirectory, mode: "restore", now: now)
         defer { lock.release() }
+        try refuseInterruptedCoreRestore(in: dataDirectory)
         return try StoreRestore.restore(
             backupFile: backupFile, databasePath: dataDirectory.appendingPathComponent("lisa.sqlite").path, now: now)
     }
