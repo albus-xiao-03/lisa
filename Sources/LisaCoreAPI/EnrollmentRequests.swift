@@ -1,7 +1,9 @@
 // Core's `/v2` routes for a candidate that is not a member yet (R2 plan §4.2, §4.4, §5.1): a token-free challenge,
-// first-bootstrap admission, and proof-bound status and cancellation of its own attempt. They are answered without
-// member authentication, and each carries its own proof: admission binds the TLS client certificate of its connection
-// and the invitation's token, and a query is signed over a single-use challenge. They grant no general queries.
+// admission by first bootstrap or by introduction, and proof-bound status and cancellation of its own attempt. They
+// are answered without member authentication, and each carries its own proof: admission binds the TLS client
+// certificate of its connection and the invitation's token or the presenter's signed introduction, and a query is
+// signed over a single-use challenge. They grant no general queries. Admission answers 200 with a result, or 202 with
+// the signed pending answer of an introduction that waits for the owner.
 
 import Foundation
 import LisaAPIContract
@@ -61,7 +63,11 @@ extension CoreDeviceAPI {
             return .canonical(EnrollmentChallengeAnswer(challenge: challenge))
         case .enrollment:
             let leaf = try enrollmentLeaf(clientLeaf, now: now)
-            return .canonical(try ledger.enroll(body, leaf: leaf, nowMilliseconds: now))
+            let answer = try ledger.enroll(body, leaf: leaf, nowMilliseconds: now)
+            var response = APIResponse.canonical(answer)
+            // A pending answer grants nothing yet: its status tells it from a result before the body is read.
+            if case .pending = answer { response.status = 202 }
+            return response
         case .status, .cancel:
             let query = try SignedEnrollmentQuery(canonicalBytes: body, limits: ledger.limits.controlJSON)
             guard query.body.query == (route == .status ? .status : .cancel) else {
