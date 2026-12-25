@@ -33,6 +33,15 @@ public struct SoftwareP256AgreementKey: P256AgreementKeyHandle, CustomStringConv
         }
     }
 
+    /// A key from PEM (PKCS#8 or SEC 1), such as Core's export key read from a protected secret file.
+    public init(pemRepresentation: String) throws {
+        do {
+            key = try P256.KeyAgreement.PrivateKey(pemRepresentation: pemRepresentation)
+        } catch {
+            throw P256KeyError.invalidPrivateKey
+        }
+    }
+
     public var publicKey: P256PublicKey { P256PublicKey(validatedAgreementKey: key.publicKey) }
 
     /// Derives synchronously.
