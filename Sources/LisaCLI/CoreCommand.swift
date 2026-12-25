@@ -1,14 +1,15 @@
 // `lisa core`: Lisa Core's status, its enrolled devices and their revocation, and the single-use invitations devices
 // enroll with (R2 plan §5.1, §4.5, §4.2). The introductions that members make, the owner's decisions on them and the
-// delegation to introduce are in CoreIntroductionCommand.swift (§4.3, §4.4), and Core's backups, their verification
-// and their restore in CoreBackupCommand.swift (§6). Core mode only.
+// delegation to introduce are in CoreIntroductionCommand.swift (§4.3, §4.4), Core's backups, their verification
+// and their restore in CoreBackupCommand.swift (§6), and the review that releases a restore, the fence of another copy
+// and the owner's admission in CoreRecoveryCommand.swift (§6, §8 item 5). Core mode only.
 //
-// Privilege paths. While no host runs, `status`, `devices`, `invitations` and `introductions` hold the data
-// directory's lock and read the database through a connection that cannot write, and the other subcommands open the
-// host as every changing command does. While `lisa serve` runs, every subcommand asks that host over its loopback
-// owner listener with the credential of its run, and first verifies the serving process, the data directory's volume,
-// the listener's generation and the dataset. An invitation's owner text is printed once, to standard output, and
-// nowhere else.
+// Privilege paths, for the subcommands here and in CoreIntroductionCommand.swift; the other files state their own.
+// While no host runs, `status`, `devices`, `invitations` and `introductions` hold the data directory's lock and read
+// the database through a connection that cannot write, and the other subcommands open the host as every changing
+// command does. While `lisa serve` runs, every subcommand asks that host over its loopback owner listener with the
+// credential of its run, and first verifies the serving process, the data directory's volume, the listener's
+// generation and the dataset. An invitation's owner text is printed once, to standard output, and nowhere else.
 
 import ArgumentParser
 import Foundation
@@ -23,7 +24,7 @@ struct CoreCommand: AsyncParsableCommand {
         subcommands: [
             Status.self, Devices.self, Revoke.self, Invite.self, Invitations.self, CancelInvitation.self,
             Introductions.self, ApproveIntroduction.self, RejectIntroduction.self, Delegate.self, Backup.self,
-            VerifyBackup.self, Restore.self,
+            VerifyBackup.self, Restore.self, Recovery.self, Fence.self, Admission.self,
         ], defaultSubcommand: Status.self)
 
     struct Status: AsyncParsableCommand {
