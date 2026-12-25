@@ -292,17 +292,24 @@ extension CoreLedger {
         trustCache.withLock { $0 = nil }
     }
 
-    /// Changes how devices reach Core (origin, TLS pins, export key) and publishes a new roster.
+    /// Changes how devices reach Core (origin, TLS pins, export key) and publishes a new roster. When all three are
+    /// already current, nothing changes and no roster is published. Returns whether a roster was published.
+    @discardableResult
     public func updateDescriptor(
         origin: String, tlsPins: [Data], exportKey: P256PublicKey, nowMilliseconds now: Int64
-    ) throws {
+    ) throws -> Bool {
         try storage.ledgerWrite { session, _ in
+            let identity = try identity(session)
+            guard identity.origin != origin || identity.tlsPins != tlsPins || identity.exportKey != exportKey else {
+                return false
+            }
             _ = try CoreDescriptor(
                 origin: origin, signingKeys: keyHistory(session), tlsPins: tlsPins, exportKey: exportKey)
             try session.query(
                 "UPDATE ledger_identity SET origin = ?, tls_pins = ?, export_key = ? WHERE singleton = 1",
                 [.text(origin), .blob(Data(tlsPins.joined())), .blob(exportKey.spkiDER)])
             try publishRoster(session, members: currentRoster(session).body.members, nowMilliseconds: now)
+            return true
         }
     }
 
