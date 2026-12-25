@@ -18,7 +18,7 @@ public struct Migration: Hashable, Sendable {
 /// Lisa's migrations, oldest first.
 public enum Migrations {
     public static let all: [Migration] = [
-        version1, version2, version3, version4, version5, version6, version7, version8,
+        version1, version2, version3, version4, version5, version6, version7, version8, version9,
     ]
 
     /// The newest schema version this build understands.
@@ -390,5 +390,19 @@ public enum Migrations {
             ) STRICT
             """,
             "CREATE INDEX ledger_enrollment_challenges_enrollment ON ledger_enrollment_challenges (enrollment_id, purpose)",
+        ])
+
+    /// When Core first authenticated each member on its device listener (R2 plan §4.2), so that the owner can review
+    /// an installation that enrolled but was never seen since. An installation that reported a checkpoint before this
+    /// version had authenticated by then, so its earliest report stands in for its first authentication.
+    static let version9 = Migration(
+        version: 9, summary: "R2 first authentication of members",
+        statements: [
+            "ALTER TABLE ledger_member_credentials ADD COLUMN first_seen_ms INTEGER",
+            """
+            UPDATE ledger_member_credentials SET first_seen_ms = (
+                SELECT MIN(reported_ms) FROM ledger_checkpoints
+                WHERE ledger_checkpoints.installation = ledger_member_credentials.installation)
+            """,
         ])
 }
