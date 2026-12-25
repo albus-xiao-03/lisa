@@ -1,9 +1,10 @@
-// The device side of first-bootstrap enrollment (R2 plan §4.2, §4.4, §10 S-04/05): checks before any byte is sent, a
-// token-free challenge signed by the Core key the owner text names, one exact signed request stored before it is sent
-// and only ever sent again byte for byte, verification of Core's result and of first trust anchored on the owner
-// text's key, publication of one completion marker, and proof-bound status and cancellation. The platform supplies
-// the protected store, the transports and the keys. Nothing here logs, and no secret leaves the device except in the
-// request to Core's pinned origin.
+// The device side of enrollment (R2 plan §4.2, §4.3, §4.4, §10 S-04/05), by an owner invitation or by an introduction
+// (R2-DEC-25): checks before any byte is sent; for an invitation, a token-free challenge signed by the Core key the
+// owner text names; one exact signed request stored before it is sent and only ever sent again byte for byte; for an
+// introduction, Core's signed answer that the request waits for the owner's approval; verification of Core's result
+// and of first trust anchored on the owner text's or the transcript's Core key; publication of one completion marker;
+// and proof-bound status and cancellation. The platform supplies the protected store, the transports and the keys.
+// Nothing here logs, and no secret leaves the device except in the request to Core's pinned origin.
 
 import Foundation
 import LisaAPIContract
@@ -28,6 +29,10 @@ public enum EnrollmentWait: Hashable, Sendable {
     case outcomeUnknown(String)
     /// The cancellation has not reached Core yet. Nothing but the cancellation is sent.
     case cancellationPending
+    /// Core holds the introduction's request, and it waits for the owner's approval at Core until the deadline. The
+    /// identical request, sent again by ``DeviceEnrollment/resume(identity:)``, recovers the owner's decision. Nothing
+    /// was installed.
+    case ownerApproval(untilMilliseconds: Int64)
 }
 
 /// Where an attempt stands after a call.
@@ -48,7 +53,7 @@ public enum DeviceEnrollmentError: Error, Hashable, Sendable, CustomStringConver
     case attemptInProgress
     /// There is no attempt to continue.
     case noAttempt
-    /// The owner text, the invitation or the identity was refused before any request was sent.
+    /// The owner text, the invitation, the introduction or the identity was refused before any request was sent.
     case refusedBeforeSending(ProtocolError)
     /// Core's challenge could not be verified, so no request carrying the token was prepared.
     case invalidChallenge(String)
@@ -174,7 +179,7 @@ public actor DeviceEnrollment {
             requestedMilliseconds: nowMilliseconds)
         let request = try await SignedMessage.sign(body, with: identity.signer)
         let attempt = try EnrollmentAttempt(
-            phase: .prepared, enrollmentID: invitation.enrollmentID, dataset: invitation.dataset,
+            phase: .prepared, kind: .bootstrap, enrollmentID: invitation.enrollmentID, dataset: invitation.dataset,
             origin: invitation.origin, leafPin: invitation.leafPin, coreKey: invitation.coreKey,
             invitationExpiresMilliseconds: invitation.expiresMilliseconds, installation: body.installation,
             name: invitation.intendedName, deviceClass: invitation.intendedClass, signingKey: body.signingKey,
@@ -185,12 +190,83 @@ public actor DeviceEnrollment {
         return try await submit(attempt, identity: identity, link: link)
     }
 
+    /// Starts the device's one attempt with an introduction from a pairing both devices approved.
+    ///
+    /// Before any request: the introduction must be unexpired by the device's clock, the identity must be the
+    /// transcript's candidate, the candidate's name must keep to one line, and the transcript must name Core in `pin`
+    /// mode. Any failure is thrown and nothing is stored. The request is then prepared with a new installation,
+    /// incarnation and credential, the transcript's Core key as its issuer and its first pin, signed once and stored,
+    /// marked as possibly submitted, and sent. No challenge comes first: the introduction is the proof. Core answers
+    /// with its result when the presenter holds the delegation, or else that the request waits for the owner's
+    /// approval, and the identical request recovers the owner's decision.
+    public func enroll(_ introduction: ConfirmedIntroduction, identity: CandidateIdentity) async throws
+        -> EnrollmentProgress
+    {
+        try begin()
+        defer { running = false }
+        guard try membership() == nil else { throw DeviceEnrollmentError.alreadyEnrolled }
+        if let existing = try attempt(), existing.phase != .closed {
+            throw DeviceEnrollmentError.attemptInProgress
+        }
+        let transcript = introduction.transcript
+        let expires = introduction.introduction.body.expiresMilliseconds
+        let candidate = transcript.candidate
+        guard nowMilliseconds < expires else {
+            throw DeviceEnrollmentError.refusedBeforeSending(
+                ProtocolError(.expired, at: "introduction.expires_ms", "the introduction has expired"))
+        }
+        guard identity.signer.publicKey == candidate.signingKey, identity.transportKey == candidate.transportKey,
+            identity.exportKey == candidate.exportKey, identity.deviceClass == candidate.deviceClass
+        else {
+            throw DeviceEnrollmentError.refusedBeforeSending(
+                ProtocolError(
+                    .bindingMismatch, at: "pairing_transcript.candidate",
+                    "the identity is not the candidate the transcript names"))
+        }
+        if let problem = CoreInvitationRequestDTO.nameProblem(candidate.name) {
+            throw DeviceEnrollmentError.refusedBeforeSending(
+                ProtocolError(.invalidValue, at: "pairing_transcript.candidate.name", problem))
+        }
+        let core = transcript.core
+        guard core.mode == .pin, let pin = core.leafPins.first else {
+            throw DeviceEnrollmentError.refusedBeforeSending(
+                ProtocolError(
+                    .unsupportedFeature, at: "pairing_transcript.core.mode",
+                    "this device cannot use an owner CA yet; pair with a presenter whose Core is pinned"))
+        }
+        let link = try link(to: try CoreEndpoint(origin: core.origin, pins: [pin]), identity: identity)
+        let credential = RandomTokens.bytes(32)
+        let body = try EnrollmentRequestBody(
+            attempt: transcript.session.bytes, dataset: transcript.dataset, issuer: KeyID(core.coreKey), mode: .pin,
+            leafPin: pin, caDigest: nil, installation: .random(), incarnation: .random(), name: candidate.name,
+            deviceClass: candidate.deviceClass, signingKey: identity.signer.publicKey,
+            transportKey: identity.transportKey, certificateDigest: Digests.sha256(identity.certificate),
+            exportKey: identity.exportKey, credentialVerifier: Digests.sha256(credential),
+            proof: .introduction(
+                introduction.introduction, transcript: transcript,
+                displayConfirmation: introduction.displayConfirmation,
+                scannerConfirmation: introduction.scannerConfirmation),
+            requestedMilliseconds: nowMilliseconds)
+        let request = try await SignedMessage.sign(body, with: identity.signer)
+        let attempt = try EnrollmentAttempt(
+            phase: .prepared, kind: .introduction, enrollmentID: try EnrollmentID(bytes: transcript.session.bytes),
+            dataset: transcript.dataset, origin: core.origin, leafPin: pin, coreKey: core.coreKey,
+            invitationExpiresMilliseconds: expires, installation: body.installation, name: candidate.name,
+            deviceClass: candidate.deviceClass, signingKey: body.signingKey, transportKey: body.transportKey,
+            exportKey: body.exportKey, references: identity.references, requestDigest: request.requestDigest,
+            request: request.canonicalBytes, credential: credential, result: nil, closure: nil,
+            updatedMilliseconds: nowMilliseconds)
+        try store(attempt)
+        return try await submit(attempt, identity: identity, link: link)
+    }
+
     /// Continues the stored attempt after an interruption, a restart or a wait.
     ///
-    /// A published membership finishes its cleanup. An attempt never sent is sent until the invitation expires; one
-    /// possibly sent is sent again byte for byte until the recovery deadline, a day after the invitation's expiry,
-    /// and is then closed as unresolved without its secrets. A staged result completes pairing. A pending
-    /// cancellation is only sent again.
+    /// A published membership finishes its cleanup. An attempt never sent is sent until the invitation or the
+    /// introduction expires; one possibly sent is sent again byte for byte until the recovery deadline, a day after
+    /// that expiry, and is then closed as unresolved without its secrets. While an introduction waits for the owner,
+    /// each identical request recovers Core's state, and the owner's decision once it is made. A staged result
+    /// completes pairing. A pending cancellation is only sent again.
     public func resume(identity: CandidateIdentity) async throws -> EnrollmentProgress {
         try begin()
         defer { running = false }
@@ -230,7 +306,9 @@ public actor DeviceEnrollment {
     /// Cancels the stored attempt. One never sent is discarded on the device. One possibly sent stops being sent: the
     /// cancellation is stored, then sent with a signed proof, and repeated by ``resume(identity:)`` until Core
     /// answers. When Core had already admitted the request, or its result is staged here, the attempt closes without
-    /// using the membership, and the owner revokes the installation.
+    /// using the membership, and the owner revokes the installation. Core cancels an introduction that waits for the
+    /// owner; while it holds no request for an introduction, one sent earlier may still arrive, so the cancellation
+    /// stays pending until the introduction can no longer be admitted.
     public func cancel(identity: CandidateIdentity) async throws -> EnrollmentProgress {
         try begin()
         defer { running = false }
@@ -256,7 +334,7 @@ public actor DeviceEnrollment {
     }
 
     /// Core's state of the stored attempt, asked with a signed query over a fresh challenge. Nothing changes on the
-    /// device.
+    /// device. Core answers for an introduction only once it holds the request.
     public func status(identity: CandidateIdentity) async throws -> EnrollmentStatusDocument {
         try begin()
         defer { running = false }
@@ -312,7 +390,7 @@ public actor DeviceEnrollment {
             try store(attempt)
         }
         guard let request = attempt.request else { throw DeviceEnrollmentError.inconsistentRecords }
-        let answer: Data
+        let answer: EnrollmentAnswer
         do {
             answer = try await link.enroll(request)
         } catch let error as APITransportError {
@@ -322,7 +400,10 @@ public actor DeviceEnrollment {
         } catch let error as CoreLinkError {
             return .waiting(.outcomeUnknown(error.description))
         }
-        return try await accept(answer, attempt, link: link)
+        switch answer {
+        case .result(let bytes): return try await accept(bytes, attempt, link: link)
+        case .pending(let bytes): return try awaitingOwner(bytes, attempt)
+        }
     }
 
     /// What a refusal of the stored request means for the attempt.
@@ -338,8 +419,8 @@ public actor DeviceEnrollment {
         case .enrollmentResponsePurged:
             return try close(attempt, .purged)
         case .forbidden, .expired:
-            // Core takes no request for the invitation any more, or refused this one while the invitation lasts:
-            // the invitation's state tells which.
+            // Core takes no request for the invitation or the introduction any more, or refused this one while it
+            // lasts: the attempt's state tells which.
             let state: EnrollmentStatusDocument
             do {
                 state = try await query(.status, attempt, identity: identity, link: link)
@@ -349,6 +430,10 @@ public actor DeviceEnrollment {
                 return .waiting(.coreBusy(retryAfterSeconds: delay))
             } catch CoreLinkError.refused(let refusal, _) where refusal.code == .bindingMismatch {
                 return try close(attempt, .usedByAnotherRequest)
+            } catch CoreLinkError.refused(let refusal, _)
+                where refusal.code == .forbidden && attempt.kind == .introduction
+            {
+                return try unheld(document.code, attempt)
             } catch let error as CoreLinkError {
                 return .waiting(.outcomeUnknown(error.description))
             }
@@ -364,6 +449,11 @@ public actor DeviceEnrollment {
                 return .waiting(.refusedWhileOpen(document.code))
             case .committed:
                 return .waiting(.outcomeUnknown("Core reports the request admitted; the same request recovers it"))
+            case .rejected where attempt.kind == .introduction:
+                return try close(attempt, .rejected)
+            case .waitingForOwnerApproval where attempt.kind == .introduction:
+                return .waiting(
+                    .outcomeUnknown("Core reports the request waiting for the owner; the same request asks again"))
             case .waitingForOwnerApproval, .rejected:
                 return .waiting(.outcomeUnknown("Core reports a state that only an introduction has"))
             }
@@ -371,6 +461,58 @@ public actor DeviceEnrollment {
             if document.retry == .later { return .waiting(.coreBusy(retryAfterSeconds: delay)) }
             return try close(attempt, .refused(document.code))
         }
+    }
+
+    /// Core refused an introduction's request and holds no request for it, so it answers no status for it. An
+    /// introduction Core found expired, or a certificate it found expired, can never be admitted with these bytes. A
+    /// forbidden one may yet be: Core refuses an introduction it cannot admit now, as when the delegated admission
+    /// finds the roster full, but also one withdrawn or invalidated before this request arrived, which it cannot tell
+    /// this device. So that attempt waits until the introduction can no longer be admitted, and then ends as expired.
+    func unheld(_ code: ProtocolErrorCode, _ attempt: EnrollmentAttempt) throws -> EnrollmentProgress {
+        if code == .expired {
+            return try close(
+                attempt, nowMilliseconds >= attempt.invitationExpiresMilliseconds ? .expired : .refused(.expired))
+        }
+        if pastAdmission(attempt) { return try close(attempt, .expired) }
+        return .waiting(.refusedWhileOpen(code))
+    }
+
+    /// Whether the attempt's invitation or introduction expired, by the device's clock, more than the allowed clock
+    /// skew ago, so that Core admits no request for it that it does not hold yet.
+    func pastAdmission(_ attempt: EnrollmentAttempt) -> Bool {
+        let (ended, overflow) = attempt.invitationExpiresMilliseconds.addingReportingOverflow(
+            TrustPolicy.standard.futureSkewMilliseconds)
+        return !overflow && nowMilliseconds >= ended
+    }
+
+    /// Checks Core's answer that the introduction waits for the owner's approval: it must answer exactly the stored
+    /// request, for the attempt's dataset and the introduction's epoch, with a deadline no later than the
+    /// introduction's expiry, and verify when the saved issuer signed it; after a rotation of Core's key the pinned
+    /// TLS connection authenticates it. The answer grants nothing, and nothing is stored: the identical request asks
+    /// again. Core never answers a first-bootstrap request so.
+    func awaitingOwner(_ answer: Data, _ attempt: EnrollmentAttempt) throws -> EnrollmentProgress {
+        guard attempt.kind == .introduction else {
+            return .waiting(
+                .outcomeUnknown(
+                    CoreLinkError.invalidAnswer("a first-bootstrap request does not wait for the owner").description))
+        }
+        guard let bytes = attempt.request,
+            case .introduction(let introduction, _, _, _) = try SignedEnrollmentRequest(
+                canonicalBytes: bytes, limits: limits.controlJSON
+            ).body.proof
+        else { throw DeviceEnrollmentError.inconsistentRecords }
+        guard let pending = try? SignedEnrollmentPending(canonicalBytes: answer, limits: limits.controlJSON) else {
+            return .waiting(.outcomeUnknown("the answer is not a valid \(EnrollmentPendingBody.messageName)"))
+        }
+        let body = pending.body
+        guard body.requestDigest.matches(attempt.requestDigest), body.attempt == attempt.enrollmentID.bytes,
+            body.dataset == attempt.dataset, body.epoch == introduction.body.epoch,
+            body.deadlineMilliseconds <= attempt.invitationExpiresMilliseconds
+        else { return .waiting(.outcomeUnknown("the pending answer answers another request")) }
+        if body.signerKeyID == KeyID(attempt.coreKey), (try? pending.verify(with: attempt.coreKey)) == nil {
+            return .waiting(.outcomeUnknown("the pending answer's signature does not verify"))
+        }
+        return .waiting(.ownerApproval(untilMilliseconds: body.deadlineMilliseconds))
     }
 
     /// Checks Core's result against the stored request. A result signed by the saved issuer is verified and staged
@@ -494,6 +636,13 @@ public actor DeviceEnrollment {
             state = try await query(.cancel, attempt, identity: identity, link: link)
         } catch CoreLinkError.refused(let refusal, _) where refusal.code == .bindingMismatch {
             return try close(attempt, .usedByAnotherRequest)
+        } catch CoreLinkError.refused(let refusal, _)
+            where refusal.code == .forbidden && attempt.kind == .introduction
+        {
+            // Core holds no request for the introduction, so there is none to cancel there yet. One sent earlier may
+            // still arrive until the introduction can no longer be admitted; after that the attempt ends cancelled.
+            if pastAdmission(attempt) { return try close(attempt, .cancelled) }
+            return .waiting(.cancellationPending)
         } catch is APITransportError {
             return .waiting(.cancellationPending)
         } catch is CoreLinkError {
@@ -505,9 +654,10 @@ public actor DeviceEnrollment {
         case .expired: return try close(attempt, .expired)
         case .invalidated: return try close(attempt, .invalidated)
         case .purged: return try close(attempt, .purged)
+        case .rejected where attempt.kind == .introduction: return try close(attempt, .rejected)
         case .open: return .waiting(.cancellationPending)
-        // Only an introduction waits for the owner or is rejected: the cancellation stays pending until Core gives an
-        // answer that a first-bootstrap attempt can have.
+        // Core cancels an introduction that waits for the owner, and only an introduction waits or is rejected: the
+        // cancellation stays pending until Core gives an answer that the attempt can have.
         case .waitingForOwnerApproval, .rejected: return .waiting(.cancellationPending)
         }
     }
