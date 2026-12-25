@@ -79,11 +79,13 @@ extension LisaHost {
         try readCore(try coreDatabase(settings)).status.dataset.text
     }
 
-    /// The database a Core-mode configuration names, which must exist: inspection never creates one.
+    /// The database a Core-mode configuration names, which must exist: inspection never creates one. A data directory
+    /// where a Core restore has not finished is refused, since it may lie between two databases.
     static func coreDatabase(_ settings: HostSettings) throws(HostError) -> URL {
         guard settings.core != nil else {
             throw .coreUnavailable("Core mode is off in the configuration (core.enabled)")
         }
+        try refuseInterruptedCoreRestore(in: settings.dataDirectory)
         let database = settings.dataDirectory.appendingPathComponent("lisa.sqlite")
         guard FileManager.default.fileExists(atPath: database.path) else {
             throw .coreUnavailable("there is no Core dataset yet: the data directory holds no database")
