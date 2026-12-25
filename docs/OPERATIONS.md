@@ -98,14 +98,25 @@ When the host opens, it reconciles before doing anything else:
 
 ## Lisa Core administration (R2)
 
-- **Commands.** In Core mode, `lisa core` inspects Core and revokes its devices. Each subcommand accepts `--config`, `--data-dir` and `--json`.
-  - `lisa core status`, the default, reports Core's dataset, epoch and history positions, the roster version and signer, the origin devices use, and the published TLS pins. It also gives the device and operation counts.
-  - `lisa core devices` lists every installation of the roster, active or revoked. For each one it shows how far the device reported installing Core's history, and how many positions it is behind.
+- **Commands.** In Core mode, `lisa core` inspects Core, invites devices and revokes them. Each subcommand accepts `--config`, `--data-dir` and `--json`.
+  - `lisa core status`, the default, reports Core's dataset, epoch and history positions, the roster version and signer, the origin devices use, and the published TLS pins. It also gives the device and operation counts, and how many active devices Core has never seen since they enrolled.
+  - `lisa core devices` lists every installation of the roster, active or revoked. For each one it shows how far the device reported installing Core's history, and how many positions it is behind. An active device that Core has never authenticated since it enrolled is marked "never seen since it enrolled", with the time it enrolled.
   - `lisa core revoke <installation>` revokes an installation for good. It can never act again, and its device must enroll anew. Revoking it again changes nothing and says so.
-  - An installation ID is 22 base64url characters, as `lisa core devices` prints it, and may begin with `-`. `lisa core revoke` reads such an ID as written, and its only help option is `--help`, so `-h` is never read as help. After `--`, any ID is read: `lisa core revoke --config <file> -- <installation>`. Only an ID that begins with three dashes needs this; without `--` the parser refuses it (exit 64) and nothing is revoked.
+  - `lisa core invite --name <name> --class mac|iphone|ipad` creates a single-use invitation for one device and prints its owner text once, to standard output. The device enrolls by entering or pasting the text within ten minutes.
+    - Lisa keeps only a hash of the text's token, so nothing can show the text again. If it is lost, cancel the invitation and create another.
+    - Keep the text out of logs, tickets and chats: whoever holds it can enroll a device until it expires or is used.
+    - The name is what the device will show: 1–64 bytes of UTF-8, without control characters or line breaks. A name that begins with `-` is given as `--name=-…`.
+    - At most 10 invitations may be open at once. None can be created while Core's admission is closed.
+  - `lisa core invitations` lists every invitation, newest first, with its state: open until its expiry (with any failed attempts), used by an installation, cancelled, expired, or invalidated after 5 failed attempts. It never shows an owner text.
+  - `lisa core cancel-invitation <invitation>` cancels an open invitation, so that no device can enroll with it. An invitation that is no longer open stays as it is, and the command says so. For a used one it names the `lisa core revoke` command that removes the device it enrolled.
+  - An installation or invitation ID is 22 base64url characters, as `lisa core devices` or `lisa core invitations` prints it, and may begin with `-`. `lisa core revoke` and `lisa core cancel-invitation` read such an ID as written, and their only help option is `--help`, so `-h` is never read as help. After `--`, any ID is read: `lisa core revoke --config <file> -- <installation>`. Only an ID that begins with three dashes needs this; without `--` the parser refuses it (exit 64) and nothing changes.
+- **Reviewing devices never seen.** Core records the first time it authenticates each installation on its listener for devices.
+  - A device that enrolled but has not connected since, for example because someone else entered its owner text, is counted by `lisa core status` and marked by `lisa core devices`. If it is not your device, revoke it.
+  - A device enrolled with an earlier version that had reported its progress counts as seen from its earliest report.
+- **Invitation deadlines.** Every runtime cycle closes expired invitations, which drops their token hashes, and purges the signed answer of a used invitation 7 days after its use. Each enrollment request applies the same deadlines first.
 - **While no host runs.**
-  - `status` and `devices` take the data directory's lock and read the database through a connection that cannot write. Nothing is migrated, no writer starts and no roster is published; the database is left byte for byte as it was.
-  - `revoke` opens the host to sign the new roster, as every changing command does. It applies the agenda work that the revocation released before it exits.
+  - `status`, `devices` and `invitations` take the data directory's lock and read the database through a connection that cannot write. Nothing is migrated, no writer starts and no roster is published; the database is left byte for byte as it was.
+  - `revoke`, `invite` and `cancel-invitation` open the host, as every changing command does. `revoke` signs the new roster and applies the agenda work that the revocation released before it exits.
   - A data directory without a Core dataset is refused, and nothing is created there.
 - **While `lisa serve` runs.** Each subcommand asks the running host over its owner listener, with the credential of its run.
   - First it checks the owner endpoint file against the host. The file must name:
@@ -113,10 +124,10 @@ When the host opens, it reconciles before doing anything else:
     - this data directory on the same volume, by device and inode, so a path through a symbolic link is the same directory;
     - the dataset the data directory holds.
   - Every answer must then carry the listener generation the file names, and be about that dataset.
-  - A revocation is sent only after a status request has passed these checks. A mismatch exits 4, and nothing is used or sent.
+  - A revocation, an invitation or a cancellation is sent only after a status request has passed these checks. A mismatch exits 4, and nothing is used or sent.
 - **Exit codes.**
   - 0: done.
-  - 1: refused. Core is off, there is no Core dataset, `revoke` was given no installation ID or more than one, the ID is malformed or not enrolled, or the running host refused the credential.
+  - 1: refused. Core is off, there is no Core dataset, `revoke` or `cancel-invitation` was given no ID or more than one, the ID is malformed or unknown, the invitation's name or class is unusable, 10 invitations are open, admission is closed, or the running host refused the credential.
   - 3: the configuration is invalid.
   - 4: the data directory cannot be used (its lock file cannot be opened), or it belongs to a host that `lisa core` cannot verify, or that serves no Core administration (no Core mode, or an earlier Lisa).
   - 6: the host refused to open.
