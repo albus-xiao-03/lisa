@@ -24,14 +24,16 @@ extension LisaHost {
         let source = try services.sources.register(
             kind: kind, name: name, configurationKey: key, staleAfterSeconds: 6 * 3600)
         let connector = LocalDirectoryConnector(directory: directory, format: format)
-        let runner = ConnectorRunner(store: storage.records, clock: services.clock, logger: logger)
+        // The services' store: in Core mode every change to a record that replicates goes through the ledger.
+        let store = services.store
+        let runner = ConnectorRunner(store: store, clock: services.clock, logger: logger)
         let report: SyncReport
         switch format {
         case .mail:
             report = await runner.synchronize(
                 sourceID: source.id, connector: connector,
                 processor: MailBatchProcessor(
-                    store: storage.records, raw: storage.rawContent, settings: services.settings, clock: services.clock,
+                    store: store, raw: storage.rawContent, settings: services.settings, clock: services.clock,
                     mailboxAddress: settings.emailSender.address, limits: settings.messageLimits),
                 limits: settings.syncLimits)
         case .calendar:
@@ -44,7 +46,7 @@ extension LisaHost {
             report = await runner.synchronize(
                 sourceID: source.id, connector: connector,
                 processor: NewsBatchProcessor(
-                    store: storage.records, raw: storage.rawContent, clock: services.clock,
+                    store: store, raw: storage.rawContent, clock: services.clock,
                     maxFeedBytes: settings.maxFeedBytes),
                 limits: settings.syncLimits)
         }
