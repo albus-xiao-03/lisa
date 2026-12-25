@@ -1,7 +1,9 @@
-// The owner's administration of Lisa Core (R2 plan §5.1, §4.5): Core's status, its enrolled devices and their
-// revocation. The documents are built from one ledger overview, whether the host's open ledger answers or the owner's
-// command reads a stopped host's database for reading only. The routes run on the host's owner listener, after the
-// host has authenticated the local owner; no member reaches them.
+// The owner's administration of Lisa Core (R2 plan §5.1, §4.5, §4.2): Core's status, its enrolled devices and their
+// revocation, with the review of devices never seen since they enrolled, and the single-use invitations that devices
+// enroll with. The documents are built from what the ledger holds, whether the host's open ledger answers or the
+// owner's command reads a stopped host's database for reading only. The routes run on the host's owner listener,
+// after the host has authenticated the local owner; no member reaches them. An invitation's owner text appears in the
+// answer that creates it and nowhere else: never in a log.
 
 import Foundation
 import LisaAPIContract
@@ -14,6 +16,7 @@ public enum CoreAdministration {
     /// Core's status.
     public static func status(_ overview: LedgerOverview) -> CoreStatusDTO {
         let status = overview.status
+        let seen = firstSeen(overview)
         return CoreStatusDTO(
             dataset: status.dataset.text, epoch: status.epoch.text, position: status.position,
             epochStart: status.epochStart, compactedThrough: status.compactedThrough,
@@ -22,11 +25,13 @@ public enum CoreAdministration {
             tlsPins: status.tlsPins.map { $0.base64EncodedString() }, activeDevices: status.activeMembers,
             revokedDevices: status.revokedMembers, decidedOperations: status.decided,
             waitingOperations: status.waiting, securityEvents: status.securityEvents,
-            admissionOpen: status.admissionOpen, coverageComplete: status.coverageComplete)
+            admissionOpen: status.admissionOpen, coverageComplete: status.coverageComplete,
+            neverSeenDevices: overview.members.filter { $0.status == .active && seen[$0.installation] == nil }.count)
     }
 
     /// The current roster's installations in roster order, each with its latest replication report of the current
-    /// epoch. A report from an earlier epoch says nothing about the current history, so it is left out.
+    /// epoch, its enrollment and when Core first saw it. A report from an earlier epoch says nothing about the
+    /// current history, so it is left out.
     public static func devices(_ overview: LedgerOverview) -> CoreDevicesDTO {
         let status = overview.status
         var reports: [InstallationID: LedgerCheckpoint] = [:]
@@ -38,6 +43,11 @@ public enum CoreAdministration {
             }
             reports[checkpoint.installation] = checkpoint
         }
+        var enrolled: [InstallationID: Int64] = [:]
+        for sighting in overview.sightings {
+            enrolled[sighting.installation] = sighting.enrolledMilliseconds
+        }
+        let seen = firstSeen(overview)
         return CoreDevicesDTO(
             dataset: status.dataset.text, position: status.position, rosterVersion: status.rosterVersion,
             devices: overview.members.map { member in
@@ -49,10 +59,34 @@ public enum CoreAdministration {
                     signingKeyIDs: member.signingKeys.map { KeyID($0.key).hex },
                     transportLeaves: member.transportLeaves.count, capabilities: member.capabilities,
                     checkpoint: report?.position.value,
-                    checkpointReportedAt: report.map {
-                        Date(timeIntervalSince1970: Double($0.reportedMilliseconds) / 1000)
-                    })
+                    checkpointReportedAt: report.map { Self.date($0.reportedMilliseconds) },
+                    enrolledAt: enrolled[member.installation].map { Self.date($0) },
+                    firstSeenAt: seen[member.installation].map { Self.date($0) })
             })
+    }
+
+    /// Every invitation as the ledger lists it, newest first.
+    public static func invitations(_ invitations: [LedgerInvitation], dataset: DatasetID) -> CoreInvitationsDTO {
+        CoreInvitationsDTO(dataset: dataset.text, invitations: invitations.map { Self.invitation($0) })
+    }
+
+    /// One invitation, without its token, which Core does not hold.
+    public static func invitation(_ invitation: LedgerInvitation) -> CoreInvitationDTO {
+        CoreInvitationDTO(
+            enrollment: invitation.enrollment.text, name: invitation.name,
+            deviceClass: deviceClass(invitation.deviceClass), state: state(invitation.state),
+            createdAt: date(invitation.createdMilliseconds), expiresAt: date(invitation.expiresMilliseconds),
+            failures: invitation.failures, installation: invitation.installation?.text,
+            device: invitation.device?.text, enrolledAt: invitation.consumedMilliseconds.map { Self.date($0) })
+    }
+
+    /// When Core first authenticated each installation that it has seen.
+    static func firstSeen(_ overview: LedgerOverview) -> [InstallationID: Int64] {
+        var seen: [InstallationID: Int64] = [:]
+        for sighting in overview.sightings {
+            seen[sighting.installation] = sighting.firstSeenMilliseconds
+        }
+        return seen
     }
 
     static func deviceClass(_ value: DeviceClass) -> CoreDeviceClassValue {
@@ -61,6 +95,29 @@ public enum CoreAdministration {
         case .iphone: .iphone
         case .ipad: .ipad
         }
+    }
+
+    static func deviceClass(_ value: CoreDeviceClassValue) -> DeviceClass {
+        switch value {
+        case .mac: .mac
+        case .iphone: .iphone
+        case .ipad: .ipad
+        }
+    }
+
+    static func state(_ value: EnrollmentState) -> CoreInvitationStateValue {
+        switch value {
+        case .open: .open
+        case .committed: .committed
+        case .purged: .purged
+        case .cancelled: .cancelled
+        case .expired: .expired
+        case .invalidated: .invalidated
+        }
+    }
+
+    static func date(_ milliseconds: Int64) -> Date {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 }
 
@@ -102,6 +159,17 @@ public struct CoreAdminAPI: Sendable {
                 try Self.requireNoBody(request)
                 return try Self.success(await revoke(text))
             }
+            if request.method == .get, request.path == CoreAdministrationRoutes.invitations {
+                try Self.requireNoBody(request)
+                return try Self.success(invitations())
+            }
+            if request.method == .post, request.path == CoreAdministrationRoutes.invitations {
+                return try Self.success(invite(request))
+            }
+            if request.method == .post, let text = Self.cancellationTarget(request.path) {
+                try Self.requireNoBody(request)
+                return try Self.success(cancel(text))
+            }
             throw APIErrorBody(
                 code: .notFound,
                 message: "no administration route matches \(request.method.rawValue) "
@@ -114,6 +182,10 @@ public struct CoreAdminAPI: Sendable {
                 return Self.failure(APIErrorBody(code: .invalidRequest, message: detail))
             case .limitExceeded(let detail):
                 return Self.failure(APIErrorBody(code: .conflict, message: detail))
+            case .admissionClosed:
+                return Self.failure(
+                    APIErrorBody(
+                        code: .conflict, message: "Core does not admit new devices now: its admission is closed"))
             default:
                 logger.error("Core's administration failed", ["error": .public(Self.kind(error))])
                 return Self.failure(
@@ -161,10 +233,80 @@ public struct CoreAdminAPI: Sendable {
             rosterVersion: after.rosterVersion, alreadyRevoked: false, agendaProblem: problem)
     }
 
+    /// Every invitation, newest first, with its state now.
+    func invitations() throws -> CoreInvitationsDTO {
+        let list = try ledger.invitations(nowMilliseconds: clock())
+        return CoreAdministration.invitations(list, dataset: try ledger.status().dataset)
+    }
+
+    /// Creates a single-use invitation for the device the request names. Only this answer carries the invitation's
+    /// owner text: nothing logs it, and Core keeps only a hash of its token, so nothing can show it again.
+    func invite(_ request: APIRequest) throws -> CoreInvitationCreatedDTO {
+        let limit = CoreAdministrationRoutes.maximumInvitationRequestBytes
+        guard let body = request.body, !body.isEmpty else {
+            throw APIErrorBody(code: .invalidRequest, message: "a JSON request body is required")
+        }
+        guard body.count <= limit else {
+            throw APIErrorBody(code: .payloadTooLarge, message: "an invitation request is at most \(limit) bytes")
+        }
+        let wanted: CoreInvitationRequestDTO
+        do {
+            wanted = try APIJSON.decoder().decode(CoreInvitationRequestDTO.self, from: body)
+        } catch {
+            throw APIErrorBody(
+                code: .invalidRequest, message: "the request body does not match the documented schema for this route")
+        }
+        if let problem = CoreInvitationRequestDTO.nameProblem(wanted.name) {
+            throw APIErrorBody(code: .invalidRequest, message: problem, field: "name")
+        }
+        let now = clock()
+        let invitation = try ledger.createInvitation(
+            name: wanted.name, deviceClass: CoreAdministration.deviceClass(wanted.deviceClass), nowMilliseconds: now)
+        logger.notice("the owner created an invitation", [:])
+        return CoreInvitationCreatedDTO(
+            dataset: invitation.dataset.text,
+            invitation: CoreInvitationDTO(
+                enrollment: invitation.enrollmentID.text, name: invitation.intendedName,
+                deviceClass: CoreAdministration.deviceClass(invitation.intendedClass), state: .open,
+                createdAt: CoreAdministration.date(now),
+                expiresAt: CoreAdministration.date(invitation.expiresMilliseconds), failures: 0, installation: nil,
+                device: nil, enrolledAt: nil),
+            ownerText: invitation.ownerText)
+    }
+
+    /// Cancels one invitation. Cancelling an invitation that is no longer open changes nothing and says so; the
+    /// ledger's write decides which of concurrent requests closed it.
+    func cancel(_ text: String) throws -> CoreInvitationCancellationDTO {
+        let enrollment: EnrollmentID
+        do {
+            enrollment = try EnrollmentID(text: text)
+        } catch {
+            throw APIErrorBody(
+                code: .invalidRequest, message: "an invitation ID is 22 base64url characters", field: "enrollment")
+        }
+        guard let cancellation = try ledger.invitationCancellation(enrollment, nowMilliseconds: clock()) else {
+            throw APIErrorBody(code: .notFound, message: "this Core holds no invitation \(enrollment.text)")
+        }
+        if cancellation.cancelled { logger.notice("the owner cancelled an invitation", [:]) }
+        return CoreInvitationCancellationDTO(
+            dataset: try ledger.status().dataset.text,
+            invitation: CoreAdministration.invitation(cancellation.invitation), alreadyClosed: !cancellation.cancelled)
+    }
+
     /// The installation text of `POST /admin/core/devices/{installation}/revoke`, or nil for any other path.
     static func revocationTarget(_ path: String) -> String? {
-        let start = CoreAdministrationRoutes.devices + "/"
-        let end = "/revoke"
+        target(of: path, under: CoreAdministrationRoutes.devices, action: "revoke")
+    }
+
+    /// The invitation text of `POST /admin/core/invitations/{enrollment}/cancel`, or nil for any other path.
+    static func cancellationTarget(_ path: String) -> String? {
+        target(of: path, under: CoreAdministrationRoutes.invitations, action: "cancel")
+    }
+
+    /// The one path segment between `collection` and `action`, or nil when `path` is not `collection/{x}/action`.
+    static func target(of path: String, under collection: String, action: String) -> String? {
+        let start = collection + "/"
+        let end = "/" + action
         guard path.hasPrefix(start), path.hasSuffix(end), path.count > start.count + end.count else { return nil }
         let middle = path.dropFirst(start.count).dropLast(end.count)
         return middle.contains("/") ? nil : String(middle)
