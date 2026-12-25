@@ -33,6 +33,8 @@ Each cycle:
 
 Once a day, retention and request-ledger pruning also run.
 
+In Core mode (R2), each cycle also applies, between steps 1 and 2, the follow-up work of devices' decided changes that is still pending: notifications, reminders and the plan. Once per maintenance interval it also compacts Core's expired history (`docs/SYNC-PROTOCOL.md`).
+
 - **Persisted schedules.** Schedules are kept in `runtime-state.json`, so a restart keeps each source's next run time and failure count.
 - **Backoff.** A failing source backs off exponentially, with jitter, from 1 minute to 1 hour. It is never retried before a provider's retry-after time.
 - **Shutdown.** `SIGINT` and `SIGTERM` stop the loop after the current cycle.
@@ -86,8 +88,10 @@ When the host opens, it reconciles before doing anything else:
   - Off loopback, Lisa requires TLS: either `api.tls.mode: "native"` with `certificateSecret` and `privateKeySecret` (PEM files with mode 0600, unencrypted key), or `api.tls.mode: "reverseProxy"` with a proxy that terminates TLS and reaches Lisa on a loopback or private address.
   - The certificate must name the address or host name the devices use. Apple devices also need to trust its issuer (`docs/SETUP-APPLE.md`, Phase 8).
   - There is no relay, public endpoint or cloud service. Push notifications do not need this route; current data and notification actions do.
+- **Core mode (R2).** With `core.enabled`, the device listener serves Core's member API under `/v2` and closes the v1 API to devices; the owner listener keeps v1 (`docs/API.md`). Setup is in `docs/SETUP-LINUX.md` §9.
 - **Troubleshooting.**
   - Exit code 6 with "the network API could not be started": the address is in use (another process, or an earlier host still stopping), it is not an IP address, or the TLS identity is unusable. The message names which.
+  - Exit code 6 with "Lisa Core could not be opened": the reason follows. Core mode starts only in a new data directory; its keys must be readable, unencrypted P-256 PEM files with mode 0600; and the signing key must be the one Core signs with. A host without Core mode refuses a Core data directory with the same exit code.
   - A device gets 401: its credential was revoked or the host's data was restored from elsewhere; pair it again.
   - Connections that send nothing for 20 seconds, or stall a body for 30 seconds, are closed by design.
 - **Stopping.** SIGINT or SIGTERM stops accepting connections, lets requests in progress finish for up to 5 seconds, completes the current cycle, then releases the lock. While the host is stopped, devices show cached data and queue their actions.
@@ -124,6 +128,7 @@ When the host opens, it reconciles before doing anything else:
 - **Restore.** `lisa restore <backup file>` restores into a data directory that no host holds. The replaced database is kept beside it.
   - A backup from a newer schema is refused.
   - An older one is migrated forward after a pre-migration backup.
+  - A backup that holds a Lisa Core dataset (R2) is refused, and so is replacing a database that holds one: restoring would rewind what devices have confirmed. Nothing is changed. Core's own recovery is a later step of R2.
 - **Export.** `lisa export` writes versioned JSON of all owner data, without credentials, verifiers or tokens.
 
 ## Logs and health
