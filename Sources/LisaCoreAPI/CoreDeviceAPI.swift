@@ -1,8 +1,8 @@
 // Core's `/v2` API on its TLS listener for devices (R2 plan §5.1). For members: capabilities and health, trust,
-// submission, decision and final non-application lookups, change batches, snapshot pages and checkpoint reports, all
-// over the Core ledger. Every member route authenticates its caller with both proofs (R2-DEC-14) before it reads a
-// body. A candidate's enrollment routes (EnrollmentRequests.swift) carry their own proofs instead. No route
-// administers Core.
+// submission, decision and final non-application lookups, change batches, snapshot pages, checkpoint reports and the
+// withdrawal of an introduction the member signed (§4.3, §4.4), all over the Core ledger. Every member route
+// authenticates its caller with both proofs (R2-DEC-14) before it reads a body. A candidate's enrollment routes
+// (EnrollmentRequests.swift) carry their own proofs instead. No route administers Core.
 
 import Foundation
 import LisaAPIContract
@@ -112,7 +112,7 @@ public struct CoreDeviceAPI: Sendable {
     // MARK: Routes
 
     enum Route: CaseIterable {
-        case capabilities, health, trust, operations, lookup, changes, snapshot, checkpoints
+        case capabilities, health, trust, operations, lookup, changes, snapshot, checkpoints, withdrawal
 
         init?(_ path: String) {
             guard let route = Self.allCases.first(where: { CoreDeviceAPI.prefix + $0.path == path }) else { return nil }
@@ -129,13 +129,14 @@ public struct CoreDeviceAPI: Sendable {
             case .changes: "/changes"
             case .snapshot: "/snapshot/chunks"
             case .checkpoints: "/checkpoints"
+            case .withdrawal: "/introductions/withdraw"
             }
         }
 
         var method: HTTPMethod {
             switch self {
             case .capabilities, .health, .trust, .changes, .snapshot: .get
-            case .operations, .lookup, .checkpoints: .post
+            case .operations, .lookup, .checkpoints, .withdrawal: .post
             }
         }
 
@@ -146,6 +147,7 @@ public struct CoreDeviceAPI: Sendable {
             case .operations: limits.transportJSON.maximumBytes
             case .lookup: 65_536
             case .checkpoints: 4096
+            case .withdrawal: 1024
             }
         }
     }
@@ -207,6 +209,13 @@ public struct CoreDeviceAPI: Sendable {
                 scope: report.scope, epoch: report.epoch, position: report.position, requester: requester,
                 nowMilliseconds: now)
             return APIResponse(status: 204, headers: ["Cache-Control": "no-store"])
+        case .withdrawal:
+            // The requester withdraws only its own introduction: Core names the attempt by the authenticated
+            // presenter and the session.
+            try query.only([])
+            let withdrawal = try IntroductionWithdrawal(
+                canonicalBytes: request.body ?? Data(), limits: ledger.limits.controlJSON)
+            return .canonical(try ledger.withdrawIntroduction(withdrawal.session, by: requester, nowMilliseconds: now))
         }
     }
 
