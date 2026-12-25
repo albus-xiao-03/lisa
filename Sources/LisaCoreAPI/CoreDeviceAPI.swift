@@ -1,6 +1,8 @@
-// Core's `/v2` API for members (R2 plan §5.1): capabilities and health, trust, submission, decision and final
-// non-application lookups, change batches, snapshot pages and checkpoint reports, all over the Core ledger. Every
-// route authenticates its caller with both proofs (R2-DEC-14) before it reads a body. No route administers Core.
+// Core's `/v2` API on its TLS listener for devices (R2 plan §5.1). For members: capabilities and health, trust,
+// submission, decision and final non-application lookups, change batches, snapshot pages and checkpoint reports, all
+// over the Core ledger. Every member route authenticates its caller with both proofs (R2-DEC-14) before it reads a
+// body. A candidate's enrollment routes (EnrollmentRequests.swift) carry their own proofs instead. No route
+// administers Core.
 
 import Foundation
 import LisaAPIContract
@@ -21,8 +23,8 @@ public struct CoreDeviceAPISettings: Hashable, Sendable {
     }
 }
 
-/// Answers `/v2` requests from members. Ledger calls are short synchronous transactions, so `handle` may block
-/// briefly; call it from a task that may.
+/// Answers `/v2` requests from members and candidates. Ledger calls are short synchronous transactions, so `handle`
+/// may block briefly; call it from a task that may.
 public struct CoreDeviceAPI: Sendable {
     /// The path prefix this API serves.
     public static let prefix = "/v2"
@@ -63,14 +65,16 @@ public struct CoreDeviceAPI: Sendable {
     }
 
     /// The largest request body any route reads: the bound a server puts on requests under ``prefix``. Each route
-    /// still judges its own bound after authentication.
+    /// still judges its own bound: a member route after authentication, a candidate route first.
     public var maximumRequestBytes: Int {
-        Route.allCases.map { $0.maximumBody(ledger.limits) }.max() ?? 0
+        let member = Route.allCases.map { $0.maximumBody(ledger.limits) }
+        return (member + EnrollmentRoute.allCases.map(\.maximumBody)).max() ?? 0
     }
 
     /// Refuses a request under ``prefix`` that arrived where members are not served: on a listener that asks for no
-    /// client certificate, such as a plain or reverse-proxy listener or the owner's loopback listener, a request
-    /// cannot carry both proofs. Nothing of the request is read or reflected.
+    /// client certificate, such as a plain or reverse-proxy listener or the owner's loopback listener, a member's
+    /// request cannot carry both proofs, and a candidate cannot bind its certificate. Nothing of the request is read
+    /// or reflected.
     public func refuseOffMemberListener(_ request: APIRequest) -> APIResponse {
         refuse(
             ProtocolError(.unsupportedFeature, "Core serves members only on its TLS listener for devices"), request)
@@ -81,6 +85,10 @@ public struct CoreDeviceAPI: Sendable {
     public func handle(_ request: APIRequest, clientLeaf: APIClientLeaf?) -> APIResponse {
         let now = clock()
         do {
+            // A candidate is not a member yet: its routes are answered without member authentication.
+            if let route = EnrollmentRoute(request.path) {
+                return try answer(route, request, clientLeaf: clientLeaf, now: now)
+            }
             // The refusal names no part of an unknown path: nothing a caller sends is reflected before it is
             // authenticated.
             guard let route = Route(request.path) else {
