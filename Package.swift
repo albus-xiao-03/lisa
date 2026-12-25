@@ -194,7 +194,7 @@ let package = Package(
                 "LisaApplication", "LisaRuntime", "LisaAPI", "LisaAPIContract", "LisaLocalSources", "LisaConfig",
                 "LisaMIME", "LisaICalendar", "LisaHTTP", "LisaCurl", "LisaCalendarFeeds", "LisaNewsFeeds", "LisaXSource",
                 "LisaDiscordSource", "LisaIMAP", "LisaSMTP", "LisaTwilio", "LisaAPNs", "LisaOpenAICompatible",
-                "LisaAPIServer", "LisaCrypto",
+                "LisaAPIServer", "LisaCrypto", "LisaCoreLedger", "LisaCoreDomain", "LisaCoreAPI",
             ]),
         // Synthetic demonstration data, rooted at Fixtures/ (plan §5.1 row 50).
         .target(
