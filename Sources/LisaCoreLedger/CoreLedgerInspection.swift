@@ -1,0 +1,30 @@
+// Reading a Core ledger for the owner's administration (R2 plan §5.1): the same overview from the host's open ledger
+// and, while no host runs, from a database that the owner's command opened for reading only. Inspection holds no
+// signing key and starts no writer, so it can neither sign nor change anything.
+
+import LisaStore
+
+/// What the owner's administration reads of a ledger.
+public protocol CoreLedgerReading: Sendable {
+    /// The summary, the current roster's members and the replication reports, from one consistent snapshot.
+    func overview() throws -> LedgerOverview
+}
+
+extension CoreLedger: CoreLedgerReading {}
+
+/// A Core ledger read without opening it: no key, no writer incarnation, no roster publication. Give it storage
+/// opened with `LisaStorage.openForReading(path:)`, under the data directory's lock, so that no write can happen at
+/// all.
+public struct CoreLedgerInspection: CoreLedgerReading {
+    private let ledger: CoreLedger
+
+    /// - Throws: `CoreLedgerError.notInitialized` when the database holds no ledger.
+    public init(storage: LisaStorage, settings: CoreLedgerSettings = CoreLedgerSettings()) throws {
+        guard try CoreLedger.exists(in: storage) else { throw CoreLedgerError.notInitialized }
+        ledger = CoreLedger(readingFrom: storage, settings: settings)
+    }
+
+    public func overview() throws -> LedgerOverview {
+        try ledger.overview()
+    }
+}
