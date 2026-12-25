@@ -1277,13 +1277,14 @@ A Core backup (plan §6) is one consistent copy of Core's database and a manifes
     backup's roster at the stated version, its continuity statements from the one that the anchor signed as the old
     key (at most 8), and its recovery head at the stated confirmation when that is above 0. The established roster
     must be the stated version and digest, in the stated epoch, signed by the manifest's signer.
-- **Not yet.** Restoring a Core backup, the off-volume evidence journal and the fence of a running copy (M3e2–M3e6).
+- **Not yet.** Restoring a Core backup is M3e2's (below). The fence of a running copy, the off-volume evidence journal
+  and the rest of recovery follow (M3e3–M3e6).
 
 ### Restores held for review (M3e2a)
 
 A Core database that a restore installs from a verified backup comes back held for review (plan §6).
-`CoreLedger.holdRestored` in `LisaCoreLedger` holds it. `lisa core restore`, which installs a backup offline and then
-holds it, follows in M3e2b. R2-DEC-27 records why each rule below was chosen.
+`CoreLedger.holdRestored` in `LisaCoreLedger` holds it, and `lisa core restore` installs a backup offline and holds it
+(M3e2b, below). R2-DEC-27 records why each rule below was chosen.
 
 - **Records.** Schema 11 adds two tables and a column:
   - `ledger_restores`, one row per restore. It holds:
@@ -1344,12 +1345,99 @@ holds it, follows in M3e2b. R2-DEC-27 records why each rule below was chosen.
   released. It answers `unauthenticated` (401) with "a restore of Core retired this device credential". How a device
   is reauthorized is for the review and the recovery routes (M3e3, M3e5).
 - **Not yet.**
-  - M3e2b: installing and holding a backup (`lisa core restore`), and the host's held mode. The host's held mode opens
-    a held ledger without publishing or ordinary cycle work. Until then nothing in production holds a ledger.
   - M3e3: confirming the reserved epoch, and the review that releases scopes.
   - M3e4: the evidence journal.
   - M3e5: devices' recovery routes.
   - M3e6: re-anchoring.
+
+### Core restores and the held host (M3e2b)
+
+`lisa core restore` restores a verified Core backup offline and holds it for review, and a host opened on a held Core
+runs in evidence-only mode (plan §6). `CoreRestore` in `LisaCoreLedger` and `LisaHost.restoreCore` implement the
+restore. `docs/OPERATIONS.md` ("Backups and restore") describes the owner's commands, and R2-DEC-28 records why each
+rule below was chosen.
+
+- **Preconditions.**
+  - No host runs: the restore holds the data directory's lock.
+  - The backup lies outside the data directory, once symbolic links and `..` are resolved.
+  - The backup is verified as M3e1 verifies it, with Core's configured signing key as the anchor. That key must also
+    be the backup's signer, since the restored ledger signs with it and the hold requires the signer as Core's
+    current key.
+- **The target.** A new restore needs a data directory with no `lisa.sqlite` and none of its companions (`-wal`,
+  `-shm`, `-journal`), or whose database holds the backup's dataset.
+  - The dataset is read through a connection that cannot write, whatever the database's schema.
+  - A database that cannot be read, holds no Core dataset or holds another dataset is refused. A refusal changes
+    nothing, except that the read may leave an empty log and shared memory beside a database in WAL mode.
+- **The record.**
+  - The restore's progress is `core-restore.json` in the data directory: a JSON object of format
+    `lisa-core-restore-intent-1`. It holds the restore's identifier, its reserved epoch and its stage; the backup's
+    manifest path and the digest of the manifest's body; the dataset; when the restore started; and, for an
+    abandonment, when it was abandoned.
+  - It is written to `core-restore.json.partial`, synced, renamed over the record, and then the directory is synced.
+  - The identifier and the epoch are drawn before anything changes, so every run of the restore holds the same
+    identity.
+- **Stages.**
+  - `staging`. Nothing in the data directory's database has changed.
+    - A copy that an earlier run left is moved aside, with its companions, to
+      `lisa.sqlite.core-restore-<id>.interrupted-<ms>`.
+    - The backup's database is copied to `lisa.sqlite.core-restore-<id>`, created exclusively and owner-only. Its
+      size and SHA-256 digest are computed while it is copied. A file longer than the manifest states is refused before
+      the excess is written, and a copy whose bytes are not the manifest's is refused. The copy is synced.
+    - The copy is migrated to the newest schema, which keeps a copy at the backup's schema beside it, and held as
+      M3e2a describes, under the recorded identity.
+    - Its connection then closes, which checkpoints its log. A log or shared memory left beside it is refused.
+    - The directory is synced and the stage recorded as `prepared`.
+  - `prepared`. The held copy is whole.
+    - The database it replaces is moved aside to `lisa.sqlite.before-core-restore-<id>`, with the same suffixes: its
+      companions first, then the file.
+    - The directory is synced, the copy is renamed to `lisa.sqlite`, and the directory is synced again.
+    - An empty log or shared memory beside the held copy, as a reader leaves, stays under the copy's old name. A log
+      or rollback journal there that is not empty is refused.
+  - Then the installed database must hold the restore, with its reserved epoch and the manifest's digest. The stage is
+    recorded as `installed`, the record is renamed to `core-restore-<id>.json`, and the directory is synced.
+  - Every move refuses a name that exists, and nothing is deleted.
+- **Stopping and resuming.**
+  - A run that stops after it began to record its progress reports why, and what to do next according to the record
+    it left.
+  - Running again resumes from the record:
+    - while staging, from the backup the record names, or from the same backup at another path, matched by the digest
+      of its manifest's body;
+    - from `prepared` on, without the backup.
+
+    Another backup is refused.
+  - A resumed run clears an abandonment time that an unfinished abandonment recorded.
+- **Abandonment** is possible only while staging. The record gains the time it was abandoned and is renamed to
+  `core-restore-<id>.abandoned.json`; the staged files are kept. From `prepared` on, the restore may have begun to
+  move the database aside, so it can only be finished.
+- **While a record exists**, each of these is refused, naming the restore and the next step:
+  - every host;
+  - Core's inspections and backups;
+  - R1's `lisa restore`;
+  - a Core restore of another backup.
+
+  A record that cannot be read refuses all of them: it is not a regular file of at most 64 KiB, not JSON of the
+  format, or names an identifier that does not parse or another format. The owner moves it aside only once the
+  database is known to be whole.
+- **The held host.** A host whose Core ledger a restore holds opens in evidence-only mode, and stays in it until it
+  stops:
+  - Core opens without publishing a changed descriptor, and Core's follow-up consumer does not start. Follow-ups
+    recorded before the cut wait for the review.
+  - The host registers no source and builds no connector, and its runtime is paused. Recovery after downtime and
+    every cycle report why. No cycle synchronizes, runs the host's steps, the application's cycle or maintenance, or
+    saves the schedule.
+  - Its v1 API answers only `GET /v1/health`, in process for the owner and for devices, and on the owner listener.
+    - Every other v1 route answers 503 `unavailable`, with the version header, naming the hold.
+    - On the owner listener the refusal comes after the check that the caller is on this machine and before the
+      router authenticates, so a local caller learns that Core is held.
+    - On the in-process device transport, the health check still needs a device credential.
+    - Core's administration answers as M3e2a describes.
+  - Imports and local installations are refused, naming the hold.
+  - The hold is read once, when the host opens. A host stays in evidence-only mode even once a review releases the
+    hold, and the next start opens normally.
+- **Not yet.**
+  - M3e3: the review that releases scopes, confirms the reserved epoch and reopens admission. A host must then start
+    again to leave evidence-only mode.
+  - M3e4–M3e6: as above.
 
 ## Verification
 
@@ -1450,6 +1538,17 @@ holds it, follows in M3e2b. R2-DEC-27 records why each rule below was chosen.
     - every gate while held, and again after a release that the tests write in SQL in place of M3e3's review;
     - Core's device API and the owner's administration over a held ledger;
     - `lisa core status` through the `lisa` executable;
+  - 33 tests of Core restores and the held host (M3e2b):
+    - restores of real signed backups into empty data directories and over the backup's dataset, including a
+      database with the log a stopped writer left, and a backup that the M3e1 build wrote at schema 10;
+    - every refused target, anchor and signer, with the data directory unchanged;
+    - the record at each stage, written as a stopped run leaves it, then resumed, stopped again on a taken name, or
+      abandoned;
+    - unreadable records, and everything a record refuses;
+    - the verified copy over changed backups;
+    - a host opened on a held Core: nothing published, the runtime paused, v1 closed but for the health check, imports,
+      local installations and follow-ups held, and a normal start after a release that the tests write in SQL;
+    - `lisa core restore` through the `lisa` executable;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
