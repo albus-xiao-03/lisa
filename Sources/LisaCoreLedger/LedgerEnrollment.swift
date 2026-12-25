@@ -46,6 +46,14 @@ public struct LedgerInvitation: Hashable, Sendable {
     public let consumedMilliseconds: Int64?
 }
 
+/// The owner's cancellation of an invitation.
+public struct LedgerInvitationCancellation: Hashable, Sendable {
+    /// The invitation as it stands after the request.
+    public let invitation: LedgerInvitation
+    /// Whether this request closed the invitation; false when it was no longer open, so that nothing changed.
+    public let cancelled: Bool
+}
+
 /// One invitation's stored row.
 struct EnrollmentRow {
     enum Stored: String {
@@ -144,17 +152,28 @@ extension CoreLedger {
     /// longer open stays as it is: a consumed one enrolled its device, which only a revocation removes. Owner
     /// administration only.
     public func cancelInvitation(_ enrollment: EnrollmentID, nowMilliseconds now: Int64) throws -> LedgerInvitation {
+        guard let cancellation = try invitationCancellation(enrollment, nowMilliseconds: now) else {
+            throw CoreLedgerError.invalidRequest("Core holds no such invitation")
+        }
+        return cancellation.invitation
+    }
+
+    /// Cancels an open invitation as ``cancelInvitation(_:nowMilliseconds:)`` does, and says whether this request
+    /// closed it: the write transaction decides, so of concurrent cancellations exactly one closes the invitation.
+    /// Returns nil when Core holds no such invitation. Owner administration only.
+    public func invitationCancellation(_ enrollment: EnrollmentID, nowMilliseconds now: Int64) throws
+        -> LedgerInvitationCancellation?
+    {
         try expireEnrollments(nowMilliseconds: now)
-        return try storage.ledgerWrite { session, _ in
+        return try storage.ledgerWrite { session, _ -> LedgerInvitationCancellation? in
             try expireEnrollments(session, nowMilliseconds: now)
-            guard let row = try enrollmentRow(session, enrollment) else {
-                throw CoreLedgerError.invalidRequest("Core holds no such invitation")
-            }
-            if row.state == .open { try close(session, enrollment, as: .cancelled, nowMilliseconds: now) }
+            guard let row = try enrollmentRow(session, enrollment) else { return nil }
+            let open = row.state == .open
+            if open { try close(session, enrollment, as: .cancelled, nowMilliseconds: now) }
             guard let after = try enrollmentRow(session, enrollment) else {
                 throw CoreLedgerError.corrupt("enrollment row")
             }
-            return invitation(after, nowMilliseconds: now)
+            return LedgerInvitationCancellation(invitation: invitation(after, nowMilliseconds: now), cancelled: open)
         }
     }
 
