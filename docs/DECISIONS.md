@@ -2971,3 +2971,175 @@ Requirement IDs are R2 requirements unless marked R1.
 - **Requirements:** TRUST-01, TRUST-05, ADD1-05, ADD1-06 (each in part: the device routes, the owner's decisions and
   delegation, and the presenter's withdrawal, without the clients, local approval or the Apple adapters). Scenario
   F-02 in part, at Core's routes and the owner's commands.
+
+## R2-DEC-25 — M3d5c: the candidate's and the presenter's clients for introductions
+
+- **Origin.**
+  - Plan §4.3 and §4.4 describe the devices' sides of an introduction:
+    - both devices approve the exact pairing transcript;
+    - the enrolled presenter signs a short-lived introduction of exactly that candidate;
+    - the candidate submits the introduction with the transcript and both confirmations;
+    - Core admits the candidate at once under the presenter's delegation, or holds the request for the owner's
+      separate approval;
+    - the presenter may withdraw the introduction before Core consumes it.
+  - R2-DEC-23 and R2-DEC-24 built Core's side. R2-DEC-24 left this step the candidate's and the presenter's clients,
+    with the 202 answer, the identical retry and the withdrawal end to end over TLS. R2-DEC-22 asked that
+    introductions keep the enrollment client's records and states where they apply.
+  - These choices were made on 25 December 2026. None changes the architecture, the contract or a dependency.
+    `LisaCoreLink` gains `IntroductionPresenter`, `ConfirmedIntroduction`, an `enroll` for introductions,
+    `HTTPCoreLink.withdrawIntroduction(_:)`, one wait (`ownerApproval`), one closure (`rejected`) and the attempt's
+    `kind`.
+  - `docs/SYNC-PROTOCOL.md` ("Introduction clients (M3d5c)") states them as rules.
+- **Decided.**
+  - **One client for both kinds.** `DeviceEnrollment.enroll(_:identity:)` takes a `ConfirmedIntroduction` and keeps the
+    M3d4 attempt: the same phases, records, retries, recovery window, status and cancellation. The attempt records its
+    kind. Its ID is the pairing session and its expiry the introduction's, and the stored request must prove both.
+  - **The presenter checks against its own verified trust before it signs.**
+    - Its trust must be fresh, for its dataset and the transcript's epoch, and hold it as an active member whose
+      current signing key, export key and a live TLS leaf are the presenter's keys in the transcript.
+    - The transcript must name Core exactly as that trust does: Core's current signing key, origin and pins, in `pin`
+      mode. The candidate holds no trust before it enrolls, so this check is what lets it rely on the transcript's
+      Core.
+    - The pairing session must be live, the lifetime at most ten minutes, the candidate's confirmation the other
+      role's with its proof of the export key against the presenter's challenge key, and the name one line.
+  - **Delegation is claimed only when it holds.** The introduction names the trust's policy version only when the
+    trust lists the presenter with `introduce`. Core admits at once only while that version is current
+    (R2-DEC-23), so a delegation withdrawn in between sends the request to the owner.
+  - **The candidate's parts are checked together.** `ConfirmedIntroduction` refuses confirmations that are not one per
+    role or do not verify against the transcript, and an introduction that names another session, dataset, epoch,
+    transcript or candidate, or does not verify with the presenter's key in the transcript.
+  - **The request.** No challenge comes first: the introduction is the proof. The issuer is the transcript's Core key,
+    and the pin is the transcript's first pin, which the host lists first as the key it serves now. The candidate
+    checks before any byte that it is the transcript's candidate, that the introduction is unexpired by its clock and
+    that the name is one line. First trust is fetched since the transcript's Core key and established from it, as from
+    the owner text's.
+  - **The pending answer is verified, not stored.**
+    - It must answer exactly the stored request, for the attempt's dataset and the introduction's epoch, with a
+      deadline no later than the introduction's expiry. When the saved issuer signed it, its signature must verify;
+      after a rotation of Core's key the pinned connection authenticates it, as for query challenges (R2-DEC-22).
+    - The attempt waits for the owner with that deadline. The answer grants nothing, and the identical request recovers
+      Core's state and then the owner's decision.
+    - The enrollment link takes a result only with 200 and a pending answer only with 202 (R2-DEC-24). A first-bootstrap
+      attempt never takes a pending answer.
+  - **Refusals.** As for an invitation, a status query decides after `forbidden` or `expired`, and `rejected` closes
+    the attempt as `rejected`. A status that says the request waits, after Core refused it, is an answer that
+    disagrees: the attempt waits with the outcome unknown and asks again.
+  - **When Core holds no request.** Core answers no status for an introduction whose request it does not hold, so the
+    candidate cannot learn why it refused.
+    - An `expired` refusal (the introduction or the certificate) closes the attempt: the same bytes can never succeed.
+    - A `forbidden` refusal may be a full roster under delegation, which the owner can fix, or a withdrawal or an
+      invalidation before the request arrived. The attempt waits until Core can no longer admit the introduction, its
+      expiry plus the five minutes by which Core's clock may lag, and then closes as `expired`.
+  - **Cancellation.** Core cancels a request that waits for the owner. While Core holds none, a request sent earlier
+    may still arrive, so the cancellation stays pending until the same point, and the attempt then closes as
+    `cancelled`.
+  - **The presenter's withdrawal** goes through its member link, `HTTPCoreLink.withdrawIntroduction(_:)`, and returns
+    Core's `enrollment_status` of its attempt.
+- **Rejected.**
+  - Storing the pending answer. It grants nothing, and the identical request recovers it; a stored copy would be one
+    more record to keep consistent with the attempt.
+  - Pinning every pin the transcript names. The request and the attempt carry one pin, as for an invitation, and Core
+    checks that pin against its own descriptor.
+  - Closing the attempt at once on `forbidden` while Core holds no request. A full roster under delegation is the
+    owner's to fix, and the same request succeeds afterwards.
+  - Waiting on `forbidden` until the recovery deadline. After the expiry plus the skew, Core can admit no request it
+    does not hold, so waiting longer only delays the answer.
+  - Letting the candidate check the presenter's membership or delegation. It holds no trust before it enrolls, and
+    Core decides both.
+  - Signing the introduction without the presenter's own checks. A presenter with a stale trust, or a transcript
+    naming another Core, would hand the candidate an introduction Core must refuse, or one that points it at another
+    server.
+- **Recorded limitations.**
+  - A withdrawal before the request arrives, or any other refusal without a held request, shows on the candidate as
+    refused while open until the introduction's expiry plus five minutes, and then as expired.
+  - The candidate pins only the transcript's first pin. A Core that changes its TLS key between the pairing and the
+    request is unreachable for the attempt, which the presenter's next pairing replaces.
+  - An owner CA (`ca` mode) waits for P-08, on both sides.
+  - The pairing channel between the devices (the code display, the camera, the local connection) is the platform's
+    and arrives with M5. The tests build transcripts and confirmations with the production pairing types directly.
+  - The device's clock decides the expiry before sending and the waits; Core's own checks decide admission.
+- **Obligations on later milestones.**
+  - **M3e.** Restoring a backup invalidates every open and waiting introduction (R2-DEC-23); the candidate then reads
+    `invalidated` from its status query.
+  - **M5.** The Apple adapters, the pairing channel and a user interface that shows the wait for the owner with its
+    deadline, and **Paired** only on `paired`.
+  - **M3h.** Harness cases, matrix rows and register entries for the clients.
+  - **P-08.** An owner CA and full certificate checks.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, with synthetic keys, certificates
+  and data, against real Core databases. No Apple platform, physical device, pairing channel between devices or
+  external network took part. The clients ran in three settings:
+  - in process, against Core's production device and owner APIs, through transports that inject faults and record
+    every request;
+  - over real loopback TLS against Lisa's host in Core mode, with curl (OpenSSL) presenting OpenSSL-made device
+    certificates and pinning the keys the transcript names;
+  - against `lisa serve` as its own process, with the owner's `lisa core` commands.
+
+  The results:
+  - The sources built without warnings (log 1129). Lint found four long lines (log 1130), then was clean (log 1131).
+    The build was then clean (log 1132).
+  - `introduction-client-tests-01/` (log 1133) did not compile: a helper was declared twice, and two test names were
+    joined with `+`, which a test name cannot be. `introduction-client-tests-02/` (log 1134) did not compile: a
+    throwing initializer lacked `try` inside `#expect`.
+  - `introduction-client-tests-03/` (logs 1135–1136) built with one warning, a redundant `#require`, and passed 30 of
+    31. The failure was a test error: the test forged an introduction signed by an impostor through `IntroductionBody`,
+    which refuses a signer other than the transcript's presenter, so the forgery threw before the check it fed.
+  - `introduction-client-tests-04/` (logs 1137–1138) forges that introduction through its canonical fields and drops
+    the redundant `#require`. It adds a presenter whose TLS leaf expires, three identities that each differ from the
+    candidate in one key, a request lost until the introduction expires, and a refusal while Core reports the request
+    waiting: 34 of 34 in 7 suites, built without warnings.
+  - Mutations. Each ran against a whole scratch suite, and every file was restored byte for byte; the digests after
+    the last restoration are those of `notes/m3d5c-committed-sources.sha256`. None needed the `lisa` executable
+    rebuilt, since only the test process runs this code.
+    - `mutations-27/` (logs 1139–1209, driver log 1210): 71 mutations against `introduction-client-tests-04/`. 66
+      failed a test that checks the path they changed.
+    - They cover:
+      - `ConfirmedIntroduction`'s roles, the verification of both confirmations, and the introduction's binding and
+        signature;
+      - each of the presenter's checks before it signs, the leaf's expiry and its boundary, and its delegation claim;
+      - the candidate's checks before any byte, with the expiry's boundary, the CA mode and the pin it sends;
+      - the pending answer: taken as a result or by a first-bootstrap attempt, its binding to the request, attempt,
+        dataset and epoch, its deadline and that deadline's boundary, and its signature;
+      - the refusals, with and without a held request, the expiry, the skew and their boundaries, and the
+        cancellation's branches;
+      - the link's pairing of 200 and 202 with their answers;
+      - the record's binding to the introduction, its kind and its proof by the request, its encoding, and the
+        rejected closure;
+      - the withdrawal's route and session.
+    - Five survived, each for lack of a test:
+      - i10, a transcript that names another key as the presenter's, signed with the member's current key;
+      - i21, the presenter's own confirmation taken as the candidate's;
+      - r01, a record whose request names another attempt than the transcript's session;
+      - i19 and i20, a lifetime of zero, or of one millisecond over ten minutes, let through the presenter's own
+        check. `IntroductionBody` then refuses that lifetime with the same code at the same field, so only the order
+        of the refusals changes, which `docs/SYNC-PROTOCOL.md` states.
+    - `introduction-client-tests-05/` (logs 1211–1212) adds a test for each of the first three: 34 of 34 in 7 suites,
+      built without warnings.
+      - For i21 the presenter's confirmation comes with the candidate's challenge key, which its possession proof
+        answers, so that only the role check refuses it.
+      - For r01 the request is signed again for another attempt and recorded consistently with it, so that only the
+        transcript's session refuses it.
+    - `mutations-28/` (logs 1213–1215, driver log 1216): i10, i21 and r01, exactly as `mutations-27/` defines them,
+      against `introduction-client-tests-05/`. Each failed the check added for it: the refusal had another code (i10),
+      the presenter signed (i21), and the record was accepted (r01).
+    - `introduction-client-tests-06/` (logs 1255–1256), built and run on the final source after the regression below,
+      adds a check that a lifetime out of range is refused before a wrong challenge key: 34 of 34 in 7 suites, built
+      without warnings.
+    - `mutations-29/` (logs 1257–1258, driver log 1259): i19 and i20, exactly as `mutations-27/` defines them, against
+      `introduction-client-tests-06/`. Each failed that check: the lifetime was no longer the refusal.
+  - `enrollment-client-tests-08/` (logs 1217–1218), a copy of -07 whose record test names the new closure: 40 of 40 in
+    8 suites.
+  - Regression before the M3d5c commits (`regression-m3d5c/run.sh`, logs 1220–1254, driver log 1219), on the sources
+    whose digests `notes/m3d5c-committed-sources.sha256` records, the same the mutations ran on:
+    - lint, clean;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS with the expected case-list digest (`harness-18/`);
+    - rebuilt on the final source, each without warnings, and passing: `introduction-client-tests-05/` (34 tests),
+      `introduction-routes-tests-03/` (17), `introduction-tests-05/` (54), `enrollment-tests-06/` (29),
+      `enrollment-client-tests-08/` (40), `core-invitations-tests-07/` (20), `enrollment-routes-tests-02/` (14),
+      `ledger-tests-04/` (41), `router-tests-03/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33),
+      `tls-tests-02/` (6), `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-08/` (35);
+    - `Package.resolved` had the same digest before and after.
+- **Requirements:** TRUST-01, TRUST-05, ADD1-05, ADD1-06 (each in part: the candidate's and the presenter's clients
+  for introductions, without local approval or the Apple adapters). Scenario F-02 in part, end to end over loopback
+  TLS.
