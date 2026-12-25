@@ -82,6 +82,33 @@ public struct HostSource: Hashable, Sendable {
     }
 }
 
+/// Core mode (R2 plan §3.3, §5.1): the host is its dataset's Lisa Core. It keeps the Core ledger, decides every
+/// change to a record that replicates, and serves members over `/v2` on its native TLS listener for devices.
+public struct CoreHostSettings: Hashable, Sendable {
+    /// The HTTPS origin devices reach Core at, published in every roster.
+    public var origin: String
+    /// Core's P-256 signing key, an unencrypted PEM private key.
+    public var signingKey: SecretReference
+    /// Core's P-256 export key (key agreement), an unencrypted PEM private key. Rosters publish its public key.
+    public var exportKey: SecretReference
+    /// SHA-256 digests of the subject public key info of TLS keys the host will switch to, published in advance
+    /// beside the current key's (R2 plan §4.5).
+    public var nextTLSKeyPins: [Data]
+    /// How far the start of a client certificate's validity may lie ahead of Core's clock, in seconds.
+    public var certificateClockSkewSeconds: Int64
+
+    public init(
+        origin: String, signingKey: SecretReference, exportKey: SecretReference, nextTLSKeyPins: [Data] = [],
+        certificateClockSkewSeconds: Int64 = 300
+    ) {
+        self.origin = origin
+        self.signingKey = signingKey
+        self.exportKey = exportKey
+        self.nextTLSKeyPins = nextTLSKeyPins
+        self.certificateClockSkewSeconds = certificateClockSkewSeconds
+    }
+}
+
 /// Which model provider extraction uses.
 public enum ModelChoice: Hashable, Sendable {
     /// No model: items needing interpretation wait (MODEL-04).
@@ -125,6 +152,8 @@ public struct HostSettings: Sendable {
     public var modelTimeoutSeconds: Int
     /// Where and how `lisa serve` offers the network API.
     public var api: APIServerSettings
+    /// Core mode, or nil for an R1 host.
+    public var core: CoreHostSettings?
 
     public init(
         dataDirectory: URL, applicationVersion: String, ownerSettings: OwnerSettings,
@@ -138,7 +167,7 @@ public struct HostSettings: Sendable {
         logKeepFiles: Int = 3, dryRunCaptureLimit: Int = 2_000, messageLimits: MIMELimits = MIMELimits(),
         calendarLimits: ICalendarLimits = ICalendarLimits(), maxFeedBytes: Int = 10_000_000,
         deliveryAdapters: DeliveryAdapterSettings = DeliveryAdapterSettings(), modelTimeoutSeconds: Int = 60,
-        api: APIServerSettings = APIServerSettings()
+        api: APIServerSettings = APIServerSettings(), core: CoreHostSettings? = nil
     ) {
         self.dataDirectory = dataDirectory
         self.applicationVersion = applicationVersion
@@ -163,6 +192,7 @@ public struct HostSettings: Sendable {
         self.deliveryAdapters = deliveryAdapters
         self.api = api
         self.modelTimeoutSeconds = modelTimeoutSeconds
+        self.core = core
     }
 }
 
