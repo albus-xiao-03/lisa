@@ -15,7 +15,7 @@ import LisaTrust
 import Synchronization
 
 /// Settings of a Core ledger. Values that appear in signed rosters are fixed at genesis and changed only by
-/// ``CoreLedger/updateDescriptor(origin:tlsPins:exportKey:now:)``.
+/// ``CoreLedger/updateDescriptor(origin:tlsPins:exportKey:nowMilliseconds:)``.
 public struct CoreLedgerSettings: Hashable, Sendable {
     public var limits: ProtocolLimits
     /// How long incremental history stays available; older cursors recover from a snapshot.
