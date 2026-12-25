@@ -1,22 +1,30 @@
 // The host's network server (plan §5.2, step 10): the configured device listener for paired devices, plus a loopback
-// owner listener on a free port for the CLI in client mode. Both go through the host's one router.
+// owner listener on a free port for the CLI in client mode. Both go through the host's one router. In Core mode
+// (R2 plan §5.1) the device listener is Lisa's own TLS and asks every connection for a client certificate; requests
+// under `/v2` go to Core's member API, with a body bound of their own, and the v1 API is closed to devices.
 
 import Foundation
 import LisaAPI
 import LisaAPIContract
 import LisaAPIServer
+import LisaCoreAPI
 import LisaSecrets
 
 /// A running network server and what local clients need to reach it.
 public final class HostAPIServer: Sendable {
     let server: APIServer
     let ownerAccess: OwnerAccess
+    /// Core mode's follow-up consumer, which submissions wake while the server runs.
+    let coreConsumer: Task<Void, Never>?
     /// The listeners actually bound.
     public let listeners: [BoundAPIListener]
 
-    private init(server: APIServer, ownerAccess: OwnerAccess, listeners: [BoundAPIListener]) {
+    private init(
+        server: APIServer, ownerAccess: OwnerAccess, coreConsumer: Task<Void, Never>?, listeners: [BoundAPIListener]
+    ) {
         self.server = server
         self.ownerAccess = ownerAccess
+        self.coreConsumer = coreConsumer
         self.listeners = listeners
     }
 
@@ -28,33 +36,52 @@ public final class HostAPIServer: Sendable {
     public static func start(for host: LisaHost, limits: APIServerLimits = APIServerLimits()) async throws(HostError)
         -> (server: HostAPIServer, ownerCredential: String)
     {
-        let devices = try deviceListener(host.settings.api, secrets: host.secrets)
+        let core = host.core
+        let devices = try deviceListener(host.settings.api, secrets: host.secrets, core: core)
         let owner = APIListenerConfiguration(role: .owner, address: "127.0.0.1", port: 0, transport: .plain)
         let router = host.router
+        var limits = limits
+        if let core {
+            limits.bodyBounds.append(
+                APIBodyBound(pathPrefix: CoreDeviceAPI.prefix, maxBodyBytes: core.maximumRequestBytes))
+        }
         let server = APIServer(listeners: [devices, owner], limits: limits, logger: host.logger) { request, peer in
+            if let core {
+                if CoreDeviceAPI.serves(request.path) { return core.handle(request, peer: peer) }
+                if peer.listener == .devices { return HostCore.legacyClosed }
+            }
             guard let origin = origin(for: peer) else { return forbidden }
             return await router.handle(request, origin: origin)
         }
         let credential = host.ownerAccess.issue()
         do {
             let bound = try await server.start()
-            return (HostAPIServer(server: server, ownerAccess: host.ownerAccess, listeners: bound), credential)
+            let consumer = core.map { core in Task { await core.run() } }
+            return (
+                HostAPIServer(
+                    server: server, ownerAccess: host.ownerAccess, coreConsumer: consumer, listeners: bound),
+                credential
+            )
         } catch {
             host.ownerAccess.revoke()
             throw .apiUnavailable(error.description)
         }
     }
 
-    /// Stops serving: requests in progress finish within the grace period, then the owner credential is revoked.
+    /// Stops serving: requests in progress finish within the grace period, then Core's follow-up consumer stops and
+    /// the owner credential is revoked.
     public func stop() async {
         await server.shutdown()
+        coreConsumer?.cancel()
+        await coreConsumer?.value
         ownerAccess.revoke()
     }
 
     /// The device listener for the configured protection. Native TLS material is read from the secret store now and
-    /// never kept as text.
-    static func deviceListener(_ settings: APIServerSettings, secrets: any SecretStore) throws(HostError)
-        -> APIListenerConfiguration
+    /// never kept as text. In Core mode the listener uses Core's TLS identity, read when the host opened, which asks
+    /// every connection for a client certificate.
+    static func deviceListener(_ settings: APIServerSettings, secrets: any SecretStore, core: HostCore? = nil)
+        throws(HostError) -> APIListenerConfiguration
     {
         let transport: APIListenerTransport
         switch settings.protection {
@@ -63,6 +90,10 @@ public final class HostAPIServer: Sendable {
         case .reverseProxy:
             transport = .reverseProxy
         case .native(let chainReference, let keyReference):
+            if let core {
+                transport = .tls(core.identity)
+                break
+            }
             let chain: String
             let key: String
             do {
