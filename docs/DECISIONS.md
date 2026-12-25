@@ -2177,3 +2177,86 @@ Requirement IDs are R2 requirements unless marked R1.
     databases through migration 8.
 - **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: first bootstrap at Core, without routes, a client,
   introductions or local approval).
+
+## R2-DEC-20 — M3d2: the enrollment routes of Core's `/v2` API
+
+- **Origin.**
+  - Plan §5.1 lists `POST enrollment, enrollment/status, enrollment/cancel, challenges` for scoped bootstrap,
+    proof-bound status and cancellation "as §4", with no general queries. It requires application authentication on
+    the device listener and permits "only purpose-specific pre-membership and recovery requests using the proofs
+    below".
+  - R2-DEC-19 put the ledger's side of enrollment in place and left the routes, and the digest of the connection's
+    certificate in `APIClientLeaf`, to M3d2. P-08 is still undecided, so nothing parses X.509.
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency.
+  - `docs/SYNC-PROTOCOL.md` ("Enrollment routes (M3d2)") states them as rules, and `docs/API.md` (Core mode)
+    summarizes them.
+- **Decided.**
+  - **Four POST routes, answered before member authentication.** `/v2/challenges`, `/v2/enrollment`,
+    `/v2/enrollment/status` and `/v2/enrollment/cancel`.
+    - A candidate holds no credential, so they read none. Each request carries its own proof, which the ledger
+      checks (R2-DEC-19).
+    - They are served where member routes are: only on the TLS listener for devices.
+  - **Checks before the ledger.** The method, then the body's bound, then no query parameters.
+    - The bounds are 1 KiB for a challenge request, 64 KiB for an enrollment request and 4 KiB for a query. Each is
+      many times the document's size.
+    - A refusal here reaches no ledger code, so nothing is recorded or counted.
+  - **The certificate's DER travels with the client leaf.**
+    - `APIClientLeaf.certificateDER` is optional and defaults to nil, so existing callers keep compiling. A handler
+      that needs it refuses as if no certificate was presented.
+    - The network server always fills it, and reports no certificate when it cannot encode one. BoringSSL keeps the
+      received certificate and replays its signed part; it encodes the signature's fields anew as DER. A certificate
+      sent as DER therefore keeps its bytes.
+  - **The router checks what the ledger cannot see.**
+    - A request without a certificate is `unauthenticated`.
+    - A certificate whose start lies beyond the clock skew allowed for members (300 seconds by default) is
+      `not_yet_valid`. The ledger never sees the start, and a candidate's clock ahead of Core's is no evidence of
+      guessing, so this is not counted.
+    - The end of validity reaches the ledger in milliseconds. An end that does not fit is `invalid_value`, also not
+      counted.
+    - The ledger counts an expired certificate and one valid for longer than 181 days, as R2-DEC-19 decided.
+  - **One query kind per route.** A status query on the cancellation route, or the reverse, is `invalid_value`. Its
+    challenge stays unspent, so a candidate's mistake costs no challenge.
+  - **Logs name candidate routes** by their path, as member routes are logged.
+  - **The server-wide bound for `/v2` includes the candidate routes.** With standard limits it stays the transport
+    bound, 715,436 bytes.
+- **Rejected.**
+  - Requiring a credential or a certificate for challenges and queries. A candidate has no credential; a challenge
+    request carries no secret and the ledger limits challenges; a query spends a single-use challenge and, once a
+    device is enrolled, must verify with its key.
+  - Counting a certificate that is not valid yet: see above.
+  - Parsing the certificate in the router. That waits for P-08.
+- **Recorded limitations.**
+  - A certificate sent in an encoding other than DER has another digest at Core, so its enrollment fails as
+    `binding_mismatch`, counted. Lisa's own client (M3d4) sends DER.
+  - Anyone who can reach the listener can send a request that decodes, and Core then runs the ledger's sweep, a write
+    transaction, before refusing it. The server's connection limits and the ledger's limit on live challenges bound
+    this; no other rate limit exists.
+  - The owner cannot create invitations through the host until M3d3; the tests create them through the ledger.
+  - The candidate routes cannot raise the server-wide bound today: the member route `receipts/lookup` has the same
+    64 KiB bound as the largest candidate route. Its mutation (d02) therefore survives as an equivalent. The code
+    includes the candidate routes so that a later change to a bound keeps the rule.
+- **Obligations on later milestones.**
+  - **M3d3.** The owner's routes and commands for invitations, and the host's periodic sweep (R2-DEC-19).
+  - **M3d4.** The portable client sends its certificate as DER, and reads `not_yet_valid` as a clock problem.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys, certificates and
+  data. The TLS tests ran over loopback with certificates made by OpenSSL and curl as the client. No Apple platform,
+  physical device or external network took part.
+  - Builds without warnings (logs 626, 662). Lint found one long line (log 627), then was clean (logs 628, 661). The
+    R1 suite passed 376 tests in 66 suites (log 663), and the owner harness 28 cases (logs 664–665).
+  - The route tests: a scratch package, copied anew for each change.
+    - `enrollment-routes-tests-01/` (log 629) did not compile: an overload of a test helper, a test error.
+    - `enrollment-routes-tests-02/` (logs 630–631): 14 tests (15 cases) pass. Eleven run in process. Three run over
+      TLS on a host opened from its configuration file and served by its own network server: an enrollment with an
+      OpenSSL certificate followed by the new member's trust fetch through the production link, the refusals, and
+      certificates dated 10 and 2 minutes ahead of Core's clock.
+    - An enrollment over TLS is admitted only when the SHA-256 that the request names, computed from the DER that
+      openssl wrote, equals the digest Core computed from the DER its server reported.
+  - Mutations: `mutations-18/` (logs 632–660), 29 against `enrollment-routes-tests-02/`. 28 failed a test, d02
+    survives as described, and every file was restored byte for byte.
+  - Rebuilt on the final source and passing (logs 666–685, `regression-m3d2/run-suites.sh`):
+    `enrollment-routes-tests-02/` (14 tests), `enrollment-tests-05/` (29), `ledger-tests-03/` (41),
+    `authority-tests-08/` (53), `ledger-engine-tests-03/` (33), `router-tests-02/` (18), `tls-tests-02/` (6),
+    `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-07/` (35). `router-tests-02/` and
+    `link-tests-10/` build client leaves without a DER in process and pass unchanged.
+- **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: first bootstrap at Core over its routes, without a
+  client, introductions or local approval).
