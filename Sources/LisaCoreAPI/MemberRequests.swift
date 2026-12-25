@@ -42,7 +42,8 @@ extension CoreDeviceAPI {
     func refuse(_ error: any Error, _ request: APIRequest) -> APIResponse {
         let (code, detail) = Self.refusal(error)
         let route = Self.routeName(request.path)
-        if code == .temporarilyUnavailable {
+        // A held Core refuses every request on purpose, so each refusal is no news to the owner.
+        if code == .temporarilyUnavailable, (error as? CoreLedgerError) != .recoveryHeld {
             logger.warning("v2 request not served", ["route": .public(route), "error": .public(Self.kind(error))])
         } else {
             logger.debug("v2 request refused", ["route": .public(route), "code": .public(code.rawValue)])
@@ -64,7 +65,7 @@ extension CoreDeviceAPI {
             case .epochMismatch: (.epochMismatch, error.description)
             case .limitExceeded(let detail): (.limitExceeded, detail)
             case .invalidRequest(let detail): (.invalidValue, detail)
-            case .admissionClosed: (.temporarilyUnavailable, error.description)
+            case .admissionClosed, .recoveryHeld: (.temporarilyUnavailable, error.description)
             case .notInitialized, .alreadyInitialized, .signerUnavailable, .corrupt, .coreWriteRefused:
                 (.temporarilyUnavailable, "Core cannot serve this request now")
             }
