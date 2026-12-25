@@ -12,6 +12,22 @@ public struct RestoreReport: Hashable, Sendable {
     public var previousDatabaseMovedTo: String?
 }
 
+/// Why a backup is not restored, beyond a damaged or unknown backup.
+public enum RestoreRefusal: Error, Hashable, Sendable, CustomStringConvertible {
+    /// The backup or the database it would replace holds a Lisa Core ledger. Putting an earlier copy in place would
+    /// rewind Core's history under the same recovery epoch, and members that installed later positions would
+    /// diverge from it. A Core dataset is restored by Core recovery, which starts a new epoch (R2 plan §6).
+    case coreDataset(String)
+
+    public var description: String {
+        switch self {
+        case .coreDataset(let which):
+            "\(which) holds a Lisa Core dataset, which this restore cannot rewind safely: Core recovery restores it "
+                + "under a new recovery epoch; nothing was changed"
+        }
+    }
+}
+
 /// Backup restoration. The caller must hold the data-directory lock so that no runtime has the database open.
 public enum StoreRestore {
     public static func restore(backupFile: URL, databasePath: String, now: Date) throws -> RestoreReport {
@@ -41,6 +57,15 @@ public enum StoreRestore {
                 throw StoreError.corrupt(
                     "the backup schema \(version) does not match its manifest (\(manifest.schemaVersion))")
             }
+            if try holdsLedger(backup) { throw RestoreRefusal.coreDataset("the backup") }
+        }
+        // A database that cannot be read is replaced as before: restoring over a damaged database is what a restore
+        // is for. Only one known to hold a Core ledger is kept.
+        if FileManager.default.fileExists(atPath: databasePath),
+            let current = try? SQLiteDatabase(path: databasePath, readOnly: true, create: false),
+            (try? holdsLedger(current)) == true
+        {
+            throw RestoreRefusal.coreDataset("the data directory")
         }
         let manager = FileManager.default
         var movedTo: String?
@@ -56,5 +81,17 @@ public enum StoreRestore {
         try manager.copyItem(atPath: backupFile.path, toPath: databasePath)
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: databasePath)
         return RestoreReport(restoredSchemaVersion: manifest.schemaVersion, previousDatabaseMovedTo: movedTo)
+    }
+
+    /// Whether a database holds a Core ledger. Schemas from before the ledger's tables hold none.
+    static func holdsLedger(_ database: SQLiteDatabase) throws -> Bool {
+        try database.perform { session in
+            guard
+                try !session.query(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ledger_identity'"
+                ).isEmpty
+            else { return false }
+            return try !session.query("SELECT 1 FROM ledger_identity LIMIT 1").isEmpty
+        }
     }
 }
