@@ -40,6 +40,8 @@ public struct LisaConfiguration: Hashable, Sendable {
     public let sources: [SourceConfiguration]
     /// The host API's bind address, port and TLS.
     public let api: APIConfiguration
+    /// Core mode: whether this host is the dataset's Lisa Core, and its keys and origin (R2).
+    public let core: CoreConfiguration
     /// Retention periods.
     public let retention: RetentionConfiguration
     /// Resource bounds.
