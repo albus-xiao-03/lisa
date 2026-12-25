@@ -110,12 +110,15 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
     /// Introduced devices that wait for the owner's approval, which the owner reviews with
     /// `GET /admin/core/introductions`; nil from a host that does not count them.
     public var waitingIntroductions: Int?
+    /// The restore that holds Core for review, or nil when none does.
+    public var recovery: CoreRecoveryDTO?
 
     public init(
         dataset: String, epoch: String, position: Int64, epochStart: Int64, compactedThrough: Int64,
         headConfirmation: Int64, rosterVersion: Int64, signerKeyID: String, origin: String, tlsPins: [String],
         activeDevices: Int, revokedDevices: Int, decidedOperations: Int, waitingOperations: Int, securityEvents: Int,
-        admissionOpen: Bool, coverageComplete: Bool, neverSeenDevices: Int? = nil, waitingIntroductions: Int? = nil
+        admissionOpen: Bool, coverageComplete: Bool, neverSeenDevices: Int? = nil, waitingIntroductions: Int? = nil,
+        recovery: CoreRecoveryDTO? = nil
     ) {
         self.dataset = dataset
         self.epoch = epoch
@@ -136,6 +139,46 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
         self.admissionOpen = admissionOpen
         self.coverageComplete = coverageComplete
         self.waitingIntroductions = waitingIntroductions
+        self.recovery = recovery
+    }
+}
+
+/// A restore that holds Core for review (R2 plan §6). Until the review releases every held scope, Core publishes
+/// nothing, serves no device and admits none; the restore retired every device credential the backup carried.
+public struct CoreRecoveryDTO: Codable, Hashable, Sendable {
+    public var restore: String
+    /// The digest of the backup manifest the restore verified (unpadded base64url).
+    public var manifestDigest: String
+    /// The backup's cut: its epoch, its change-log head and its roster version, and when it was taken.
+    public var sourceEpoch: String
+    public var sourcePosition: Int64
+    public var sourceRosterVersion: Int64
+    public var sourceCreatedAt: Date
+    /// The key ID of the Core signing key that signed the backup, and of the key that vouched for it.
+    public var signerKeyID: String
+    public var anchorKeyID: String
+    /// The fresh recovery epoch the restore reserved; Core publishes in it only once a review confirms it.
+    public var reservedEpoch: String
+    public var restoredAt: Date
+    /// The coverage scopes still held: `identity`, `content` and `submission`.
+    public var heldScopes: [String]
+
+    public init(
+        restore: String, manifestDigest: String, sourceEpoch: String, sourcePosition: Int64,
+        sourceRosterVersion: Int64, sourceCreatedAt: Date, signerKeyID: String, anchorKeyID: String,
+        reservedEpoch: String, restoredAt: Date, heldScopes: [String]
+    ) {
+        self.restore = restore
+        self.manifestDigest = manifestDigest
+        self.sourceEpoch = sourceEpoch
+        self.sourcePosition = sourcePosition
+        self.sourceRosterVersion = sourceRosterVersion
+        self.sourceCreatedAt = sourceCreatedAt
+        self.signerKeyID = signerKeyID
+        self.anchorKeyID = anchorKeyID
+        self.reservedEpoch = reservedEpoch
+        self.restoredAt = restoredAt
+        self.heldScopes = heldScopes
     }
 }
 
