@@ -1,7 +1,9 @@
-// The owner's administration of Lisa Core (R2 plan §5.1, §4.5, §4.2): Core's status, its enrolled devices and their
-// revocation, and the single-use invitations that devices enroll with. Only the host's owner listener serves these
-// routes, to the local owner; devices never reach them. Errors are `APIErrorBody` documents, as on every other owner
-// route. Every answer names Core's dataset, and the network server adds the generation of the listener that answered.
+// The owner's administration of Lisa Core (R2 plan §5.1, §4.5, §4.2, §4.3, §4.4): Core's status, its enrolled devices
+// and their revocation, the single-use invitations that devices enroll with, the devices that members introduce with
+// the owner's decision on those that wait for it, and the delegation that lets a member's introductions enroll without
+// that decision. Only the host's owner listener serves these routes, to the local owner; devices never reach them.
+// Errors are `APIErrorBody` documents, as on every other owner route. Every answer names Core's dataset, and the
+// network server adds the generation of the listener that answered.
 
 import Foundation
 
@@ -32,6 +34,29 @@ public enum CoreAdministrationRoutes {
     /// `POST`, without a body: cancels the invitation `enrollment` and answers `CoreInvitationCancellationDTO`.
     public static func cancellation(of enrollment: String) -> String {
         "\(invitations)/\(enrollment)/cancel"
+    }
+
+    /// `GET`: `CoreIntroductionsDTO`.
+    public static let introductions = "/admin/core/introductions"
+    /// The largest body that a decision on an introduction or a delegation request may have.
+    public static let maximumDecisionRequestBytes = 1024
+
+    /// `POST` with a `CoreIntroductionDecisionDTO` body: approves the introduction that the installation `presenter`
+    /// signed for the pairing session `session`, so that its device enrolls, and answers `CoreIntroductionDecidedDTO`.
+    public static func approval(presenter: String, session: String) -> String {
+        "\(introductions)/\(presenter)/\(session)/approve"
+    }
+
+    /// `POST` with a `CoreIntroductionDecisionDTO` body: rejects the introduction, as ``approval(presenter:session:)``
+    /// names it, and answers `CoreIntroductionDecidedDTO`.
+    public static func rejection(presenter: String, session: String) -> String {
+        "\(introductions)/\(presenter)/\(session)/reject"
+    }
+
+    /// `POST` with a `CoreDelegationRequestDTO` body: grants or withdraws the delegation of `installation` to
+    /// introduce devices, and answers `CoreDelegationDTO`.
+    public static func delegation(of installation: String) -> String {
+        "\(devices)/\(installation)/delegation"
     }
 
     /// Whether `path` is the prefix or a path under it.
@@ -82,12 +107,15 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
     public var securityEvents: Int
     public var admissionOpen: Bool
     public var coverageComplete: Bool
+    /// Introduced devices that wait for the owner's approval, which the owner reviews with
+    /// `GET /admin/core/introductions`; nil from a host that does not count them.
+    public var waitingIntroductions: Int?
 
     public init(
         dataset: String, epoch: String, position: Int64, epochStart: Int64, compactedThrough: Int64,
         headConfirmation: Int64, rosterVersion: Int64, signerKeyID: String, origin: String, tlsPins: [String],
         activeDevices: Int, revokedDevices: Int, decidedOperations: Int, waitingOperations: Int, securityEvents: Int,
-        admissionOpen: Bool, coverageComplete: Bool, neverSeenDevices: Int? = nil
+        admissionOpen: Bool, coverageComplete: Bool, neverSeenDevices: Int? = nil, waitingIntroductions: Int? = nil
     ) {
         self.dataset = dataset
         self.epoch = epoch
@@ -107,6 +135,7 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
         self.securityEvents = securityEvents
         self.admissionOpen = admissionOpen
         self.coverageComplete = coverageComplete
+        self.waitingIntroductions = waitingIntroductions
     }
 }
 
@@ -123,6 +152,8 @@ public struct CoreDeviceDTO: Codable, Hashable, Sendable {
     public var signingKeyIDs: [String]
     /// How many TLS client leaves the installation may present.
     public var transportLeaves: Int
+    /// What the owner granted the installation beyond ordinary membership: `introduce` while it holds the delegation
+    /// to introduce devices (`CoreDelegationDTO.capability`).
     public var capabilities: [String]
     /// The position through which the installation last reported installing Core's history in the current epoch.
     public var checkpoint: Int64?
@@ -318,5 +349,187 @@ public struct CoreInvitationCancellationDTO: Codable, Hashable, Sendable {
         self.dataset = dataset
         self.invitation = invitation
         self.alreadyClosed = alreadyClosed
+    }
+}
+
+/// The state of an introduction: a device that an enrolled member, its presenter, introduced through pairing. The
+/// states are named as Core's enrollment status names them.
+public enum CoreIntroductionStateValue: String, Codable, Hashable, Sendable, CaseIterable {
+    /// Every submission so far failed one of Core's checks, and another may pass until the introduction expires.
+    case open
+    /// Core holds the device's exact request, which waits for the owner to approve or reject it until the
+    /// introduction expires.
+    case waitingForOwnerApproval
+    /// The device enrolled with it, and Core still holds the signed result for the device's retry.
+    case committed
+    /// The device enrolled with it, and the signed result's retention has ended.
+    case purged
+    /// The owner rejected it.
+    case rejected
+    /// The device or the presenter cancelled it before the device enrolled.
+    case cancelled
+    /// It expired before the device enrolled.
+    case expired
+    /// It can never enroll a device: five failed submissions, the presenter's revocation, or a check that failed when
+    /// the owner approved it.
+    case invalidated
+}
+
+/// What the owner reviews of an introduction that waits for approval. A decision names the pending version and the
+/// request's digest, so that it applies only to the exact request reviewed.
+public struct CoreIntroductionReviewDTO: Codable, Hashable, Sendable {
+    /// The version of Core's pending record, which a decision names.
+    public var pendingVersion: Int64
+    /// The eight digits that both pairing screens showed.
+    public var comparisonCode: String
+    /// The installation the device enrolls as when the owner approves it.
+    public var installation: String
+    /// The key ID (64 hexadecimal digits) of the device's signing key.
+    public var signingKeyID: String
+    /// When the presenter confirmed the introduction, by the presenter's clock.
+    public var confirmedAt: Date
+    /// The delegation policy version the introduction claimed, or nil when its presenter asked for the owner's
+    /// approval. An introduction that claims a version waits because its presenter did not hold the delegation under
+    /// Core's current policy when Core received it.
+    public var delegationPolicy: Int64?
+
+    public init(
+        pendingVersion: Int64, comparisonCode: String, installation: String, signingKeyID: String, confirmedAt: Date,
+        delegationPolicy: Int64?
+    ) {
+        self.pendingVersion = pendingVersion
+        self.comparisonCode = comparisonCode
+        self.installation = installation
+        self.signingKeyID = signingKeyID
+        self.confirmedAt = confirmedAt
+        self.delegationPolicy = delegationPolicy
+    }
+}
+
+/// One introduction, named by its presenter and its pairing session.
+public struct CoreIntroductionDTO: Codable, Hashable, Sendable {
+    /// The installation that introduced the device.
+    public var presenter: String
+    /// The presenter's name in the current roster.
+    public var presenterName: String?
+    /// The pairing session (22 base64url characters): with the presenter, the introduction's identity.
+    public var session: String
+    /// The state when Core answered: an introduction open or waiting past its expiry reads `expired`.
+    public var state: CoreIntroductionStateValue
+    /// The device's name and class; nil for an introduction its presenter withdrew before Core received it.
+    public var name: String?
+    public var deviceClass: CoreDeviceClassValue?
+    public var createdAt: Date
+    /// The introduction's own expiry, after which no device enrolls with it; for an introduction its presenter withdrew
+    /// before Core received it, the time of the withdrawal.
+    public var expiresAt: Date
+    /// Failed submissions so far; the fifth invalidates the introduction.
+    public var failures: Int
+    /// The digest (43 base64url characters) of the request that Core holds or consumed, which a decision names.
+    public var requestDigest: String?
+    /// Whether Core enrolled the device at once under its presenter's delegation, without the owner's approval.
+    public var delegated: Bool
+    /// For an introduction a device enrolled with: the installation and device it enrolled, and when.
+    public var installation: String?
+    public var device: String?
+    public var enrolledAt: Date?
+    /// When the introduction reached its final state.
+    public var closedAt: Date?
+    /// While the introduction waits for the owner: what the owner reviews before deciding.
+    public var review: CoreIntroductionReviewDTO?
+
+    public init(
+        presenter: String, presenterName: String?, session: String, state: CoreIntroductionStateValue, name: String?,
+        deviceClass: CoreDeviceClassValue?, createdAt: Date, expiresAt: Date, failures: Int, requestDigest: String?,
+        delegated: Bool, installation: String?, device: String?, enrolledAt: Date?, closedAt: Date?,
+        review: CoreIntroductionReviewDTO?
+    ) {
+        self.presenter = presenter
+        self.presenterName = presenterName
+        self.session = session
+        self.state = state
+        self.name = name
+        self.deviceClass = deviceClass
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+        self.failures = failures
+        self.requestDigest = requestDigest
+        self.delegated = delegated
+        self.installation = installation
+        self.device = device
+        self.enrolledAt = enrolledAt
+        self.closedAt = closedAt
+        self.review = review
+    }
+}
+
+/// `GET /admin/core/introductions`: every introduction, newest first.
+public struct CoreIntroductionsDTO: Codable, Hashable, Sendable {
+    public var dataset: String
+    public var introductions: [CoreIntroductionDTO]
+
+    public init(dataset: String, introductions: [CoreIntroductionDTO]) {
+        self.dataset = dataset
+        self.introductions = introductions
+    }
+}
+
+/// `POST /admin/core/introductions/{presenter}/{session}/approve` or `…/reject`: the exact waiting request the owner
+/// reviewed. Core refuses the decision as a conflict when the introduction no longer waits, or holds another version
+/// or request.
+public struct CoreIntroductionDecisionDTO: Codable, Hashable, Sendable {
+    public var pendingVersion: Int64
+    /// The request's digest: 43 base64url characters.
+    public var requestDigest: String
+
+    public init(pendingVersion: Int64, requestDigest: String) {
+        self.pendingVersion = pendingVersion
+        self.requestDigest = requestDigest
+    }
+}
+
+/// The answer to a decision: the introduction as it stands after it. After an approval its device is enrolled.
+public struct CoreIntroductionDecidedDTO: Codable, Hashable, Sendable {
+    public var dataset: String
+    public var introduction: CoreIntroductionDTO
+
+    public init(dataset: String, introduction: CoreIntroductionDTO) {
+        self.dataset = dataset
+        self.introduction = introduction
+    }
+}
+
+/// `POST /admin/core/devices/{installation}/delegation`.
+public struct CoreDelegationRequestDTO: Codable, Hashable, Sendable {
+    /// Whether the installation may introduce devices that enroll without the owner's separate approval.
+    public var introduce: Bool
+
+    public init(introduce: Bool) {
+        self.introduce = introduce
+    }
+}
+
+/// The answer to a delegation request. Each change advances Core's delegation policy and publishes a roster, so that
+/// an introduction signed before it waits for the owner. Only an active installation can be granted the delegation;
+/// a revocation removes it.
+public struct CoreDelegationDTO: Codable, Hashable, Sendable {
+    /// The capability a delegated installation holds in the roster and in `CoreDeviceDTO.capabilities`.
+    public static let capability = "introduce"
+
+    public var dataset: String
+    public var installation: String
+    /// Whether the installation holds the delegation after the request.
+    public var introduce: Bool
+    /// Whether the request changed anything.
+    public var changed: Bool
+    /// The roster version when Core answered: the one that publishes a change.
+    public var rosterVersion: Int64
+
+    public init(dataset: String, installation: String, introduce: Bool, changed: Bool, rosterVersion: Int64) {
+        self.dataset = dataset
+        self.installation = installation
+        self.introduce = introduce
+        self.changed = changed
+        self.rosterVersion = rosterVersion
     }
 }
