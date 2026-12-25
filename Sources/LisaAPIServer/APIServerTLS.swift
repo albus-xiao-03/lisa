@@ -19,6 +19,9 @@ public struct APIServerTLS: Sendable {
     let context: NIOSSLContext
     /// Whether connecting clients are asked for a certificate.
     public let clientCertificates: APIClientCertificates
+    /// The DER SubjectPublicKeyInfo of the server certificate's key: what Core's roster pins, by SHA-256 digest, so
+    /// devices accept this server and no other (R2 plan §4.5).
+    public let serverKeySubjectPublicKeyInfo: [UInt8]
 
     /// The TLS 1.2 suites offered: ECDHE key exchange with AES-GCM or ChaCha20-Poly1305 (TLS 1.3 suites are fixed).
     static let cipherSuites: [NIOTLSCipher] = [
@@ -45,7 +48,12 @@ public struct APIServerTLS: Sendable {
         } catch {
             throw .invalidTLSMaterial("the certificate chain is not valid PEM")
         }
-        guard !chain.isEmpty else { throw .invalidTLSMaterial("the certificate chain contains no certificate") }
+        guard let leaf = chain.first else { throw .invalidTLSMaterial("the certificate chain contains no certificate") }
+        do {
+            serverKeySubjectPublicKeyInfo = try leaf.extractPublicKey().toSPKIBytes()
+        } catch {
+            throw .invalidTLSMaterial("the server certificate's public key cannot be read")
+        }
         let key: NIOSSLPrivateKey
         do {
             // A passphrase callback that refuses keeps BoringSSL from prompting on standard input.
