@@ -22,15 +22,20 @@ public struct CoreInspection: Hashable, Sendable {
 }
 
 extension LisaHost {
-    /// Reads Core's status and devices from the data directory of `settings` without opening a host. The read holds
-    /// the data directory's lock, so it fails with `RuntimeError.dataDirectoryInUse` while a host runs.
+    /// Reads Core's status and devices from the data directory of `settings` without opening a host. The status counts
+    /// the introductions that wait for the owner at `now`. The read holds the data directory's lock, so it fails with
+    /// `RuntimeError.dataDirectoryInUse` while a host runs.
     public static func inspectCore(settings: HostSettings, now: Date = Date()) throws -> CoreInspection {
         let database = try coreDatabase(settings)
         let lock = try DataDirectoryLock.acquire(directory: settings.dataDirectory, mode: "core-inspect", now: now)
         defer { lock.release() }
-        let overview = try readCore(database)
-        return CoreInspection(
-            status: CoreAdministration.status(overview), devices: CoreAdministration.devices(overview))
+        return try readCore(database) { ledger in
+            let overview = try ledger.overview()
+            let waiting = CoreAdministration.waiting(try ledger.introductions(nowMilliseconds: milliseconds(now)))
+            return CoreInspection(
+                status: CoreAdministration.status(overview, waitingIntroductions: waiting),
+                devices: CoreAdministration.devices(overview))
+        }
     }
 
     /// Reads Core's invitations, with their states at `now`, from the data directory of `settings` without opening a
@@ -40,11 +45,31 @@ extension LisaHost {
         let database = try coreDatabase(settings)
         let lock = try DataDirectoryLock.acquire(directory: settings.dataDirectory, mode: "core-inspect", now: now)
         defer { lock.release() }
-        let milliseconds = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
         return try readCore(database) { ledger in
             CoreAdministration.invitations(
-                try ledger.invitations(nowMilliseconds: milliseconds), dataset: try ledger.overview().status.dataset)
+                try ledger.invitations(nowMilliseconds: milliseconds(now)),
+                dataset: try ledger.overview().status.dataset)
         }
+    }
+
+    /// Reads Core's introductions, with their states at `now`, from the data directory of `settings` without opening a
+    /// host. An introduction open or waiting past its expiry reads `expired` although nothing records it. The read
+    /// holds the data directory's lock, so it fails with `RuntimeError.dataDirectoryInUse` while a host runs.
+    public static func inspectCoreIntroductions(settings: HostSettings, now: Date = Date()) throws
+        -> CoreIntroductionsDTO
+    {
+        let database = try coreDatabase(settings)
+        let lock = try DataDirectoryLock.acquire(directory: settings.dataDirectory, mode: "core-inspect", now: now)
+        defer { lock.release() }
+        return try readCore(database) { ledger in
+            CoreAdministration.introductions(
+                try ledger.introductions(nowMilliseconds: milliseconds(now)), overview: try ledger.overview())
+        }
+    }
+
+    /// `date` in whole milliseconds since 1970, as the ledger keeps time.
+    static func milliseconds(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded(.down))
     }
 
     /// The Core dataset that the data directory of `settings` holds, read without the lock, so a command can check
