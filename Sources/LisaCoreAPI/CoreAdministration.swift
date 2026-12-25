@@ -113,6 +113,9 @@ public enum CoreAdministration {
         case .cancelled: .cancelled
         case .expired: .expired
         case .invalidated: .invalidated
+        // Only an introduction waits for the owner or is rejected; an invitation never is. Should one ever read so,
+        // it is shown as unusable.
+        case .waitingForOwnerApproval, .rejected: .invalidated
         }
     }
 
