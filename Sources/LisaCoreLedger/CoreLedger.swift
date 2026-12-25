@@ -178,11 +178,13 @@ public struct LedgerStatus: Hashable, Sendable {
 }
 
 /// What the owner's administration reads of a ledger, from one consistent snapshot: the summary, every member of the
-/// current roster, active and revoked, and each installation's latest replication report.
+/// current roster, active and revoked, each installation's latest replication report, and when each installation with
+/// a device credential enrolled and was first seen.
 public struct LedgerOverview: Hashable, Sendable {
     public let status: LedgerStatus
     public let members: [RosterMember]
     public let checkpoints: [LedgerCheckpoint]
+    public let sightings: [LedgerSighting]
 }
 
 /// The Core ledger over a Core database. All methods are synchronous and run short transactions; call them from a
@@ -298,13 +300,13 @@ public final class CoreLedger: Sendable {
         try storage.ledgerRead { session, _ in try status(session, roster: currentRoster(session).body) }
     }
 
-    /// The summary, the current roster's members and the replication reports, read in one transaction.
+    /// The summary, the current roster's members, the replication reports and the sightings, read in one transaction.
     public func overview() throws -> LedgerOverview {
         try storage.ledgerRead { session, _ in
             let roster = try currentRoster(session).body
             return LedgerOverview(
                 status: try status(session, roster: roster), members: roster.members,
-                checkpoints: try checkpoints(session))
+                checkpoints: try checkpoints(session), sightings: try sightings(session))
         }
     }
 
