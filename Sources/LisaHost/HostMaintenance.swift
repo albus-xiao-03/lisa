@@ -54,13 +54,22 @@ extension LisaHost {
         return report
     }
 
-    /// Writes a consistent backup with its manifest into `directory`.
+    /// Writes a consistent backup with its manifest into `directory`. A host in Core mode refuses: a restore of that
+    /// backup would rewind Core's history, so Core's dataset is backed up with ``backupCore(settings:secrets:to:now:)``
+    /// and restored by Core recovery under a new recovery epoch (R2 plan §6).
     public func backup(to directory: URL) throws -> BackupManifest {
+        guard core == nil else { throw HostError.refused(Self.coreBackupGuidance) }
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return try storage.maintenance.backup(
             to: directory, now: application.services.clock.now(), applicationVersion: settings.applicationVersion)
     }
+
+    /// Why the R1 backup refuses Core mode, and what backs a Core dataset up instead.
+    public static let coreBackupGuidance =
+        "`lisa backup` copies the data store of Lisa without Core, and this data directory is in Core mode: back up "
+        + "Core's dataset with `lisa core backup --output <directory>` while no host runs. Core signs that backup, "
+        + "and Core recovery restores it under a new recovery epoch"
 
     /// Restores a backup into a data directory that no runtime holds. The replaced database is kept beside it.
     public static func restore(backupFile: URL, dataDirectory: URL, now: Date) throws -> RestoreReport {
