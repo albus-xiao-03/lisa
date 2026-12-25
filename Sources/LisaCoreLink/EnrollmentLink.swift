@@ -1,9 +1,9 @@
-// A candidate's requests to Core's `/v2` enrollment routes (R2 plan §4.2, §4.4, §5.1, R2-DEC-20): a token-free
-// challenge, the exact signed enrollment request, and proof-bound status and cancellation of its own attempt. The
-// transport provides TLS: it presents the candidate's new client certificate and accepts only the server key that the
-// invitation pins, on every connection. No request carries a credential. The link checks each answer's status, type,
-// size and shape as `HTTPCoreLink` does; it neither signs nor verifies, and `DeviceEnrollment` verifies what Core
-// signs.
+// A candidate's requests to Core's `/v2` enrollment routes (R2 plan §4.2, §4.4, §5.1, R2-DEC-20, R2-DEC-25): a
+// token-free challenge, the exact signed enrollment request, and proof-bound status and cancellation of its own
+// attempt. The transport provides TLS: it presents the candidate's new client certificate and accepts only the server
+// key that the invitation or the introduction's transcript pins, on every connection. No request carries a
+// credential. The link checks each answer's status, type, size and shape as `HTTPCoreLink` does; it neither signs nor
+// verifies, and `DeviceEnrollment` verifies what Core signs.
 
 import Foundation
 import LisaAPIContract
@@ -39,13 +39,19 @@ public struct HTTPEnrollmentLink: Sendable {
         }
     }
 
-    /// Sends the exact bytes of a signed first-bootstrap request. Returns the exact bytes of Core's signed result,
-    /// unverified. Core never answers a first-bootstrap request as waiting for the owner, so a pending answer is
-    /// invalid here.
-    public func enroll(_ request: Data) async throws -> Data {
-        switch try decode(EnrollmentAnswer.self, try await send("/v2/enrollment", request)) {
-        case .result(let bytes): bytes
-        case .pending: throw CoreLinkError.invalidAnswer("a first-bootstrap request does not wait for the owner")
+    /// Sends the exact bytes of a signed enrollment request. Returns Core's answer, unverified: a signed result under
+    /// status 200, or under status 202 the signed pending answer of an introduction that waits for the owner. Either
+    /// under the other status is an invalid answer.
+    public func enroll(_ request: Data) async throws -> EnrollmentAnswer {
+        let response = try await send("/v2/enrollment", request, accepting: [200, 202])
+        let answer = try decode(EnrollmentAnswer.self, response)
+        switch (answer, response.status) {
+        case (.result, 200), (.pending, 202):
+            return answer
+        case (.result, _):
+            throw CoreLinkError.invalidAnswer("a result under status \(response.status)")
+        case (.pending, _):
+            throw CoreLinkError.invalidAnswer("a pending answer under status \(response.status)")
         }
     }
 
@@ -61,14 +67,14 @@ public struct HTTPEnrollmentLink: Sendable {
 
     // MARK: Requests and answers
 
-    /// Posts one canonical document and returns the answer when its status is 200; any other answer is a refusal or
-    /// an invalid answer.
-    func send(_ path: String, _ body: Data) async throws -> APIResponse {
+    /// Posts one canonical document and returns the answer when its status is one of `statuses`; any other answer is
+    /// a refusal or an invalid answer.
+    func send(_ path: String, _ body: Data, accepting statuses: Set<Int> = [200]) async throws -> APIResponse {
         let response = try await transport.send(
             APIRequest(
                 method: .post, path: path,
                 headers: ["Accept": "application/json", "Content-Type": "application/json"], body: body))
-        guard response.status == 200 else { throw refusal(response) }
+        guard statuses.contains(response.status) else { throw refusal(response) }
         return response
     }
 
