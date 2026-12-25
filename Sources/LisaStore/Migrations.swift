@@ -19,7 +19,7 @@ public struct Migration: Hashable, Sendable {
 public enum Migrations {
     public static let all: [Migration] = [
         version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
-        version11,
+        version11, version12,
     ]
 
     /// The newest schema version this build understands.
@@ -488,5 +488,67 @@ public enum Migrations {
             ) STRICT
             """,
             "ALTER TABLE ledger_member_credentials ADD COLUMN retired_ms INTEGER",
+        ])
+
+    /// The review that releases a restore's hold (R2 plan §6, §8): the owner's inventory of the other copies of the
+    /// dataset, each with the fresh challenge its fence must answer, and what settled it; the fences recorded in a
+    /// copy's own ledger, which keep that copy from ever writing again; whether the owner confirmed the inventory
+    /// complete; the owner's settlement of the deliveries and reminders a restore holds apart from its coverage; and
+    /// the restore that installed the database, whose reserved epoch its review confirms. A database restored before
+    /// this version names the restore it recorded last, which installed it: a restore records itself after every
+    /// restore its backup carried, whatever the clocks of the machines that ran them read.
+    static let version12 = Migration(
+        version: 12, summary: "R2 Core recovery review",
+        statements: [
+            """
+            CREATE TABLE ledger_restore_copies (
+                copy_id BLOB PRIMARY KEY CHECK (length(copy_id) = 16),
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                name TEXT NOT NULL,
+                challenge BLOB NOT NULL UNIQUE CHECK (length(challenge) = 32),
+                added_ms INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('open', 'attested', 'fenced')),
+                attestation TEXT,
+                attested_ms INTEGER,
+                statement_digest BLOB CHECK (statement_digest IS NULL OR length(statement_digest) = 32),
+                tail_position INTEGER CHECK (tail_position IS NULL OR tail_position >= 0),
+                tail_relation TEXT CHECK (tail_relation IS NULL OR tail_relation IN ('extends', 'prefix')),
+                settled_ms INTEGER,
+                CHECK ((attestation IS NULL) = (attested_ms IS NULL)),
+                CHECK (state != 'attested' OR attestation IS NOT NULL),
+                CHECK ((state = 'fenced') = (statement_digest IS NOT NULL)),
+                CHECK ((statement_digest IS NULL) = (tail_position IS NULL)),
+                CHECK ((statement_digest IS NULL) = (tail_relation IS NULL)),
+                CHECK ((statement_digest IS NULL) = (settled_ms IS NULL))
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_fences (
+                ordinal INTEGER PRIMARY KEY,
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                copy_id BLOB NOT NULL CHECK (length(copy_id) = 16),
+                challenge BLOB NOT NULL CHECK (length(challenge) = 32),
+                position INTEGER NOT NULL CHECK (position >= 0),
+                fenced_ms INTEGER NOT NULL,
+                consumed_ms INTEGER,
+                consumed_by BLOB CHECK (consumed_by IS NULL OR length(consumed_by) = 16),
+                UNIQUE (restore_id, copy_id),
+                CHECK ((consumed_ms IS NULL) = (consumed_by IS NULL))
+            ) STRICT
+            """,
+            "ALTER TABLE ledger_restores ADD COLUMN inventory_confirmed_ms INTEGER",
+            "ALTER TABLE ledger_restores ADD COLUMN delivery_settled_ms INTEGER",
+            """
+            ALTER TABLE ledger_restores ADD COLUMN delivery_settlement TEXT
+                CHECK (delivery_settlement IS NULL OR delivery_settlement IN ('cancel_open', 'resume_open'))
+            """,
+            """
+            ALTER TABLE ledger_identity ADD COLUMN installed_restore BLOB
+                CHECK (installed_restore IS NULL OR length(installed_restore) = 16)
+            """,
+            """
+            UPDATE ledger_identity SET installed_restore = (
+                SELECT restore_id FROM ledger_restores ORDER BY rowid DESC LIMIT 1)
+            """,
         ])
 }
