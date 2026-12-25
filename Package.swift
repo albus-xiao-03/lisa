@@ -36,6 +36,7 @@ let package = Package(
         .library(name: "LisaCoreLedger", targets: ["LisaCoreLedger"]),
         .library(name: "LisaCoreDomain", targets: ["LisaCoreDomain"]),
         .library(name: "LisaCoreAPI", targets: ["LisaCoreAPI"]),
+        .library(name: "LisaCoreLink", targets: ["LisaCoreLink"]),
         .library(name: "LisaDelivery", targets: ["LisaDelivery"]),
         .library(name: "LisaDevices", targets: ["LisaDevices"]),
         .library(name: "LisaOwnerData", targets: ["LisaOwnerData"]),
@@ -139,6 +140,10 @@ let package = Package(
         .target(
             name: "LisaCoreAPI",
             dependencies: ["LisaCoreLedger", "LisaSyncProtocol", "LisaCrypto", "LisaAPIContract", "LisaLogging"]),
+        // R2 devices' link to Core's `/v2` member API (plan §3.3, §5.1), over a transport the platform provides.
+        .target(
+            name: "LisaCoreLink",
+            dependencies: ["LisaSyncEngine", "LisaReplicaStore", "LisaSyncProtocol", "LisaAPIContract"]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
         .target(
