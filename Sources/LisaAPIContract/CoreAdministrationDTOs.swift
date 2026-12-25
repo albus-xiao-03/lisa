@@ -1,7 +1,7 @@
-// The owner's administration of Lisa Core (R2 plan §5.1, §4.5): Core's status, its enrolled devices and their
-// revocation. Only the host's owner listener serves these routes, to the local owner; devices never reach them. Errors
-// are `APIErrorBody` documents, as on every other owner route. Every answer names Core's dataset, and the network
-// server adds the generation of the listener that answered.
+// The owner's administration of Lisa Core (R2 plan §5.1, §4.5, §4.2): Core's status, its enrolled devices and their
+// revocation, and the single-use invitations that devices enroll with. Only the host's owner listener serves these
+// routes, to the local owner; devices never reach them. Errors are `APIErrorBody` documents, as on every other owner
+// route. Every answer names Core's dataset, and the network server adds the generation of the listener that answered.
 
 import Foundation
 
@@ -17,9 +17,21 @@ public enum CoreAdministrationRoutes {
     /// server has a new random generation, which it also writes to the owner endpoint file.
     public static let generationHeader = "Lisa-Listener-Generation"
 
+    /// `GET`: `CoreInvitationsDTO`. `POST` with a `CoreInvitationRequestDTO` body of at most
+    /// `maximumInvitationRequestBytes`: creates an invitation and answers `CoreInvitationCreatedDTO`, the only answer
+    /// that ever carries its owner text.
+    public static let invitations = "/admin/core/invitations"
+    /// The largest body `POST /admin/core/invitations` accepts.
+    public static let maximumInvitationRequestBytes = 1024
+
     /// `POST`, without a body: revokes `installation` and answers `CoreRevocationDTO`.
     public static func revocation(of installation: String) -> String {
         "\(devices)/\(installation)/revoke"
+    }
+
+    /// `POST`, without a body: cancels the invitation `enrollment` and answers `CoreInvitationCancellationDTO`.
+    public static func cancellation(of enrollment: String) -> String {
+        "\(invitations)/\(enrollment)/cancel"
     }
 
     /// Whether `path` is the prefix or a path under it.
@@ -61,6 +73,9 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
     public var tlsPins: [String]
     public var activeDevices: Int
     public var revokedDevices: Int
+    /// Active installations Core has not authenticated since their enrollment, which the owner reviews with
+    /// `GET /admin/core/devices`; nil from a host that does not count them.
+    public var neverSeenDevices: Int?
     public var decidedOperations: Int
     /// Operations Core holds but has not decided, such as those waiting for a dependency.
     public var waitingOperations: Int
@@ -72,7 +87,7 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
         dataset: String, epoch: String, position: Int64, epochStart: Int64, compactedThrough: Int64,
         headConfirmation: Int64, rosterVersion: Int64, signerKeyID: String, origin: String, tlsPins: [String],
         activeDevices: Int, revokedDevices: Int, decidedOperations: Int, waitingOperations: Int, securityEvents: Int,
-        admissionOpen: Bool, coverageComplete: Bool
+        admissionOpen: Bool, coverageComplete: Bool, neverSeenDevices: Int? = nil
     ) {
         self.dataset = dataset
         self.epoch = epoch
@@ -86,6 +101,7 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
         self.tlsPins = tlsPins
         self.activeDevices = activeDevices
         self.revokedDevices = revokedDevices
+        self.neverSeenDevices = neverSeenDevices
         self.decidedOperations = decidedOperations
         self.waitingOperations = waitingOperations
         self.securityEvents = securityEvents
@@ -112,11 +128,19 @@ public struct CoreDeviceDTO: Codable, Hashable, Sendable {
     public var checkpoint: Int64?
     /// When Core recorded that report.
     public var checkpointReportedAt: Date?
+    /// When Core registered the installation's device credential, at its enrollment; nil for an installation without
+    /// one, or from a host that does not report it.
+    public var enrolledAt: Date?
+    /// When Core first authenticated the installation on its listener for devices; nil when it never has, or from a
+    /// host that does not report it. An active installation never seen since its enrollment is one for the owner to
+    /// review: if it is not the owner's device, revoke it.
+    public var firstSeenAt: Date?
 
     public init(
         installation: String, device: String, deviceClass: CoreDeviceClassValue, name: String,
         status: CoreDeviceStatusValue, revokedAt: Int64?, signingKeyIDs: [String], transportLeaves: Int,
-        capabilities: [String], checkpoint: Int64?, checkpointReportedAt: Date?
+        capabilities: [String], checkpoint: Int64?, checkpointReportedAt: Date?, enrolledAt: Date? = nil,
+        firstSeenAt: Date? = nil
     ) {
         self.installation = installation
         self.device = device
@@ -129,6 +153,8 @@ public struct CoreDeviceDTO: Codable, Hashable, Sendable {
         self.capabilities = capabilities
         self.checkpoint = checkpoint
         self.checkpointReportedAt = checkpointReportedAt
+        self.enrolledAt = enrolledAt
+        self.firstSeenAt = firstSeenAt
     }
 }
 
@@ -173,5 +199,124 @@ public struct CoreRevocationDTO: Codable, Hashable, Sendable {
         self.rosterVersion = rosterVersion
         self.alreadyRevoked = alreadyRevoked
         self.agendaProblem = agendaProblem
+    }
+}
+
+/// The state of an owner invitation, named as Core's enrollment status names it.
+public enum CoreInvitationStateValue: String, Codable, Hashable, Sendable, CaseIterable {
+    /// No device enrolled with it yet, and one can until it expires.
+    case open
+    /// A device enrolled with it, and Core still holds the signed result for the device's retry.
+    case committed
+    /// A device enrolled with it, and the signed result's retention has ended.
+    case purged
+    /// The owner or the candidate cancelled it before a device enrolled.
+    case cancelled
+    /// It expired before a device enrolled.
+    case expired
+    /// Too many failed attempts invalidated it.
+    case invalidated
+}
+
+/// `POST /admin/core/invitations`: the one device an invitation is for.
+public struct CoreInvitationRequestDTO: Codable, Hashable, Sendable {
+    /// The device's name: 1–64 bytes of UTF-8 without control characters or line breaks. The device enrolls under
+    /// exactly this name.
+    public var name: String
+    public var deviceClass: CoreDeviceClassValue
+
+    public init(name: String, deviceClass: CoreDeviceClassValue) {
+        self.name = name
+        self.deviceClass = deviceClass
+    }
+
+    /// Why `name` cannot name an invited device, or nil when it can. Every listing shows the name on one line, so it
+    /// may hold no control character and no line break; the protocol bounds it to 1–64 bytes of UTF-8.
+    public static func nameProblem(_ name: String) -> String? {
+        guard !name.isEmpty, name.utf8.count <= 64 else { return "a device name is 1–64 bytes of UTF-8" }
+        let breaking: Set<Unicode.GeneralCategory> = [.control, .lineSeparator, .paragraphSeparator]
+        guard !name.unicodeScalars.contains(where: { breaking.contains($0.properties.generalCategory) }) else {
+            return "a device name has no control characters or line breaks"
+        }
+        return nil
+    }
+}
+
+/// One owner invitation. It never carries the invitation's token.
+public struct CoreInvitationDTO: Codable, Hashable, Sendable {
+    /// The invitation's enrollment ID: 22 base64url characters.
+    public var enrollment: String
+    public var name: String
+    public var deviceClass: CoreDeviceClassValue
+    /// The state when Core answered: an open invitation past its expiry reads `expired`.
+    public var state: CoreInvitationStateValue
+    public var createdAt: Date
+    public var expiresAt: Date
+    /// Failed attempts so far; the fifth invalidates the invitation.
+    public var failures: Int
+    /// For an invitation a device enrolled with: the installation and device it enrolled, and when.
+    public var installation: String?
+    public var device: String?
+    public var enrolledAt: Date?
+
+    public init(
+        enrollment: String, name: String, deviceClass: CoreDeviceClassValue, state: CoreInvitationStateValue,
+        createdAt: Date, expiresAt: Date, failures: Int, installation: String?, device: String?, enrolledAt: Date?
+    ) {
+        self.enrollment = enrollment
+        self.name = name
+        self.deviceClass = deviceClass
+        self.state = state
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+        self.failures = failures
+        self.installation = installation
+        self.device = device
+        self.enrolledAt = enrolledAt
+    }
+}
+
+/// `POST /admin/core/invitations`: the new invitation and its owner text. Core keeps only a hash of the invitation's
+/// token, so this is the only answer that ever carries the text: give it to the device once, and nothing can show it
+/// again.
+public struct CoreInvitationCreatedDTO: Codable, Hashable, Sendable {
+    public var dataset: String
+    public var invitation: CoreInvitationDTO
+    /// The `lisa-pair:4:` text the device enrolls with. It holds the invitation's single-use token, so it belongs
+    /// only on the owner's screen and the device, never in a log, a ticket or a chat.
+    public var ownerText: String
+
+    public init(dataset: String, invitation: CoreInvitationDTO, ownerText: String) {
+        self.dataset = dataset
+        self.invitation = invitation
+        self.ownerText = ownerText
+    }
+}
+
+/// `GET /admin/core/invitations`: every invitation, newest first.
+public struct CoreInvitationsDTO: Codable, Hashable, Sendable {
+    public var dataset: String
+    public var invitations: [CoreInvitationDTO]
+
+    public init(dataset: String, invitations: [CoreInvitationDTO]) {
+        self.dataset = dataset
+        self.invitations = invitations
+    }
+}
+
+/// `POST /admin/core/invitations/{enrollment}/cancel`. Cancelling closes an open invitation for good; an invitation
+/// that is no longer open stays as it was. One a device enrolled with keeps its device, which only a revocation
+/// removes.
+public struct CoreInvitationCancellationDTO: Codable, Hashable, Sendable {
+    public var dataset: String
+    /// The invitation as it stands after the request.
+    public var invitation: CoreInvitationDTO
+    /// Whether the invitation was no longer open, so that this request changed nothing.
+    public var alreadyClosed: Bool
+
+    public init(dataset: String, invitation: CoreInvitationDTO, alreadyClosed: Bool) {
+        self.dataset = dataset
+        self.invitation = invitation
+        self.alreadyClosed = alreadyClosed
     }
 }
