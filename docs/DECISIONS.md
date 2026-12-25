@@ -3761,3 +3761,358 @@ Requirement IDs are R2 requirements unless marked R1.
     The review and the confirmation follow in M3e3–M3e6.
   - R2-L29 in part: while held, the host suspends its outbound work, sources, deliveries, reminders, maintenance and
     Core's follow-ups, and closes v1 but for the health check. The new recovery epoch is reserved; M3e3 confirms it.
+
+## R2-DEC-29 — M3e3a: the review that releases a restore, in the ledger
+
+- **Origin.**
+  - Plan §6 asks the review after a restore to:
+    - "Inventory each startable copy with owner confirmation against known history";
+    - "Require enforced local restart fence under lock with a signed final journal position and tail where possible,
+      otherwise documented stop and restart prevention attested by the owner", and to "Bind proof to specific copy,
+      fresh challenge, target key verified independently, restore ID and cut". "An attestation cannot prove journal
+      completeness";
+    - "Admit a late authenticated tail only through the same fencing, lineage and quarantine checks", and "Reject
+      ambiguous forks and rollback";
+    - release a scope only on "authenticated continuity through the relevant terminal or independent proof settling
+      that particular eligibility". "A new epoch, signed recovery head, old-key possession, elapsed time, operator stop
+      or absence of reports cannot establish missing facts";
+    - "Confirm a signed head with increasing confirmation sequence, ancestors or explicit superseded heads, verified
+      roster and finite replay manifest";
+    - "Maintain §8 holds separately even after content clearance". §8 item 5 asks for "verified evidence or explicit
+      informed settlement" of possible submissions.
+  - Earlier decisions left M3e3 these obligations:
+    - R2-DEC-26: compare the lineages through the source cut when a fenced tail is imported;
+    - R2-DEC-27: release a scope only with a recorded basis, for every restore that holds one; confirm the reserved
+      epoch in the release's transaction; reopen admission only after the release; extend each scope's last verified
+      position as tails are verified; record terminal evidence, gaps and affected dependants;
+    - R2-DEC-28: release, confirm and reopen admission, and say that a running host must start again.
+  - `notes/m3e3-design.md` maps each clause and divides the step in two: M3e3a, the review in the ledger (this
+    decision), and M3e3b, the owner's offline commands (R2-DEC-30). Its last section records what changed while M3e3a
+    was implemented and tested.
+  - These choices were made on 25 December 2026. None changes the architecture or a dependency.
+    - Schema 12 adds `ledger_restore_copies` and `ledger_fences`, three columns on `ledger_restores` and
+      `ledger_identity.installed_restore`.
+    - `LisaCoreLedger` gains:
+      - `CopyID`, `CoreFenceRequest` (owner text `lisa-fence:1:`), `CoreFenceStatementBody`,
+        `SignedCoreFenceStatement` and `CoreFence`, which writes and reads statements;
+      - `CoreTailImport` and `CoreTailVerification`;
+      - the review's steps: `CoreLedger.addCopy`, `fenceRequest`, `attestCopy`, `confirmInventory`,
+        `settleDeliveries`, `fence`, `holdTail`, `releaseRestore` and `setAdmission`, and the reads
+        `recoveryReviews`, `recoveryReview(restore:)` and `fences()`, also on `CoreLedgerInspection`;
+      - `CoreRecoveryReview`, `CoreRestoreCopy`, `CoreCopyState`, `CoreTailRelation`, `CoreDeliverySettlement`,
+        `CoreCopyFence`, `CoreLedgerFence`, `CoreRecoveryRelease`, `CoreEpochConfirmation` and
+        `CoreLedgerError.fenced`.
+    - `LisaSyncProtocol` makes `OwnerTextValidation.decodeObject` and `encode` public, so that the ledger forms its
+      owner text by the rules every owner text follows.
+    - `LisaCoreAPI` answers a fenced ledger's refusal as it answers any other unavailability.
+  - `docs/SYNC-PROTOCOL.md` ("The review that releases a restore (M3e3a)") states the rules.
+- **Decided.**
+  - **The review belongs to the restored database.**
+    - Each restore's inventory, copy entries, settlement and release are rows of the database the restore holds, as
+      its coverage is (R2-DEC-27). They survive a restart and travel with every copy of the file.
+    - Each step is one transaction of that database, taken while no host runs it. M3e3b takes the data directory's
+      lock. A step records all of its effect or nothing.
+  - **An inventory for each restore.**
+    - A backup taken while Core was held carries the earlier restore, with its own cut, inventory and holds. Each
+      restore is therefore reviewed and released on its own.
+    - The owner confirms the inventory complete. Adding a copy later withdraws the confirmation and the delivery
+      settlement, which the owner gives again with the new copy in view: §6's "renewed inventory before further
+      admission".
+    - A copy's name is unique in its inventory under canonical equivalence. The transaction checks it with Swift's
+      string equality, since a database constraint compares bytes and would let "Café" with a combining accent name a
+      second copy.
+    - At most 16 copies, names of 1–64 bytes and attestations of 1–1024 bytes, each on one line, bound what the owner
+      reads and what a request carries.
+    - The inventory's steps record no security event. The review shows them. The log records what changes Core's
+      state: fences, tails, forks, releases, the confirmation and admission.
+    - Every step refuses once its restore is released: the review is closed.
+  - **An attestation releases nothing** (m3e-design decision 3). It records the owner's word that a copy is stopped
+    and cannot start, so the review shows why a copy cannot be fenced. "An attestation cannot prove journal
+    completeness", so the copy stays outstanding.
+  - **The request binds the fence to one copy entry of one restore.**
+    - The owner text `lisa-fence:1:` carries the dataset, the restore, the copy and its name, the entry's challenge,
+      the restore's cut (source epoch, position and manifest digest) and the anchor's key ID.
+    - The challenge is 32 random bytes drawn once, when the copy is added. Drawing the request again gives the same
+      text, so a lost request can be shown again without invalidating a fence made from it.
+  - **The anchor is the first signing key of the restored history, not Core's current key.**
+    - Every copy of the history holds the first key. A copy that stopped before a rotation that came before the cut
+      does not hold Core's current key: the fence, which refuses an anchor its ledger does not hold, and the tail's
+      verification, which cannot verify a backup from a key later than its signer, would both refuse it.
+    - The restore verified the restored history, the first key included, from Core's configured key (R2-DEC-28).
+    - The tail verifies from the anchor through the continuity its manifest carries. Its statement must be signed by
+      the tail's signer, the copy's current key, and the lineage comparison requires the key histories to agree. An
+      extension can therefore only be signed by Core's current key or a key it vouched for.
+    - The first draft anchored at the current key. The tests found it (`staleCopyBeforeRotation`).
+  - **The fence lives in the copy's own ledger.**
+    - It is recorded at the copy's head while no host runs the copy, so that head is the copy's final position.
+    - A fenced database never opens as a writer. A ledger opened before the fence takes no position and publishes no
+      roster or recovery head, and every step of a review refuses. Each refuses with `fenced`, naming the restore and
+      the position.
+    - The fence travels with the file, so a copy of a fenced volume stays fenced: §6's "even under a copied volume
+      identity".
+    - A fenced database can still be read, backed up, and fenced for another restore. A lost tail can therefore be
+      written again, and another review can fence the copy too.
+    - It refuses the copy that the request's restore installed. That copy is the one under review, and fencing it
+      would end its own review.
+    - It refuses a copy whose ledger lacks the anchor key, which does not share the history, and a key that is not
+      the copy's current one, with `signerUnavailable`.
+    - The same request again returns the fence. Another challenge for the same copy entry is refused, since the
+      inventory holds one request per entry.
+    - A restore of a fenced database consumes its fences, naming the restore: the restored copy is under review, not
+      the copy that was fenced. An installed tail's fences are consumed the same way.
+  - **The tail is the fenced copy's own signed backup** (m3e-design decision 4).
+    - It is a Core backup of the fenced database (R2-DEC-26), written at the copy and signed with its current key.
+    - The statement beside it binds the tail to the request. It echoes the request without the name, and adds the
+      copy's epoch, position and roster version at the fence, the time, the digest of the tail's manifest body and its
+      signer.
+    - The statement is a signed message under its own purpose, and the restored Core records its domain-separated
+      digest.
+    - A statement is written once, owner-only, and read only as a regular file of at most 16 KiB named after its tail
+      database.
+  - **Verifying a tail checks everything again, and writes nothing but a fork's record.**
+    - The statement must settle a copy that the inventory of a restore holding the database names: its dataset,
+      restore, copy, challenge, cut and anchor, with the copy not yet settled.
+    - The tail must verify as a backup from the anchor. The statement must be signed by the tail's signer and describe
+      the tail. The tail must record the statement's fence, not consumed, at its head.
+    - The lineages are compared through the shorter history's head (R2-DEC-26's obligation), by M3e1's bounded
+      lineages of decisions and rosters and by the epochs and signing keys, each key closed where the shorter history
+      closed it.
+    - A tail that holds the restored history extends it, also when it holds it exactly. One that the restored
+      history holds strictly is a prefix. Any other competes: it is refused, the security event `recovery_tail_forked`
+      is recorded, and the restore keeps holding (§6's "Reject ambiguous forks").
+  - **An equal history extends.** A copy that wrote nothing to the ledger after the cut can still hold newer state
+    that the ledger does not record, such as R1's outbox and reminders. Its tail is installed like any extension, its
+    fence consumed. Only a strictly shorter tail settles as a prefix.
+  - **An extending tail is installed with the review carried over.**
+    - The tail's database is copied as a restore copies a backup. The copy is held in one transaction, which checks
+      the statement, the fence and the relation again against the restored database, since that may have changed
+      after the verification.
+    - The restored database's records are merged so that nothing the review established is lost:
+      - a released scope stays released;
+      - the later of two verified positions stands;
+      - of two entries for one copy, the more settled stands; when both are as settled, the restored database's,
+        where the owner reviews;
+      - a consumed fence stays consumed, with the restore and time that consumed it;
+      - an inventory that both record keeps the owner's confirmation only if it names exactly the copies that the
+        confirming side named.
+    - The restored database's security events are carried from the earliest event, in the log's order, of a restore
+      the tail does not record. When the tail records them all, they start at the installing restore's event. When
+      such an event has left the log, the whole log is carried. The log keeps its 10,000 events.
+    - The copy is then closed for review as the restore closed the restored database. Credentials, open invitations
+      and introductions, results and fences that the tail adds after the cut are retired, invalidated, dropped or
+      consumed.
+    - The held scopes of the statement's restore extend to the tail's head (R2-DEC-27's obligation). The delivery
+      settlement of every restore that still holds is withdrawn, since the installed outbox and reminders are the
+      tail's, which the owner has not settled. A released restore keeps its settlement.
+    - The copy records the restored database's installing restore as its own, settles the copy entry and records
+      `recovery_tail_installed` with the statement's and the tail's digests.
+    - Holding the same copy again returns its review, so an interrupted import can repeat the step. M3e3b installs
+      the held copy in place of the restored database.
+  - **A prefix settles its copy and changes nothing else.** The tail's file is checked against its manifest again, by
+    size and digest, and the statement, the fence and the relation are checked again. Coverage stays as it was, since
+    a prefix holds nothing beyond the restored history, and `recovery_tail_settled` is recorded.
+  - **The restore that installed a database is recorded**, as `ledger_identity.installed_restore`, not inferred. A
+    backup of a held Core carries its restores, so the newest restore a database records need not be the one whose cut
+    it holds. The cut a statement names and the epoch the last release confirms are the installing restore's.
+  - **Restores are ordered as the database recorded them, never by their clocks.**
+    - Restores run on machines whose clocks need not agree. A restore of a held database's backup, run on a machine
+      whose clock is behind, has an earlier time than the restore its backup carries.
+    - The events an install carries start at the smallest event ID among the `backup_restored` events of the
+      restores the tail does not record. The log is append-only.
+    - Schema 12 names, for a database restored before it, the restore it recorded last. A restore records itself after
+      every restore its backup carried. Core's backups use SQLite's online backup, which copies pages and keeps rowids,
+      and no Core path vacuums.
+    - The newest restore is the one recorded last. The status shows it (R2-DEC-27's "newest restore" now means this),
+      the review's listing starts with it, and an owner's step that names no restore acts on the newest that still
+      holds the ledger.
+    - The first draft took all of these from the restores' times. A review found the events and the backfill; the
+      status, listing and default followed after mutations-35 (`clockSkew`, `installedBackfill`).
+  - **Release only on a complete fenced chain** (m3e-design decision 3):
+    - the owner confirmed the inventory, and it names at least one copy;
+    - every copy is fenced and its tail imported;
+    - the owner settled the restore's deliveries and reminders.
+
+    A refusal lists what is outstanding. The release records, on every scope the restore still holds, when and on
+    what basis: the number of copies, the history's head and the settlement. It records `recovery_released`. Every
+    scope is released at once, since M3e holds each scope as a whole (m3e-design decision 2).
+  - **What R2-DEC-27 left to M3e3 is recorded per copy.** The terminal evidence is each copy's statement digest, tail
+    head and relation. A gap is a copy that no fenced tail settled, listed as outstanding. The affected dependants
+    are the whole scope.
+  - **Deliveries are settled apart from coverage** (plan §8 item 5, m3e-design decision 6).
+    - Reminders and deliveries are not decided through the ledger. A copy can fire a reminder or send a delivery
+      without leaving a position, and no lineage shows it, so a complete tail settles none of them.
+    - The owner settles them for each restore. `cancel_open` cancels what is open; `resume_open` records the owner's
+      statement that no copy the restore replaced could have sent it. The settlement's effect commits in the same
+      transaction as its record. M3e3b applies it to R1's outbox and reminders.
+    - The release requires the settlement, so a host never runs with released coverage and an unsettled delivery
+      hold, and no runtime gate is needed.
+    - The notes' first draft let a complete tail settle deliveries, which lineages cannot show.
+  - **The last release confirms the installing restore's epoch in its own transaction.**
+    - Once no restore holds the ledger, coverage becomes complete. The reserved epoch starts at a newly reserved
+      position, the current roster is republished in it, and a recovery head is signed with Core's current key.
+    - Every earlier epoch not superseded before is an ancestor, since the complete chain accounts for its whole
+      history. m3e-design decision 4 foresaw marking an interim epoch superseded, but none can exist: while held,
+      nothing is published, and the tail's later epochs belong to the history it extends.
+    - The roster republished is the newest of the whole history, which the complete chain establishes, not the
+      backup's as such: "Never publish a backup roster or old enrollment result as current authority" holds.
+    - The head names the empty replay manifest: nothing remains to replay. The manifest's form has room for M3e5's
+      entries.
+    - A release whose confirmation needs a key the caller does not hold changes nothing. The other restores' reserved
+      epochs are never confirmed.
+  - **Admission stays closed after the release.** The owner opens it only once no restore holds the ledger and
+    coverage is complete, and may close it at any time (R2-DEC-21). Each change records a security event.
+  - **Identity review moves to M3e5.** Retired credentials can only be replaced through a device's recovery route,
+    which M3e5 adds. Reviewing identities before that route exists would record decisions nothing can act on. A
+    complete chain settles identity coverage itself.
+- **Rejected.**
+  - An anchor at Core's current key: a copy that stopped before a rotation could never be fenced or verified.
+  - Releasing on anything short of a complete fenced chain: an attestation, an unconfirmed inventory, elapsed time
+    or the restore's own state establishes no missing history.
+  - Letting a complete tail, or the release itself, settle deliveries.
+  - Ordering restores by their times.
+  - Settling an equal tail as a prefix: the copy's state outside the ledger would be lost.
+  - A database constraint for unique names.
+  - Superseding earlier epochs at the confirmation. Their history is accounted for, and superseding them would make
+    devices repeat lookups for decisions that stand (R2-DEC-10, R2-DEC-11).
+  - Identity review in M3e3, as above.
+- **Recorded limitations.**
+  - No production path runs the review yet. The owner's commands, the staged install with its record, the delivery
+    settlement's effect on R1's outbox and reminders and the host's guidance for a fenced copy are M3e3b's. The tests
+    run every step at the ledger level, over real databases.
+  - A restore with a copy that cannot be fenced stays held: an attested copy, a destroyed one, or a lost Core whose
+    history after the cut no copy holds. The owner's disposition of a gap that can never close is not in M3e
+    (m3e-design decision 5), and device-held evidence is M3e5's.
+  - A competing tail leaves its copy outstanding, and so its restore held. Resolving a fork needs an owner's
+    disposition, which M3e does not provide.
+  - A copy that stopped before a rotation signs its statement with the key it held, which Core has since retired. Its
+    prefix settlement is only as sound as that key: whoever holds the retired key and the request could settle the
+    copy as a prefix. An extension needs Core's current key.
+  - Credentials stay retired after the release until M3e5's recovery routes, so devices enroll again meanwhile.
+  - Everything ran on Linux. No Apple platform built or ran the review, and `CoreFence`'s statement files, written
+    and read through Foundation's file APIs, were tested only with Linux's Foundation.
+- **Obligations on later milestones.**
+  - M3e3b:
+    - the owner's commands, `lisa core recovery`, `lisa core fence` and `lisa core admission`, run offline under the
+      data directory's lock;
+    - the staged install of a held tail with its record and resumption, reusing the restore's files;
+    - the delivery settlement applied to R1's outbox and reminders;
+    - the host's refusal of a fenced copy, with guidance;
+    - saying that a running host must start again to leave evidence-only mode (R2-DEC-28).
+  - M3e5: identity review, the devices' recovery routes, device-held evidence and the replay manifest's entries.
+  - Later: the owner's disposition of gaps and forks that can never close.
+  - M3h: harness cases and matrix rows for the review.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data. The
+  tests ran every step of the review at the ledger level, over databases the production ledger wrote: Core worlds,
+  their backups and the copies' tails, written by `CoreBackup`; restored copies held by `CoreLedger.holdRestored`
+  (M3e2a); and requests and statements written by `CoreFence`. No production path runs the review yet (M3e3b). No
+  Apple platform, physical device or external network took part.
+  - Writing the tests found three faults of the first draft, fixed before the tests first built:
+    - the anchor at Core's current key, with which no copy older than a rotation could be fenced
+      (`staleCopyBeforeRotation`);
+    - a ledger opened before its fence could still write: a position, a roster and a head now check the fence;
+    - an install carried the security events from the installing restore's, losing an earlier restore's
+      (`twoRestores`).
+  - The sources built without warnings once a missing import was added (logs 1694, 1695), and lint was clean once
+    four long lines were wrapped (logs 1696, 1697). The changes made while the tests were written each built without
+    warnings (logs 1698, 1700, 1701, 1704, 1707), lint was clean (log 1702) and again once a line was broken (logs
+    1705, 1706), and the R1 suite passed twice, 376 tests in 66 suites (logs 1699, 1703).
+  - `review-tests-01/` did not build: its support called a throwing function inside a search without `try`
+    (log 1708).
+  - `review-tests-02/` (logs 1710–1711) reads the ledger's signer before the search: 27 tests in 5 suites, built
+    without warnings. One failed by a fault of the test: `staleCopyBeforeRotation` read the member's policy from the
+    rotated key, which the trust update's continuity does not start at.
+  - `review-tests-03/` (logs 1713–1714) reads it from the first key: 27 tests in 5 suites passed, built without
+    warnings.
+  - A review then found that restores were ordered by their clocks. The events an install carries and schema 12's
+    backfill now follow the order of record (builds 1716 and 1718 without warnings, lint clean in logs 1717 and
+    1719). `review-tests-04/` (logs 1721–1722) adds `clockSkew`, `releasedScopeStays`, `checksAgainOnImport`, a
+    fenced ledger's refusal of an admission and of a descriptor change, and the later position and the tied
+    attestations of merged inventories: 30 tests in 5 suites passed, built without warnings.
+  - Mutation checks: `mutations-35/`, 111 mutations against `review-tests-04/` (logs 1723–1833, driver log 1834).
+    They cover:
+    - what a review lists as outstanding, and the inventory (18);
+    - the fence of a copy, and the fence checks of a writer's open, a position and a roster (13);
+    - the statement's target and the tail's fence (7);
+    - holding a tail (14) and settling a prefix (4);
+    - the records (6) and the events (3) an install carries;
+    - release and confirmation (9), admission (3), and the fence checks of the review's other steps (8);
+    - what a restore of a fenced database records (2);
+    - the statement's signature and what it describes, the tail's fence, a fork's record and a prefix's settlement
+      (12);
+    - the request's and the statement's fields and the statement's file (12).
+
+    Each ran the tests that check the path it changed, and 100 failed one. The 11 that survived ran against the whole
+    suite (`mutations-36/`, logs 1836–1846, driver log 1847, log 1835 the dry check) and survived it too. No test
+    had:
+    - fenced a restored database under review and then attested a copy, settled a prefix or held a tail;
+    - kept a released restore's settlement through a later install, or carried a fence the restored side consumed;
+    - lost a restore's event from the log;
+    - forged a statement that names a signer other than the tail's, or written one for such a body;
+    - changed a tail and kept its size;
+    - given the request a 31- or 33-byte challenge.
+
+    One, p03, is equivalent: a prefix's settlement checks the tail's fence again, but it reads the tail in
+    rollback-journal mode, so SQLite reads exactly the file whose size and digest it checked first, and the fence
+    there is the one the verification read.
+  - The status, the listing and the default restore of the owner's steps were then ordered by record too (build
+    1849 without warnings, lint clean in log 1850). `review-tests-05/` (logs 1851–1852) adds a test for each of the
+    other ten, and changes `clockSkew`'s expectation of the newest restore for that intended change: 35 tests in 5
+    suites passed, built without warnings. `review-tests-06/` (logs 1854–1855) adds `installedBackfill`, schema 12's
+    backfill over a database taken back to schema 11, which no test had run: 36 tests in 5 suites passed, built
+    without warnings.
+  - `mutations-37/` ran the ten again, against the tests that now check them, and three of the order of restores:
+    the newest restore that holds the ledger, the listing and schema 12's backfill (logs 1858–1870, driver log 1871,
+    log 1857 the dry check). Twelve failed a test. t06, which drops the comparison of the statement's signer with the
+    tail's, survived its tests and the whole of `review-tests-06/` (`mutations-38/`, log 1873, driver log 1874, log
+    1872 the dry check). It is equivalent: the statement verifies only under the tail's last key, a signed message
+    refuses a body that names another key, and a backup verifies only when its last key is its signer.
+  - Each of the 136 mutation logs records its file restored with the digest it had before the run
+    (`mutations-35/sources.txt`, `mutations-37/sources.txt`), and none reports a full disk. After the last run, every
+    source matched its digest from before `mutations-37/`.
+
+    Left unmutated as equivalent or unreachable:
+    - the fence check of a head, which the roster's precedes on every path;
+    - the hold's second check of the relation and of the tail's head, which the fence's position and the
+      statement's already bind;
+    - the tail fence's challenge, which the statement's target binds to the inventory;
+    - the statement file's type and size checks, whose refusal a failed parse gives in the same kind;
+    - the hold's log check, as with the restore's in mutations-34;
+    - the epoch's start, moved into `startEpoch`, which M3e2's tests cover.
+  - To keep room, the build output of superseded and completed copies was removed (logs 1709, 1712, 1715, 1720,
+    1848, 1853, 1856), and the regression removed each suite's after its run (logs 1918 and 1932). Sources, run
+    artifacts and logs stay.
+  - Rebuilt on the final source (`regression-m3e3a/run.sh`, logs 1875–1918, driver log 1919):
+    - lint was clean (log 1875), the build had no warnings (log 1876), and the R1 suite passed, 376 tests in 66
+      suites (log 1877);
+    - the harness gave 28 PASS, with its case list unchanged (logs 1878–1879, `harness-22/`);
+    - thirteen of the latest copies of the M3 scratch suites built without warnings and passed: `review-tests-06/`
+      (36 tests), `host-core-tests-04/` (35), `core-backup-tests-06/` (45), `introduction-client-tests-06/` (34),
+      `introduction-routes-tests-03/` (17), `enrollment-client-tests-08/` (40), `core-invitations-tests-08/` (20),
+      `enrollment-routes-tests-02/` (14), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33),
+      `tls-tests-02/` (6), `link-tests-10/` (19) and `core-admin-tests-08/` (35);
+    - six failed as M3e3a's intended changes make them:
+      - four switch over every case of `CoreLedgerError`, which gains `fenced`, and no longer compiled:
+        `introduction-tests-06/`, `enrollment-tests-07/`, `ledger-tests-05/` and `router-tests-04/` (logs 1894,
+        1896, 1904 and 1906);
+      - two expected schema 11 in their tests alone: `restore-tests-03/` for its restore of a backup that the M3e1
+        build wrote at schema 10 (log 1883), and `held-tests-04/` for its hold of that backup and for the schema its
+        hold's test names when it lists the tables a hold writes (log 1885);
+    - the next copy of each of the six changes only that, as its `Package.swift` records, and all six built without
+      warnings and passed (`regression-m3e3a/copies.sh`, logs 1920–1932, driver log 1933): `restore-tests-04/` (33
+      tests), `held-tests-05/` (19), `introduction-tests-07/` (54), `enrollment-tests-08/` (29), `ledger-tests-06/`
+      (41) and `router-tests-05/` (18);
+    - `Package.resolved` had the same digest before and after each part.
+- **Requirements:**
+  - CORE-06 in part:
+    - each restore's copies are inventoried by the owner and fenced in their own ledgers by a request bound to the
+      copy, its fresh challenge, the restore, its cut and the history's first key;
+    - a fenced copy's signed tail is verified against the restored history: installed with the review carried over
+      when it extends it, settled when it is a prefix, refused and recorded when it competes;
+    - a restore is released only on a complete fenced chain and the owner's settlement of its deliveries, and the
+      last release confirms the reserved epoch with a signed recovery head; admission stays closed until the owner
+      opens it.
+
+    The owner's commands follow in M3e3b, and identity review and the devices' recovery routes in M3e5.
+  - R2-L29 in part: the restore's new recovery epoch is confirmed in the last release's transaction, and deliveries
+    and reminders stay held until the owner settles them for each restore. M3e3b applies the settlement to R1's
+    outbox and reminders.
