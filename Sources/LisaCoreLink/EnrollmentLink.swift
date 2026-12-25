@@ -39,11 +39,13 @@ public struct HTTPEnrollmentLink: Sendable {
         }
     }
 
-    /// Sends the exact bytes of a signed enrollment request. Returns the exact bytes of Core's signed result,
-    /// unverified.
+    /// Sends the exact bytes of a signed first-bootstrap request. Returns the exact bytes of Core's signed result,
+    /// unverified. Core never answers a first-bootstrap request as waiting for the owner, so a pending answer is
+    /// invalid here.
     public func enroll(_ request: Data) async throws -> Data {
         switch try decode(EnrollmentAnswer.self, try await send("/v2/enrollment", request)) {
         case .result(let bytes): bytes
+        case .pending: throw CoreLinkError.invalidAnswer("a first-bootstrap request does not wait for the owner")
         }
     }
 
