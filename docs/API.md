@@ -125,6 +125,19 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - When a device's change is decided, Core's agenda follows it as R1 follows its own changes: notifications, reminders and the plan.
   - `lisa serve` applies this work right after the submission. `lisa run-once` and the Mac app's embedded host apply it in each runtime cycle.
   - The work is recorded with the decision, so work that a crash or a stop interrupts is done by the next run.
+- **Core's administration.** `lisa core` uses these routes (`docs/OPERATIONS.md`).
+  - Only the owner listener serves them, to the owner with the credential of the run, as for v1. In Core mode the device listener answers them with `426`, as it answers v1.
+  - `GET /admin/core/status` reports Core's dataset, epoch, history positions, roster version and signer key ID. It also reports the origin devices use, the published TLS pins (base64 SHA-256 digests), the device, operation and security-event counts, and whether admission is open and coverage complete. It carries no owner content.
+  - `GET /admin/core/devices` lists every installation of the current roster, active or revoked. Each entry has its device class, name, signing key IDs, transport leaf count and capabilities. It also has its latest checkpoint report of the current epoch, as a position and when Core recorded it. The list carries Core's head position, so a device's lag can be read.
+  - `POST /admin/core/devices/{installation}/revoke` takes no body. It revokes the installation for good. The answer gives the position from which its authority ends and the roster version that publishes the revocation.
+    - An installation already revoked answers `alreadyRevoked: true` and changes nothing. Of requests that revoke one installation at once, exactly one answers `alreadyRevoked: false`.
+    - Before answering, the host applies the agenda work that the revocation released. If it could not, `agendaProblem` says why; the revocation stands, and the next cycle tries again.
+  - Every answer carries `Lisa-Listener-Generation`, a random value for this start of the server, which `lisa serve` also writes to its owner endpoint file. Every document names its dataset.
+  - Errors are v1 error documents:
+    - `401` without the credential of the run;
+    - `400` for a request body, or for a malformed installation ID (field `installation`);
+    - `404` for an installation that is not enrolled, or for any other route under `/admin/core`;
+    - `404` with "does not run Lisa Core" on a host without Core mode, after the credential is checked.
 
 ## Routes
 
