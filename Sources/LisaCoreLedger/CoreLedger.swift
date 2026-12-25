@@ -145,6 +145,10 @@ public struct LedgerStatus: Hashable, Sendable {
     public let compactedThrough: Int64
     public let rosterVersion: Int64
     public let signerKeyID: KeyID
+    /// The HTTPS origin devices reach Core at, as the roster publishes it.
+    public let origin: String
+    /// The SHA-256 digests of the TLS keys devices may pin, as the roster publishes them.
+    public let tlsPins: [Data]
     public let activeMembers: Int
     public let revokedMembers: Int
     public let decided: Int
@@ -152,6 +156,14 @@ public struct LedgerStatus: Hashable, Sendable {
     public let securityEvents: Int
     public let admissionOpen: Bool
     public let coverageComplete: Bool
+}
+
+/// What the owner's administration reads of a ledger, from one consistent snapshot: the summary, every member of the
+/// current roster, active and revoked, and each installation's latest replication report.
+public struct LedgerOverview: Hashable, Sendable {
+    public let status: LedgerStatus
+    public let members: [RosterMember]
+    public let checkpoints: [LedgerCheckpoint]
 }
 
 /// The Core ledger over a Core database. All methods are synchronous and run short transactions; call them from a
@@ -174,6 +186,14 @@ public final class CoreLedger: Sendable {
         self.settings = settings
         keys = Mutex([KeyID(signer.publicKey): signer])
         self.effects = effects
+    }
+
+    /// A ledger for reading only: it holds no signing key, so it cannot sign anything, and it starts no writer.
+    init(readingFrom storage: LisaStorage, settings: CoreLedgerSettings) {
+        self.storage = storage
+        self.settings = settings
+        keys = Mutex([:])
+        effects = NoDomainEffects()
     }
 
     /// Creates a new dataset's ledger in an empty Core database: the genesis epoch, Core's first signing key valid
@@ -256,22 +276,33 @@ public final class CoreLedger: Sendable {
     // MARK: Status
 
     public func status() throws -> LedgerStatus {
+        try storage.ledgerRead { session, _ in try status(session, roster: currentRoster(session).body) }
+    }
+
+    /// The summary, the current roster's members and the replication reports, read in one transaction.
+    public func overview() throws -> LedgerOverview {
         try storage.ledgerRead { session, _ in
-            let identity = try identity(session)
             let roster = try currentRoster(session).body
-            func count(_ sql: String) throws -> Int { Int(try session.query(sql).first?.first?.integer ?? 0) }
-            return LedgerStatus(
-                dataset: identity.dataset, epoch: identity.epoch, headConfirmation: identity.headConfirmation,
-                position: identity.position, epochStart: identity.epochStart,
-                compactedThrough: identity.compactedThrough, rosterVersion: identity.rosterVersion,
-                signerKeyID: roster.signerKeyID,
-                activeMembers: roster.members.filter { $0.status == .active }.count,
-                revokedMembers: roster.members.filter { $0.status == .revoked }.count,
-                decided: try count("SELECT COUNT(*) FROM ledger_operations WHERE state = 'decided'"),
-                waiting: try count("SELECT COUNT(*) FROM ledger_operations WHERE state != 'decided'"),
-                securityEvents: try count("SELECT COUNT(*) FROM ledger_security_events"),
-                admissionOpen: identity.admissionOpen, coverageComplete: identity.coverageComplete)
+            return LedgerOverview(
+                status: try status(session, roster: roster), members: roster.members,
+                checkpoints: try checkpoints(session))
         }
+    }
+
+    func status(_ session: SQLiteSession, roster: RosterBody) throws -> LedgerStatus {
+        let identity = try identity(session)
+        func count(_ sql: String) throws -> Int { Int(try session.query(sql).first?.first?.integer ?? 0) }
+        return LedgerStatus(
+            dataset: identity.dataset, epoch: identity.epoch, headConfirmation: identity.headConfirmation,
+            position: identity.position, epochStart: identity.epochStart,
+            compactedThrough: identity.compactedThrough, rosterVersion: identity.rosterVersion,
+            signerKeyID: roster.signerKeyID, origin: identity.origin, tlsPins: identity.tlsPins,
+            activeMembers: roster.members.filter { $0.status == .active }.count,
+            revokedMembers: roster.members.filter { $0.status == .revoked }.count,
+            decided: try count("SELECT COUNT(*) FROM ledger_operations WHERE state = 'decided'"),
+            waiting: try count("SELECT COUNT(*) FROM ledger_operations WHERE state != 'decided'"),
+            securityEvents: try count("SELECT COUNT(*) FROM ledger_security_events"),
+            admissionOpen: identity.admissionOpen, coverageComplete: identity.coverageComplete)
     }
 }
 
