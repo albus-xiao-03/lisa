@@ -13,7 +13,8 @@
 > ("First-bootstrap enrollment at Core (M3d1)" and "Enrollment routes (M3d2)" below), and the owner creates and
 > cancels invitations and reviews devices never seen ("Owner enrollment administration (M3d3)" below). A device enrolls
 > with Lisa's own portable client ("Device enrollment client (M3d4)" below); its Apple adapters arrive in M5, and the
-> nearby transport in M6.
+> nearby transport in M6. Core's ledger also admits a device that a member introduced, at once under the owner's
+> delegation or once the owner approves ("Introductions at Core (M3d5a)" below); their routes and clients follow.
 > Until then, a feature name in this document is vocabulary, not a running service. The governing texts are
 > `specs/R2.md`, `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
 
@@ -44,6 +45,9 @@ argument.
 - Nesting depth is at most 32. Each message also bounds total bytes, string bytes, array elements and object fields.
 - A decoder refuses unknown fields, missing fields and wrong types. It also requires that re-encoding the decoded
   message reproduces the input exactly. A message therefore has exactly one byte form.
+- A tagged document, whose `kind` selects its fields, checks the fields that any of its kinds may carry in sorted
+  order. A document that both lacks its kind's field and carries another kind's field therefore always receives the
+  same code.
 
 **Values.**
 - Binary values are unpadded base64url with zero trailing bits.
@@ -191,9 +195,11 @@ Field lists are exact. Fields marked `?` are optional and present only when mean
 | Greeting | Member | dataset, exporter, features, key_id, protocol, receiver, receiver_nonce, receiver_trust, role, sender, sender_nonce, sender_trust, sent_ms |
 | Bootstrap challenge | Core | challenge, dataset, enrollment_id, expires_ms, key_id, nonce |
 | Enrollment request | Enrolling device | attempt, certificate_sha256, class, credential_verifier, dataset, export_key, incarnation, installation, issuer, leaf_pin, mode, name, proof, requested_ms, signing_key, transport_key, ca_digest? |
-| Enrollment proof | — | kind `bootstrap` {challenge, token}, or kind `introduction` {display_confirmation, introduction, scanner_confirmation} |
+| Enrollment proof | — | kind `bootstrap` {challenge, token}, or kind `introduction` {display_confirmation, introduction, scanner_confirmation, transcript} |
 | Enrollment result | Core | attempt, capabilities, certificate_sha256, dataset, device, epoch, export_key_id, installation, issued_ms, key_id, request_digest, roster_digest, roster_version, signing_key_id, transport_key_id |
 | Enrollment pending | Core | attempt, dataset, deadline_ms, epoch, issued_ms, key_id, pending_version, request_digest, state (`waiting_for_owner_approval`) |
+| Enrollment answer | — | kind `result` {result}, or kind `pending` {pending} |
+| Enrollment status | — | state (`open`, `waiting_for_owner_approval`, `committed`, `purged`, `rejected`, `cancelled`, `expired`, `invalidated`), deadline_ms? (exactly while `open`, `waiting_for_owner_approval` or `committed`) |
 | Enrollment query | Enrolling device | attempt, challenge, key_id, query, request_digest |
 | Pairing frame (`lisa-frame:1:`) | — | challenge, ephemeral_key_sha256, expires_ms, frame, purpose, role, session, v |
 | Pairing party | — | agreement_key, class, contribution, export_key, name, nonce, role, signing_key, transport_key |
@@ -779,9 +785,10 @@ R2-DEC-18 records why each rule below was chosen.
 ### First-bootstrap enrollment at Core (M3d1)
 
 `LedgerEnrollment.swift` admits a device that holds the owner's single-use invitation (plan §4.2, §4.4). The next
-sections give its routes (M3d2) and the owner's administration (M3d3). Introductions (M3d5), X.509 policy and the `ca`
-mode (P-08) are not here: Core binds the key and the exact certificate digest of the TLS client certificate that the
-candidate's connection presented. R2-DEC-19 records why each rule below was chosen.
+sections give its routes (M3d2) and the owner's administration (M3d3); introductions follow their own rules
+("Introductions at Core (M3d5a)"). X.509 policy and the `ca` mode (P-08) are not here: Core binds the key and the exact
+certificate digest of the TLS client certificate that the candidate's connection presented. R2-DEC-19 records why each
+rule below was chosen.
 
 - **Invitations.** The owner creates one per device.
   - It names Core's origin, its first published TLS pin (mode `pin`), Core's current signing key and the dataset. It
@@ -798,9 +805,11 @@ candidate's connection presented. R2-DEC-19 records why each rule below was chos
     because the candidate sends its one request again, byte for byte, within that window.
   - A `query` challenge lives two minutes.
   - At most four unused, live challenges per attempt and purpose (`throttled`). An unknown attempt is `forbidden`.
+  - An introduction's attempt is its pairing session. Core issues only `query` challenges for it, and only once it
+    holds a request for the introduction.
 - **A request is checked in this order.**
-  1. It must decode as canonical control JSON and verify with the signing key its body names. A proof other than a
-     bootstrap proof is `unsupported_feature`. Nothing is recorded.
+  1. It must decode as canonical control JSON and verify with the signing key its body names; otherwise nothing is
+     recorded. A request whose proof is an introduction is admitted by the rules of "Introductions at Core (M3d5a)".
   2. The invitation must exist (`forbidden`). For a consumed invitation, the identical request receives the stored
      result; see the next rule. Different bytes are a `conflict`. A cancelled or invalidated invitation is
      `forbidden`, an expired one `expired`. None of these counts as a failure.
@@ -874,7 +883,7 @@ each request carries its own proof. R2-DEC-20 records why each rule below was ch
 | Route | Method | Body | Answer |
 |---|---|---|---|
 | `/v2/challenges` | POST | 1 KiB: `challenge_request` | `challenge_answer`: the signed `bootstrap_challenge` |
-| `/v2/enrollment` | POST | 64 KiB: the signed `enrollment_request` | `enrollment_answer`: the signed `enrollment_result` |
+| `/v2/enrollment` | POST | 64 KiB: the signed `enrollment_request` | `enrollment_answer`: the signed `enrollment_result`, or the signed `enrollment_pending` of an introduction that waits for the owner |
 | `/v2/enrollment/status` | POST | 4 KiB: a signed `enrollment_query` of kind `status` | `enrollment_status` |
 | `/v2/enrollment/cancel` | POST | 4 KiB: a signed `enrollment_query` of kind `cancel` | `enrollment_status` |
 
@@ -966,7 +975,9 @@ why each rule below was chosen.
   - Any other refusal with `retry` `later`, such as closed admission, waits (`coreBusy`) with Core's `Retry-After`.
     The rest close the attempt as `refused` with the code. A new attempt may start from the owner text while the
     invitation lasts.
-  - An answer whose status does not match its document is unusable (`outcomeUnknown`).
+  - An answer whose status does not match its document is unusable (`outcomeUnknown`). So are a `pending` answer and
+    the states `waiting_for_owner_approval` and `rejected`, which only an introduction has: the attempt waits, and a
+    cancellation keeps waiting for Core's answer.
 - **The result.** It must decode within 64 KiB and bind the stored request and the dataset. One signed by the saved
   issuer is verified and staged (`committed`) at once. One signed by a later Core key, after a rotation, is verified
   against the trust that the next step establishes.
@@ -1001,7 +1012,100 @@ why each rule below was chosen.
 - **Turns.** Calls on one `DeviceEnrollment` take turns; a call while another runs is refused as `busy`. A new
   instance over the same store continues where the last one stopped.
 - **Not yet.** The Apple adapters arrive in M5: Keychain items, and URLSession with the client identity and the pin
-  evaluation. Introductions arrive in M3d5, and an owner CA with P-08.
+  evaluation. The candidate's and the presenter's clients for introductions arrive in M3d5c, and an owner CA with
+  P-08.
+
+### Introductions at Core (M3d5a)
+
+`LedgerIntroductions.swift` admits a candidate that an existing member introduced through Dynamic Picture pairing
+(plan §4.3, §4.4, §5.1). Core consumes the introduction at once when the owner delegated introduction to its
+presenter, and otherwise keeps the exact request waiting for the owner's separate decision. Their routes, the owner's
+commands and the presenter's withdrawal route arrive in M3d5b, the clients in M3d5c. As for first bootstrap, Core
+binds the key and the exact certificate digest of the candidate's TLS client certificate, and parses no X.509 (P-08).
+R2-DEC-23 records why each rule below was chosen.
+
+- **Attempts.** An attempt is named by its presenter and its pairing session (`ledger_introductions`, schema 10); the
+  request's `attempt` is the session. A row appears at the first submission of an authentic introduction, or at its
+  presenter's withdrawal, and is never deleted. While the attempt waits for the owner it keeps the exact request
+  (public keys, the transcript, signatures and the credential verifier, and no bearer secret), Core's signed
+  `enrollment_pending` and the end of the submitting connection's certificate. Every other state drops them.
+- **The proof** carries the presenter's signed introduction, the pairing transcript and both parties' confirmations.
+  The transcript travels in the request, since Core takes part in no pairing.
+- **A request is checked in this order.**
+  1. As for first bootstrap, it must decode and verify with the signing key its body names.
+  2. A request whose digest is the one the attempt holds recovers the attempt: the pending answer while it waits, the
+     result until its purge (then `enrollment_response_purged`), or the refusal that closed it. This holds after the
+     deadline, after a rotation of Core's key, after a restart and over a connection with another client certificate.
+  3. The introduction must be authentic against Core's current trust: the dataset and epoch (`dataset_mismatch`,
+     `epoch_mismatch`); both roles confirmed this exact transcript; the introduction names the transcript's session,
+     digest and candidate (`binding_mismatch`); the presenter is an active member (`not_a_member`, `revoked`) that
+     signed with its current key, the transcript's presenter key (`unknown_key`); now is before `expires_ms`
+     (`expired`); the signature verifies (`invalid_signature`). Its `confirmed_ms` may be at most five minutes ahead
+     of Core's clock (`invalid_value`). A request that fails this creates nothing and counts nowhere; Core records only
+     the security event `introduction_refused` with the request's digest.
+  4. An attempt that holds a request refuses different bytes as a `conflict`. A rejected, cancelled or invalidated
+     attempt is `forbidden`, an expired one `expired`. A new attempt counts against its presenter: at most eight
+     attempts created within ten minutes, an introduction's longest lifetime (`throttled`). None of these counts as a
+     failure.
+  5. The bindings, each counted against the attempt:
+     - the presenter's transport key in the transcript is one of its bound TLS leaves, unexpired;
+     - the request's attempt is the pairing session; its dataset is Core's (`dataset_mismatch`);
+     - its issuer is the transcript's Core key and in Core's key history;
+     - the transcript names Core's origin, and both the transcript and the request use `pin` mode without a CA digest;
+       the request's pin is among the transcript's and Core's pins;
+     - the request names the transcript's candidate: its name, class and the three keys;
+     - the connection's client certificate, as for first bootstrap (`binding_mismatch`, `expired`, `invalid_value`).
+
+     The first failure creates the attempt, open, with the introduction's name and class. Each adds one failure,
+     keeps the earliest deadline of the attempt's introductions, records `introduction_attempt_failed` with the
+     presenter and the request's digest, and commits. The fifth invalidates the attempt.
+  6. Admission must be open; closed admission is not a failure.
+  7. When the introduction names the dataset's current policy version (`delegation_policy`) and its presenter holds the
+     capability `introduce`, one transaction consumes it as for first bootstrap: a full roster (`forbidden`) and
+     identities in use (`identity_conflict`) refuse without counting; otherwise the device is admitted without
+     capabilities, the attempt is recorded consumed and delegated, and the answer is the result.
+  8. Otherwise the identities must be unused (`identity_conflict`, not counted). Core signs an `enrollment_pending`
+     with the request's digest, the attempt, dataset, epoch, pending version 1, the deadline and the time, records the
+     attempt as waiting with the exact request, and answers `pending`. It grants nothing.
+- **The deadline** is the earliest expiry of the attempt's introductions: at most ten minutes after a confirmation that
+  is at most five minutes ahead of Core's clock.
+- **The owner's decision** names the presenter, the session, the pending version and the request's digest.
+  - Core holds no such attempt: an invalid request. An attempt that no longer waits, or holds another version or
+    request: `conflict`.
+  - Approval runs every check again against Core's state now, in the transaction that consumes: authenticity, with
+    the epoch and the presenter's eligibility and current key; every binding, with Core's pins and origin; the
+    certificate; and the identities. A check that fails closes the attempt as `invalidated`, records
+    `introduction_approval_refused`, and commits before the refusal. A full roster or closed admission refuses the
+    approval and leaves the attempt waiting. The delegation the introduction claimed does not matter to an approval.
+  - Approval consumes the attempt as for first bootstrap, not delegated. Rejection closes it as `rejected`.
+- **Delegation.** Owner administration grants or withdraws `introduce` for an active member
+  (`setIntroductionDelegation`). Each change advances the dataset's policy version and publishes a roster, so that an
+  introduction signed under an earlier policy waits for the owner. A request that changes nothing publishes nothing.
+  An unknown installation is refused, and so is a grant to a revoked one; a revocation drops every capability.
+- **Revocation** of the presenter invalidates its open and waiting attempts in the same transaction.
+- **The presenter's withdrawal** (`withdrawIntroduction`), by an active member for its own introduction:
+  - an open or waiting attempt becomes `cancelled`; a consumed one stays committed, and only a revocation removes its
+    device;
+  - when Core holds no attempt yet, it records one as `cancelled`, counted against the presenter like a new attempt,
+    so that the introduction is refused if it arrives later.
+- **The candidate's queries.**
+  - Core issues query challenges for a session only once it holds a request for it, and never bootstrap ones.
+  - A query spends its challenge as for first bootstrap. It must name the digest of a request Core holds for the
+    session (`binding_mismatch`), which also tells apart two presenters' attempts with one session, and verify with
+    that request's signing key.
+  - `cancel` cancels an attempt that waits for the owner. A consumed attempt stays committed.
+  - The status reads `waiting_for_owner_approval` with the deadline, `committed` with the purge time, or `rejected`,
+    `cancelled`, `expired`, `invalidated` or `purged`.
+  - Before Core holds its request, the candidate cannot cancel; the presenter's withdrawal covers that time.
+- **Time.** `expireEnrollments` also expires open and waiting attempts past their deadline, dropping the request,
+  the pending answer and the certificate's end, and purges results seven days after consumption. The owner's list
+  reads an attempt past its deadline as `expired` before that is recorded.
+- **Concurrency.** Each operation is one write transaction of the ledger. Of different valid requests for one
+  introduction, exactly one is recorded; identical requests all receive the one answer. An approval racing a
+  revocation, a cancellation or a rejection, and a delegated request racing a withdrawal or a revocation, leave one
+  consistent outcome.
+- **Not yet.** The routes and the owner's commands (M3d5b); the clients (M3d5c); invalidating open and waiting
+  attempts when a backup is restored (M3e). An approval already refuses an introduction from an earlier epoch.
 
 ## Verification
 
@@ -1060,6 +1164,19 @@ why each rule below was chosen.
       `lisa core invite` printed, and `lisa core devices` then lists it active and seen, its invitation used without a
       failure. Neither the data directory, the server's output nor the device's records hold the owner text or its
       token;
+  - 51 tests of introductions in the ledger (M3d5a), with pairings built from the production pairing types:
+    - consumption under delegation and waiting for the owner, with either party as the presenter;
+    - identical retries, after the deadline, a rotation of Core's key and reopening, until the purge;
+    - authenticity failures that create nothing, and each binding failure with its count, its code and the earliest
+      deadline;
+    - the presenter's leaves, the uncounted refusals and the presenter's quota at the end of its window;
+    - the owner's decisions and every recheck at approval, including a new epoch, a capacity that leaves the attempt
+      waiting and the deadline's boundary;
+    - revocation, withdrawal before and after arrival, and delegation;
+    - the candidate's queries, also for a session without a request;
+    - restart, expiry, listing and the schema's invariants;
+    - races of an approval with a revocation, a cancellation or a rejection, of different and of identical requests,
+      and of a delegated request with a withdrawal or a revocation;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
