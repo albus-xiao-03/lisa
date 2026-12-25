@@ -44,4 +44,10 @@ public struct CoreLedgerInspection: CoreLedgerReading {
     public func introductions(nowMilliseconds now: Int64) throws -> [LedgerIntroduction] {
         try ledger.introductions(nowMilliseconds: now)
     }
+
+    /// The record of `restore` with its coverage, whether or not a review released it, or nil when the ledger names no
+    /// such restore.
+    public func recoveryHold(restore: RestoreID) throws -> CoreRecoveryHold? {
+        try ledger.recoveryHold(restore: restore)
+    }
 }
