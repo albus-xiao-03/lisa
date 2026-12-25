@@ -13,16 +13,21 @@ public struct InProcessTransport: APITransport {
     let router: APIRouter
     let origin: RequestOrigin
     let administration: (@Sendable (APIRequest) async -> APIResponse)?
+    let heldRefusal: APIResponse?
 
-    /// - Parameter administration: answers Core's administration requests for the trusted local owner; nil on a host
-    ///   without Core mode, where they are refused.
+    /// - Parameters:
+    ///   - administration: answers Core's administration requests for the trusted local owner; nil on a host without
+    ///     Core mode, where they are refused.
+    ///   - heldRefusal: the answer to every v1 request but the health check while a restore holds Lisa Core for
+    ///     review (R2 plan §6); nil when nothing holds it.
     public init(
         router: APIRouter, origin: RequestOrigin,
-        administration: (@Sendable (APIRequest) async -> APIResponse)? = nil
+        administration: (@Sendable (APIRequest) async -> APIResponse)? = nil, heldRefusal: APIResponse? = nil
     ) {
         self.router = router
         self.origin = origin
         self.administration = administration
+        self.heldRefusal = heldRefusal
     }
 
     public func send(_ request: APIRequest) async throws -> APIResponse {
@@ -30,6 +35,7 @@ public struct InProcessTransport: APITransport {
             guard let administration else { return CoreAdminAPI.coreOff }
             return await administration(request)
         }
+        if let heldRefusal, HostCore.closedWhileHeld(request) { return heldRefusal }
         return await router.handle(request, origin: origin)
     }
 }
