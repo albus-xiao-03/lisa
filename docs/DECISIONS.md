@@ -4116,3 +4116,212 @@ Requirement IDs are R2 requirements unless marked R1.
   - R2-L29 in part: the restore's new recovery epoch is confirmed in the last release's transaction, and deliveries
     and reminders stay held until the owner settles them for each restore. M3e3b applies the settlement to R1's
     outbox and reminders.
+
+## R2-DEC-30 — M3e3b: the owner's offline review of a restore
+
+- **Origin.**
+  - R2-DEC-29 left M3e3b these obligations:
+    - the owner's commands, `lisa core recovery`, `lisa core fence` and `lisa core admission`, run offline under the
+      data directory's lock;
+    - the staged install of a held tail with its record and resumption, reusing the restore's files;
+    - the delivery settlement applied to R1's outbox and reminders;
+    - the host's refusal of a fenced copy, with guidance;
+    - saying that a running host must start again to leave evidence-only mode (R2-DEC-28).
+  - Plan §6 asks for an "enforced local restart fence under lock", and §8 item 5 for "verified evidence or explicit
+    informed settlement" of what a replaced copy may have submitted. `notes/m3e3b-design.md` sets out the commands,
+    the install and the settlement's effect. Its last section records what changed while M3e3b was implemented and
+    tested.
+  - These choices were made on 25 December 2026. None changes the architecture, the schema or a dependency.
+    - `LisaHost` gains `HostCoreRecovery.swift`:
+      - the review's steps for the owner: `coreRecoveryListing`, `coreFenceRequest`, `addCoreRecoveryCopy`,
+        `attestCoreRecoveryCopy`, `confirmCoreRecoveryInventory`, `settleCoreDeliveries`, `releaseCoreRestore`,
+        `setCoreAdmission`, `fenceCoreCopy`, `importCoreTail` and `abandonCoreTailImport`;
+      - their documents, from `CoreRecoveryListing` to `CoreTailAbandonment`, and `CoreTailImportStopped`.
+    - `CoreRestoreFiles` (R2-DEC-28) reads and writes any record and installs any held copy, so the install of a tail
+      reuses the restore's files. A restore refuses while the install of a tail has not finished, and every check for
+      an unfinished restore also checks for an unfinished install.
+    - `HostCore` answers a fenced ledger with guidance.
+    - `LisaDelivery` gains `DeliveryOutbox.closeOpenForRecovery` and `DeliveryRecoveryClosure`, and `LisaAgenda`
+      gains `ReminderService.suppressDueForRecovery`.
+    - `LisaCLI` gains `lisa core recovery`, with `list`, `add-copy`, `request`, `attest`, `confirm-inventory`,
+      `settle-deliveries`, `import-tail` and `release`, and `lisa core fence` and `lisa core admission`.
+  - `docs/OPERATIONS.md` ("Reviewing a Core restore") describes the commands. `docs/SYNC-PROTOCOL.md` ("The owner's
+    review of a restore (M3e3b)") states the rules.
+- **Decided.**
+  - **Every step runs offline, under the data directory's lock**, as the restore does (R2-DEC-28).
+    - A step and a host never run at once. While `lisa serve` runs, every command exits 4 and changes nothing.
+    - A step that changes the review opens the database as a host opens it and runs one transaction of the ledger
+      (R2-DEC-29). The listing and a request drawn again read through a connection that cannot write.
+    - Every step refuses while a restore or the install of a tail has not finished. It also refuses a data directory
+      without a database or a Core dataset, which it reads without migrating.
+    - The review needs no route on a running host. A held host is in evidence-only mode (R2-DEC-28), and an install
+      replaces the database that a running host holds open.
+  - **The fence runs at the copy, with the copy's own configuration.**
+    - It signs the tail and the statement with the copy's configured key, which must be the copy's current key
+      (R2-DEC-29).
+    - The tail's directory must lie outside the copy's data directory, once symbolic links and `..` are resolved, so
+      the tail is kept apart from the data it copies.
+    - The fence is recorded in its own transaction, and its connection closes before the tail is written from a
+      connection that cannot write. If the tail cannot be written, the fence stands, and the same request writes the
+      tail again.
+    - The owner carries the request to the copy, and the tail and its statement back. Nothing travels over a
+      network, since the copy's machine may be offline or no longer trusted.
+  - **A fenced copy never opens again, and says why.**
+    - A host refuses it as unavailable, naming the fence and the restore. It tells the owner to keep the copy as
+      evidence, and how to write a lost tail again. `lisa serve` exits 6.
+    - Every step of a review at the copy refuses the same way, while the listing and the fence still run there
+      (R2-DEC-29).
+  - **An extending tail is installed as a restore installs a backup**, through `core-recovery-tail.json` and the same
+    stages (R2-DEC-28):
+    - `staging`: a copy that an earlier run left is moved aside. The tail's database is copied beside the database,
+      checked against its manifest, and held (R2-DEC-29). The restored database is open only while the tail is
+      verified and staged, so that it can then be moved aside.
+    - `prepared`: the restored database is moved aside, never deleted, and the held copy is renamed into its place.
+    - `installed`: the database must record the copy as settled by the statement, with its tail extending the
+      restored history. The record is then kept under the copy's name.
+
+    Every name holds the copy's identifier. A record must hold the copy, the restore and the digest as identifiers,
+    so a record cannot name files outside the data directory.
+  - **An install resumes from its record, and is abandoned only while it has replaced nothing.**
+    - While staging, it resumes from the statement named or recorded, which must have the recorded digest.
+    - From `prepared` on, the held copy is whole, so it needs neither the statement nor the tail. A statement named
+      then must have the recorded digest, and its path is recorded.
+    - The record is rewritten whenever a run differs from it, so the kept record names the statement as the last run
+      named it.
+    - `--abandon` abandons an install while staging. Its record is kept under a name that holds the time, since one
+      copy's install may be abandoned more than once, and its staged files stay.
+    - From `prepared` on, the restored database may be partly moved aside, so an install can only be finished.
+    - A failure after the record exists reports why the import stopped, and what to do according to the record. So
+      does a run that cannot go on with an install that an earlier run began. A failure before the record exists
+      reports the refusal, with nothing changed but a recorded fork.
+    - While the record exists, every host, inspection, backup, restore, fence and review step refuses with that
+      guidance, and so does R1's `lisa restore`. A record that cannot be read refuses them all. The owner moves it
+      aside only once the database is known to be whole.
+  - **The deliveries and reminders are settled last** (plan §8 item 5, R2-DEC-29).
+    - The settlement is refused until the inventory is confirmed and every copy in it is fenced and its tail
+      imported. A copy may send or fire until its fence, and an installed tail brings its own outbox and reminders,
+      withdrawing any settlement (R2-DEC-29). Only then does the restored Core hold every delivery and reminder that
+      the settlement acts on.
+    - `cancel_open` acts in the settlement's transaction:
+      - It closes every delivery still open. One whose last attempt was submitting may have reached the provider, so
+        it becomes outcome unknown and is never resent, as after an interrupted submission (D-26). Every other one is
+        cancelled.
+      - The attempt that a delivery in progress holds open is finished with the reason, and its lease is cleared, so
+        no runtime treats it as in flight.
+      - It suppresses every reminder due and not fired, scheduled or snoozed. One not yet due stays scheduled, since
+        no copy could have fired it before its time.
+      - Each change is audited as the local owner's, with a reason that names the restore and the settlement.
+    - `resume_open` changes none of them, and R1's recovery after downtime (REM-04, D-26) handles them when the host
+      starts. It records the owner's statement that no replaced copy could have sent them.
+    - Either is audited as `core.recovery-settled`, with its counts.
+  - **The release** signs the recovery head with the configured signing key. It says that the host serves again from
+    its next start, and that admission stays closed until the owner opens it (R2-DEC-28's obligation).
+  - **Inputs are checked before anything is read.**
+    - A copy or restore ID is 22 base64url characters.
+    - `request` and `attest` read the copy's ID as written, since one may begin with `-`, as `lisa core revoke` reads
+      an installation's (R2-DEC-18).
+    - A statement must lie outside the data directory.
+    - `--abandon` with a statement is a usage error.
+  - **The listing shows the fences of this copy's own ledger, consumed ones included.** An installed tail is the
+    fenced copy's own database. A restored Core therefore lists the fence of each copy whose tail it installed,
+    consumed by the restore that the tail settled. `recovery-tests-01` found this: its test expected no fence.
+- **Rejected.**
+  - Routes for the review on a running host: a held host is evidence-only (R2-DEC-28), and an install replaces the
+    database it holds open.
+  - Installing a tail without a record, or by copying over the restored database: a stop between the move and the
+    rename would leave no database and no guidance.
+  - Abandoning an install once its held copy is whole.
+  - Deleting anything. The restored database, staged and interrupted copies and records are moved aside and kept.
+  - Settling before every fence, or applying the settlement when the host starts. A copy may still send, and the
+    release already requires the settlement, so no runtime gate is needed (R2-DEC-29).
+  - Cancelling a delivery whose attempt was submitting: it may have been sent.
+  - Moving requests, tails and statements over a network.
+- **Recorded limitations.**
+  - Every step needs the host stopped, admission included.
+  - `LisaHost`'s step enforces the settlement's precondition: a confirmed inventory and every copy fenced. The
+    ledger's `settleDeliveries` (R2-DEC-29) records a settlement whenever a restore holds, so another caller of the
+    ledger could settle earlier. M3e3b's commands are its only production caller.
+  - `resume_open` leaves every open delivery and every due reminder to R1's recovery after downtime, which may send
+    or fire them when the host starts. Nothing verifies the owner's statement that no replaced copy sent them.
+  - The owner decides which copies the inventory names. A copy the owner does not name is never fenced: §6's
+    inventory is the owner's confirmation.
+  - The tests resumed installs from records written as a stopped run leaves them, not by stopping a process during
+    an install. Their crash safety rests on renames and directory syncs, as the restore's does (R2-DEC-28).
+  - Everything ran on Linux, with synthetic data. No Apple platform built or ran the commands.
+- **Obligations on later milestones.**
+  - M3e5: identity review, the devices' recovery routes and the replay manifest's entries.
+  - Later: the owner's disposition of gaps and forks that can never close (R2-DEC-29).
+  - M3h: harness cases and matrix rows for the review and its commands.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, through
+  the `lisa` executable of the debug build and the host functions beneath it, over data directories that the
+  production host and restore wrote. The install's stopped runs are records that the tests wrote in the documented
+  format. No Apple platform, physical device or external network took part.
+  - The sources built without warnings (logs 1936, 1939, 1940), and lint was clean once three long lines and an
+    indentation were fixed (logs 1937, 1938, 1941). Before the first test run, a review found that a run which could
+    not go on with an install an earlier run began, for example because the recorded statement was gone, reported
+    the failure without what to do next. It now reports why the import stopped and the record's guidance (build
+    1940).
+  - `recovery-tests-01/` (logs 1942–1943): 21 tests in 4 suites, built without warnings. Eighteen passed. Three
+    failed by faults of the tests:
+    - the restored Core lists the consumed fence of the copy whose tail it installed, which the end-to-end test
+      expected to find no fence, and the settlement test read as the review's last line;
+    - a host's open or a step that a fence refused closes a connection that changed nothing, and SQLite then removes
+      the empty log and shared memory that an earlier reader left. The test's comparison of the data directory counted
+      that as a change.
+  - `recovery-tests-02/` expects the consumed fence, reads the outstanding line by its prefix and accepts an empty
+    log and shared memory that go. It adds an install recorded as installed whose database does not hold it, and data
+    directories without a Core dataset or a database. It did not build: a test that opens an R1 database lacked an
+    import (log 1944).
+  - Writing its next tests found that an install recorded as installed, and named with its statement at another
+    path, kept the old path in its record. The record is now rewritten whenever a run differs from it (build 1945
+    without warnings, lint clean in log 1946).
+  - `recovery-tests-03/` (logs 1947–1948) adds the import and tests of:
+    - an install recorded as prepared or installed and named with its statement at another path;
+    - records of another format, or whose names are not identifiers;
+    - an abandonment that stopped before it kept its record, then abandoned again or finished.
+
+    26 tests in 4 suites passed, built without warnings.
+  - Mutation checks: `mutations-39/`, 38 mutations against `recovery-tests-03/` (logs 1950–1987, driver output
+    `logs/1950-1987-mutations-39-driver.txt`). Each built the `lisa` executable and the suite with its change and ran
+    the whole suite. They cover:
+    - the settlement's precondition, `resume_open` and its audit (4);
+    - the staged install and its record (17): the move aside of an earlier staged copy, the check of the statement's
+      digest, the guidance of a run that stopped, abandonment and its kept record, the check that the database holds
+      the install, the reported resumption, a prefix's settlement, the install's check of the held copy, the
+      record's format and identifiers, the statement named at another path, and the record's rewrite;
+    - the refusals of a restore and of every check for an unfinished restore while an install has not finished, and a
+      fenced copy's refusal in a host's open and in the review (4);
+    - the steps' refusal of a path inside the data directory, the listing's fences and the check for a Core dataset
+      (4);
+    - what `cancel_open` does to R1's deliveries and reminders (7);
+    - the command line's settlement and its exit code while a host runs (2).
+
+    Every one failed a test of the path it changed. Each log records its file restored with the digest it had before
+    the run, and none reports a full disk. After the run, every source matched its digest from before it
+    (`mutations-39/sources.txt`).
+
+    Left unmutated:
+    - the directory syncs of the staged install, whose crash safety no test exercises by stopping a process (above);
+    - the name's fallback to the copy's ID, which an import never takes: the verification refuses a statement that
+      settles no copy of the review.
+  - To keep room, the build output of `recovery-tests-01/` and `recovery-tests-02/` was removed (log 1949), and the
+    regression removed each suite's after its run (log 2033). Sources, run artifacts and logs stay.
+  - Rebuilt on the final source (`regression-m3e3b/run.sh`, logs 1988–2033, driver log 2034):
+    - lint was clean (log 1988), the build had no warnings (log 1989), and the R1 suite passed, 376 tests in 66
+      suites (log 1990);
+    - the harness gave 28 PASS, with its case list unchanged (logs 1991–1992, `harness-23/`);
+    - the latest copies of the twenty M3 scratch suites built without warnings and passed, 607 tests in all:
+      `recovery-tests-03/` (26 tests), `review-tests-06/` (36), `restore-tests-04/` (33), `held-tests-05/` (19),
+      `host-core-tests-04/` (35), `core-backup-tests-06/` (45), `introduction-client-tests-06/` (34),
+      `introduction-routes-tests-03/` (17), `introduction-tests-07/` (54), `enrollment-tests-08/` (29),
+      `enrollment-client-tests-08/` (40), `core-invitations-tests-08/` (20), `enrollment-routes-tests-02/` (14),
+      `ledger-tests-06/` (41), `router-tests-05/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33),
+      `tls-tests-02/` (6), `link-tests-10/` (19) and `core-admin-tests-08/` (35);
+    - `Package.resolved` had the same digest before and after.
+- **Requirements:**
+  - CORE-06 in part: the owner runs the review offline. Each copy is fenced at that copy for good, and its tail is
+    imported: installed through a staged install with its record, or settled. The restore is released with its epoch
+    confirmed, and admission opens only on the owner's command. The devices' recovery routes follow in M3e5.
+  - R2-L29 in part: the owner's settlement closes the deliveries and reminders that a replaced copy may have sent or
+    fired, as outcome unknown where an attempt was submitting, or leaves them to R1's recovery on the owner's
+    statement. A held host sends and fires nothing (R2-DEC-28), and the release requires the settlement.
