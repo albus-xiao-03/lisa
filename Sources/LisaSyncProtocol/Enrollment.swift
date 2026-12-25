@@ -52,14 +52,19 @@ public struct BootstrapChallengeBody: SignedBody, Hashable {
 public enum EnrollmentProof: Hashable, Sendable {
     /// First bootstrap: the owner text's token and Core's challenge.
     case bootstrap(token: Data, challenge: ChallengeID)
-    /// Pairing: the presenter's signed introduction and both confirmations over the same transcript.
+    /// Pairing: the presenter's signed introduction, the transcript both parties approved, and both confirmations
+    /// over it. Core checks the confirmations, and that the introduction names the transcript's candidate, against
+    /// the transcript itself.
     case introduction(
-        SignedIntroduction, displayConfirmation: PairingConfirmation, scannerConfirmation: PairingConfirmation)
+        SignedIntroduction, transcript: PairingTranscript, displayConfirmation: PairingConfirmation,
+        scannerConfirmation: PairingConfirmation)
 
     init(canonical value: CanonicalValue, at path: String) throws {
         let reader = try FieldReader(
             value, at: path, required: ["kind"],
-            optional: ["challenge", "display_confirmation", "introduction", "scanner_confirmation", "token"])
+            optional: [
+                "challenge", "display_confirmation", "introduction", "scanner_confirmation", "token", "transcript",
+            ])
         switch try reader.string("kind", maximumBytes: 16) {
         case "bootstrap":
             _ = try FieldReader(value, at: path, required: ["challenge", "kind", "token"])
@@ -68,9 +73,11 @@ public enum EnrollmentProof: Hashable, Sendable {
             )
         case "introduction":
             _ = try FieldReader(
-                value, at: path, required: ["display_confirmation", "introduction", "kind", "scanner_confirmation"])
+                value, at: path,
+                required: ["display_confirmation", "introduction", "kind", "scanner_confirmation", "transcript"])
             self = .introduction(
                 try SignedIntroduction(canonical: reader.object("introduction")),
+                transcript: try PairingTranscript(canonical: reader.object("transcript")),
                 displayConfirmation: try PairingConfirmation(canonical: reader.object("display_confirmation")),
                 scannerConfirmation: try PairingConfirmation(canonical: reader.object("scanner_confirmation")))
         default:
@@ -82,10 +89,11 @@ public enum EnrollmentProof: Hashable, Sendable {
         switch self {
         case .bootstrap(let token, let challenge):
             .object(["challenge": .id(challenge), "kind": .string("bootstrap"), "token": .bytes(token)])
-        case .introduction(let introduction, let display, let scanner):
+        case .introduction(let introduction, let transcript, let display, let scanner):
             .object([
                 "display_confirmation": display.canonical, "introduction": introduction.canonical,
                 "kind": .string("introduction"), "scanner_confirmation": scanner.canonical,
+                "transcript": transcript.canonical,
             ])
         }
     }
