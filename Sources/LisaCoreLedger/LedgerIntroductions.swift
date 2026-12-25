@@ -219,6 +219,8 @@ extension CoreLedger {
     /// The presenter of an authentic introduction: ``MemberAuthorization/introduction(_:display:scanner:transcript:
     /// trust:nowMilliseconds:)`` holds against Core's current trust, and the presenter confirmed it no later than
     /// Core's clock allows, so that no introduction lives past Core's clock by more than its lifetime and the skew.
+    /// The candidate's name must also keep to one line, so that Core never records a name that would break the
+    /// owner's listings.
     func authenticIntroduction(_ session: SQLiteSession, _ proof: IntroductionProof, nowMilliseconds now: Int64) throws
         -> RosterMember
     {
@@ -230,7 +232,19 @@ extension CoreLedger {
             throw ProtocolError(
                 .invalidValue, at: "introduction.confirmed_ms", "the introduction was confirmed after Core's time")
         }
+        guard Self.keepsToOneLine(introduction.candidateName) else {
+            throw ProtocolError(
+                .invalidValue, at: "introduction.candidate_name",
+                "a device name has no control characters or line breaks")
+        }
         return try trust.activeMember(introduction.presenter)
+    }
+
+    /// Whether `name` holds no control character and no line or paragraph separator (Unicode categories Cc, Zl and
+    /// Zp): the rule the owner's invitations already follow, so that every listing shows a device's name on one line.
+    static func keepsToOneLine(_ name: String) -> Bool {
+        let breaking: Set<Unicode.GeneralCategory> = [.control, .lineSeparator, .paragraphSeparator]
+        return !name.unicodeScalars.contains { breaking.contains($0.properties.generalCategory) }
     }
 
     /// The first failed binding of an authentic introduction's request, or nil when every binding holds: the
@@ -384,6 +398,18 @@ extension CoreLedger {
     }
 
     // MARK: Owner decisions
+
+    /// One introduction attempt with its state at `now`, or nil when Core holds none for `presenter` and `pairing`.
+    /// Owner administration only.
+    public func introduction(presenter: InstallationID, session pairing: PairingSessionID, nowMilliseconds now: Int64)
+        throws -> LedgerIntroduction?
+    {
+        try storage.ledgerRead { session, _ in
+            try introductionRow(session, presenter: presenter, pairing).map {
+                try introductionView($0, nowMilliseconds: now)
+            }
+        }
+    }
 
     /// Every introduction attempt, newest first. Owner administration only.
     public func introductions(nowMilliseconds now: Int64) throws -> [LedgerIntroduction] {
@@ -549,12 +575,12 @@ extension CoreLedger {
     // MARK: The presenter's withdrawal
 
     /// Withdraws an introduction that `presenter`, an active member, signed for `pairing`, and returns the attempt's
-    /// state afterwards. An attempt that is open or waiting for the owner is cancelled; when Core holds none yet, it
-    /// records the attempt as cancelled, so that the introduction is refused if it arrives later. A consumed attempt
-    /// stays committed: the device is enrolled, and only a revocation removes it.
+    /// state afterwards, as a candidate's status query reads it. An attempt that is open or waiting for the owner is
+    /// cancelled; when Core holds none yet, it records the attempt as cancelled, so that the introduction is refused if
+    /// it arrives later. A consumed attempt stays committed: the device is enrolled, and only a revocation removes it.
     public func withdrawIntroduction(
         _ pairing: PairingSessionID, by presenter: InstallationID, nowMilliseconds now: Int64
-    ) throws -> EnrollmentState {
+    ) throws -> EnrollmentStatusDocument {
         try expireEnrollments(nowMilliseconds: now)
         return try storage.ledgerWrite { session, _ in
             try expireEnrollments(session, nowMilliseconds: now)
@@ -572,7 +598,8 @@ extension CoreLedger {
                     VALUES (?, ?, 'cancelled', 0, ?, 0, ?, ?)
                     """, [.blob(presenter.bytes), .blob(pairing.bytes), .integer(now), .integer(now), .integer(now)])
             }
-            return try introductionView(session, presenter: presenter, pairing, nowMilliseconds: now).state
+            return try introductionStatus(
+                introductionView(session, presenter: presenter, pairing, nowMilliseconds: now), nowMilliseconds: now)
         }
     }
 
@@ -623,15 +650,22 @@ extension CoreLedger {
         if body.query == .cancel, row.state == .pending {
             try closeIntroduction(session, presenter: row.presenter, row.session, as: .cancelled, nowMilliseconds: now)
         }
-        let after = try introductionView(session, presenter: row.presenter, row.session, nowMilliseconds: now)
+        return .success(
+            try introductionStatus(
+                introductionView(session, presenter: row.presenter, row.session, nowMilliseconds: now),
+                nowMilliseconds: now))
+    }
+
+    /// An attempt's state as an `enrollment_status`: waiting for the owner until the deadline, committed until the
+    /// result's purge, and without a deadline in every other state.
+    func introductionStatus(_ view: LedgerIntroduction, nowMilliseconds now: Int64) throws -> EnrollmentStatusDocument {
         let deadline: Int64? =
-            switch after.state {
-            case .waitingForOwnerApproval: after.deadlineMilliseconds
-            case .committed:
-                (after.consumedMilliseconds ?? now) + settings.enrollmentResultRetentionMilliseconds
+            switch view.state {
+            case .waitingForOwnerApproval: view.deadlineMilliseconds
+            case .committed: (view.consumedMilliseconds ?? now) + settings.enrollmentResultRetentionMilliseconds
             default: nil
             }
-        return .success(try EnrollmentStatusDocument(state: after.state, deadlineMilliseconds: deadline))
+        return try EnrollmentStatusDocument(state: view.state, deadlineMilliseconds: deadline)
     }
 
     // MARK: Rows
