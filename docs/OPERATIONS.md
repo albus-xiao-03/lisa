@@ -103,7 +103,8 @@ When the host opens, it reconciles before doing anything else:
     - While a restore holds Core for review, it adds a line saying so. The line names the restore, when the backup was taken and at what position, the coverage still held (identity, content, submission), and the fresh recovery epoch the restore reserved.
     - Until the review releases the hold, Core publishes nothing and serves no device. `revoke` and `delegate` are refused, naming the hold, and `invite` is refused because admission is closed.
     - The restore retired every device credential the backup carried.
-    - Restoring a Core backup and the review are later steps of R2.
+    - `lisa core restore` restores a backup into this state ("Backups and restore" below). The review that releases
+      the hold is a later step of R2.
   - `lisa core devices` lists every installation of the roster, active or revoked. For each one it shows how far the device reported installing Core's history, and how many positions it is behind. An active device that Core has never authenticated since it enrolled is marked "never seen since it enrolled", with the time it enrolled. A device you delegated introductions to is marked "introduces devices without your approval".
   - `lisa core revoke <installation>` revokes an installation for good. It can never act again, and its device must enroll anew. Revoking it again changes nothing and says so.
   - `lisa core invite --name <name> --class mac|iphone|ipad` creates a single-use invitation for one device and prints its owner text once, to standard output. The device enrolls by entering or pasting the text within ten minutes.
@@ -186,10 +187,56 @@ When the host opens, it reconciles before doing anything else:
   - the signature, by the backup's current signing key, which the manifest must name;
   - the backup's own trust, established from the anchor as a device establishes it. The anchor must be the key that signed the backup, or an earlier Core signing key that at most 8 of the backup's continuity statements chain to it; a key that replaced the signer after the backup cannot vouch for it. The roster that trust establishes, with Core's confirmed recovery head where there is one, must be the roster the manifest names.
   - It prints the members active and revoked in that roster. Exit codes: 0 verified; 1 refused, with the reason; 3 the configuration is invalid.
+- **Restoring a Core backup (R2).** `lisa core restore <manifest>` restores a Core backup into the data directory, held for review, while no host runs. It holds the data directory's lock, so while `lisa serve` runs it exits 4 and changes nothing.
+  - The backup must lie outside the data directory, once symbolic links and `..` are resolved. It is verified as `lisa core verify-backup` verifies it, with the configured signing key as the anchor. That key must also be the key that signed the backup, since the restored Core signs with it: to restore a backup signed by an earlier key, configure that key. There is no `--signer` option.
+  - A new restore needs a data directory without a database, or with the database of the backup's dataset, which it replaces. It refuses, changing nothing:
+    - a database it cannot read;
+    - a database without a Core dataset, or with another dataset;
+    - `lisa.sqlite-wal`, `lisa.sqlite-shm` or `lisa.sqlite-journal` without `lisa.sqlite`.
+
+    Move such files aside first, a database with its `-wal` and `-shm` files. Reading the database may leave an empty `-wal` and `-shm` beside it.
+  - Before it changes anything, the restore records its progress in `core-restore.json`, under an identifier and a fresh recovery epoch that it draws once. Then:
+    - it copies the backup's database beside the data directory's own, as `lisa.sqlite.core-restore-<restore>`, and refuses a copy whose bytes are not the ones the manifest names;
+    - it migrates the copy to the newest schema, keeping a copy at the backup's schema beside it as every migration does, and holds it for review under the reserved epoch;
+    - it moves the database it replaces aside, its `-wal`, `-shm` and `-journal` files first, to `lisa.sqlite.before-core-restore-<restore>` with the same suffixes;
+    - it renames the held copy to `lisa.sqlite`.
+
+    Nothing is deleted, and no move replaces a file. Once installed, the record is kept as `core-restore-<restore>.json`.
+  - It prints:
+    - the dataset, and the backup's position, epoch and roster version;
+    - the backup and the key that signed it;
+    - the restore and its record;
+    - where the replaced database went;
+    - the scopes held, and the recovery epoch reserved for the review.
+
+    `--json` prints the same as one object.
+  - **A restore that stopped** leaves `core-restore.json`, for example after a crash, a full volume or a name in the way. The message says why it stopped and what to do next.
+    - While the file is there, no host opens the data directory, `lisa core` reads nothing, and neither `lisa core restore` of another backup nor `lisa restore` runs. Each refusal names the restore and what to do.
+    - Run `lisa core restore` again to finish it: with the same backup, even at another path, or with no manifest, from the backup it recorded. Once its held copy is whole, it finishes without the backup.
+    - While it has installed nothing, `lisa core restore --abandon` abandons it. Its record is kept as `core-restore-<restore>.abandoned.json`, and the files it staged stay beside the database, which it never changed.
+    - Once its held copy is whole, the restore may have begun to move the database aside, so it can only be finished.
+    - A record that cannot be read refuses all of these. Move it aside only once the data directory's database is known to be whole.
+    - Looking at the held copy through a connection that only reads, for example `sqlite3 -readonly`, may leave an empty `-wal` and `-shm` beside it. They stay there, empty, when the copy is installed.
+    - A `-wal` or `-journal` file beside the held copy that is not empty means something wrote to the copy after it was held, and the restore refuses to install it.
+  - **Held for review.** Until a review releases the hold, a host on the data directory starts in evidence-only mode:
+    - it publishes nothing and serves no device;
+    - it registers and runs no source, and runs no delivery, reminder, maintenance or Core follow-up;
+    - it saves no schedule, and refuses imports and local installations;
+    - its v1 API answers only `GET /v1/health`. Every other v1 request answers 503 `unavailable` naming the hold, after the owner listener's check that the caller is on this machine and before the owner's credential is checked;
+    - Core's administration still answers the owner. `lisa core status` shows the hold, and `revoke` and `delegate` are refused.
+
+    The review that releases the hold is a later step of R2. A host stays in evidence-only mode until it stops, even once the hold is released: start it again afterwards.
+  - Exit codes:
+    - 0: restored, finished or abandoned;
+    - 1: refused, or stopped, with the reason and what to do next;
+    - 3: the configuration is invalid;
+    - 4: the data directory is in use;
+    - 64: `--abandon` was given a manifest.
 - **Restore.** `lisa restore <backup file>` restores into a data directory that no host holds. The replaced database is kept beside it.
   - A backup from a newer schema is refused.
   - An older one is migrated forward after a pre-migration backup.
-  - A backup that holds a Lisa Core dataset (R2) is refused, and so is replacing a database that holds one: restoring would rewind what devices have confirmed. Nothing is changed. Core's own recovery, which restores a verified Core backup under a new recovery epoch, is a later step of R2: a Core backup can be verified now, not yet restored.
+  - A backup that holds a Lisa Core dataset (R2) is refused, and so is replacing a database that holds one: restoring would rewind what devices have confirmed. Nothing is changed. Restore a Core backup with `lisa core restore`, which holds the restored Core for review under a new recovery epoch.
+  - While a Core restore has not finished in the data directory, `lisa restore` is refused.
 - **Export.** `lisa export` writes versioned JSON of all owner data, without credentials, verifiers or tokens.
 
 ## Logs and health
