@@ -92,6 +92,12 @@ public final class LisaStorage: Sendable {
         try mapBusy { try database.perform(body) }
     }
 
+    /// Copies the whole database to the file at `path` as one consistent cut, with SQLite's online backup API. The
+    /// caller creates the file first, where only the owner can reach it.
+    public func copyDatabase(to path: String) throws {
+        try mapBusy { try database.backup(to: path) }
+    }
+
     private func mapBusy<T>(_ body: () throws -> T) throws -> T {
         do {
             return try body()
