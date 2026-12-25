@@ -121,7 +121,6 @@ struct CoreRestoreFiles {
     /// The progress of the restore that has not finished.
     var intentFile: URL { directory.appendingPathComponent("core-restore.json") }
     var databaseFile: URL { directory.appendingPathComponent("lisa.sqlite") }
-    private var partialFile: URL { directory.appendingPathComponent("core-restore.json.partial") }
 
     /// The copy of the backup that restore `restore` holds before it installs it.
     func staged(_ restore: String) -> URL {
@@ -162,18 +161,8 @@ struct CoreRestoreFiles {
 
     /// The progress of the restore that has not finished, or nil when none is recorded.
     func readIntent() throws(HostError) -> CoreRestoreIntent? {
-        var info = stat()
-        guard lstat(intentFile.path, &info) == 0 else {
-            let code = errno
-            if code == ENOENT { return nil }
-            throw damaged(String(cString: strerror(code)))
-        }
-        guard (info.st_mode & S_IFMT) == S_IFREG, Int64(info.st_size) <= Int64(Self.maximumRecordBytes) else {
-            throw damaged("it is not a regular file of at most 64 KiB")
-        }
-        let intent: CoreRestoreIntent
+        guard let intent = try readRecord(CoreRestoreIntent.self, at: intentFile, damaged: damaged) else { return nil }
         do {
-            intent = try JSONDecoder().decode(CoreRestoreIntent.self, from: Data(contentsOf: intentFile))
             _ = try intent.identity()
         } catch {
             throw damaged(String(describing: error))
@@ -184,6 +173,27 @@ struct CoreRestoreFiles {
         return intent
     }
 
+    /// The record at `file`, or nil when there is none: a regular file of at most 64 KiB, and not a symbolic link, that
+    /// holds a `Record` in JSON. `damaged` says why a record that is there cannot be read.
+    func readRecord<Record: Decodable>(_ type: Record.Type, at file: URL, damaged: (String) -> HostError)
+        throws(HostError) -> Record?
+    {
+        var info = stat()
+        guard lstat(file.path, &info) == 0 else {
+            let code = errno
+            if code == ENOENT { return nil }
+            throw damaged(String(cString: strerror(code)))
+        }
+        guard (info.st_mode & S_IFMT) == S_IFREG, Int64(info.st_size) <= Int64(Self.maximumRecordBytes) else {
+            throw damaged("it is not a regular file of at most 64 KiB")
+        }
+        do {
+            return try JSONDecoder().decode(Record.self, from: Data(contentsOf: file))
+        } catch {
+            throw damaged(String(describing: error))
+        }
+    }
+
     private func damaged(_ reason: String) -> HostError {
         .refused(
             "\(intentFile.path) records a Lisa Core restore that has not finished, but it cannot be read (\(reason)); "
@@ -191,11 +201,18 @@ struct CoreRestoreFiles {
                 + "directory's database is known to be whole")
     }
 
-    /// Records `intent`: written to a new owner-only file, synced, renamed over the record, and the directory synced.
+    /// Records `intent`, as ``writeRecord(_:to:)`` writes a record.
     func writeIntent(_ intent: CoreRestoreIntent) throws {
+        try writeRecord(intent, to: intentFile)
+    }
+
+    /// Records `record` in JSON at `file`: written to a new owner-only file beside it, synced, renamed over `file`, and
+    /// the directory synced.
+    func writeRecord<Record: Encodable>(_ record: Record, to file: URL) throws {
+        let partialFile = URL(fileURLWithPath: file.path + ".partial")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(intent)
+        let data = try encoder.encode(record)
         let descriptor = open(partialFile.path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
         guard descriptor >= 0 else {
             throw CoreRestoreFileFailure("\(partialFile.path) cannot be written", code: errno)
@@ -208,8 +225,8 @@ struct CoreRestoreFiles {
         } catch {
             throw CoreRestoreFileFailure("\(partialFile.path) cannot be written: \(error.localizedDescription)")
         }
-        guard rename(partialFile.path, intentFile.path) == 0 else {
-            throw CoreRestoreFileFailure("\(partialFile.path) cannot be renamed to \(intentFile.path)", code: errno)
+        guard rename(partialFile.path, file.path) == 0 else {
+            throw CoreRestoreFileFailure("\(partialFile.path) cannot be renamed to \(file.path)", code: errno)
         }
         try syncDirectory()
     }
@@ -250,14 +267,20 @@ struct CoreRestoreFiles {
     /// the copy and stay under its old name. A log or rollback journal that is not empty means that something wrote
     /// to the copy after it was held, and is refused.
     func install(_ restore: String) throws {
-        let staged = staged(restore)
+        try install(held: staged(restore), replacing: previous(restore))
+    }
+
+    /// Installs the held copy at `staged` as ``install(_:)`` installs a restore's: the database moves aside to
+    /// `previous` with its companions, then the copy is renamed into its place. When the copy is gone, an earlier run
+    /// installed it.
+    func install(held staged: URL, replacing previous: URL) throws {
         guard exists(staged.path) else { return }
         for suffix in ["-wal", "-journal"] where exists(staged.path + suffix) && !isEmptyFile(staged.path + suffix) {
             throw CoreRestoreFileFailure(
                 "\(staged.path)\(suffix) lies beside the held copy and is not empty: something wrote to the copy "
                     + "after it was held, and a held copy must be whole in its own file")
         }
-        try moveDatabase(databaseFile, to: previous(restore))
+        try moveDatabase(databaseFile, to: previous)
         try syncDirectory()
         try move(staged.path, to: databaseFile.path)
         try syncDirectory()
@@ -265,7 +288,12 @@ struct CoreRestoreFiles {
 
     /// Keeps the record of the restore as `record`, which must be free: the restore no longer stops a host.
     func keep(as record: URL) throws {
-        try move(intentFile.path, to: record.path)
+        try keep(intentFile, as: record)
+    }
+
+    /// Keeps the progress record at `file` as `record`, which must be free: it no longer stops a host.
+    func keep(_ file: URL, as record: URL) throws {
+        try move(file.path, to: record.path)
         try syncDirectory()
     }
 
@@ -290,7 +318,8 @@ extension LisaHost {
     /// the copy, then moves the database it replaces aside and renames the copy into its place.
     ///
     /// A restore that stopped continues when it runs again: with the same backup, or without `manifest`, from the
-    /// backup it recorded. Once its held copy is whole, it finishes without the backup.
+    /// backup it recorded. Once its held copy is whole, it finishes without the backup. No restore runs while the
+    /// install of a fenced copy's tail has not finished (``importCoreTail(settings:statement:now:)``).
     ///
     /// - Throws: ``CoreRestoreStopped`` when it stops after it began to record its progress; otherwise the refusal or
     ///   the verification failure, with nothing changed.
@@ -309,6 +338,7 @@ extension LisaHost {
         }
         let lock = try DataDirectoryLock.acquire(directory: directory, mode: "core-restore", now: now)
         defer { lock.release() }
+        try refuseInterruptedCoreTail(in: directory)
         let files = CoreRestoreFiles(directory: directory)
         let started = try files.readIntent()
         // The backup is needed to start a restore or to stage its copy; once the copy is whole, it is not.
@@ -418,13 +448,16 @@ extension LisaHost {
             staged: files.stagedFiles(intent.restore))
     }
 
-    /// Refuses while the data directory `directory` records a Core restore that has not finished: until it finishes,
-    /// or is abandoned before it installs anything, the data directory may lie between two databases.
+    /// Refuses while the data directory `directory` records a Core restore, or the install of a fenced copy's tail
+    /// (``refuseInterruptedCoreTail(in:)``), that has not finished: until it finishes, or is abandoned before it
+    /// installs anything, the data directory may lie between two databases.
     static func refuseInterruptedCoreRestore(in directory: URL) throws(HostError) {
-        guard let intent = try CoreRestoreFiles(directory: directory).readIntent() else { return }
-        throw .refused(
-            "the data directory \(directory.path) holds a Lisa Core restore that has not finished, and no host opens "
-                + "it and no other restore replaces its database until then. " + interruptedGuidance(intent))
+        if let intent = try CoreRestoreFiles(directory: directory).readIntent() {
+            throw .refused(
+                "the data directory \(directory.path) holds a Lisa Core restore that has not finished, and no host "
+                    + "opens it and no other restore replaces its database until then. " + interruptedGuidance(intent))
+        }
+        try refuseInterruptedCoreTail(in: directory)
     }
 
     /// What the owner can do about a restore that has not finished.
