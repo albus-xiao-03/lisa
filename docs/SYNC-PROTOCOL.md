@@ -7,9 +7,10 @@
 > "Verification" below). The engine talks to Core and to peers only through ports, which M2 exercises over
 > simulated links. M3 adds the durable Core ledger (`LisaCoreLedger`, "Core ledger rules (M3)" below), Core's `/v2`
 > member API (`LisaCoreAPI`, "Core's member API (M3c2, M3c3)" below) and devices' link to it (`LisaCoreLink`,
-> "Devices' link to Core (M3c4)" below). No host serves that API until later in M3, and the nearby transport arrives
-> in M6. Until then, a feature name in this document is vocabulary, not a running service. The governing texts
-> are `specs/R2.md`, `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
+> "Devices' link to Core (M3c4)" below). A host in Core mode serves that API on its TLS listener for devices ("Core
+> mode in the host (M3c5a)" below), but no device can enroll before M3d, and the nearby transport arrives in M6.
+> Until then, a feature name in this document is vocabulary, not a running service. The governing texts are
+> `specs/R2.md`, `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
 
 ## Modules
 
@@ -669,6 +670,54 @@ library. R2-DEC-16 records why each rule below was chosen.
 - **No retries in the link.** The scheduler (M5) follows `retry` and the delay. Sending an operation again is safe,
   since Core decides it once. After a lost answer, the next catch-up records the decision from Core's history.
 
+### Core mode in the host (M3c5a)
+
+`LisaHost` runs as its dataset's Core when the configuration's `core` section is enabled (`HostCore`). R2-DEC-17
+records why each rule below was chosen.
+
+- **Configuration.** `core` holds `enabled`, `origin`, `signingKeySecret`, `exportKeySecret`, `nextTLSKeyPins` and
+  `certificateClockSkewSeconds`; `config.example.json5` describes each one.
+  - The origin is exactly `https://host[:port]`: a lower-case DNS name without a trailing dot, an IPv4 address or a
+    bracketed IPv6 address, and a port from 1 to 65535 without leading zeros.
+  - The keys are references to unencrypted P-256 PEM private keys, in PKCS #8 or SEC 1 form.
+  - Core mode needs `api.tls.mode native`. The validator reports a missing origin, a missing key reference and any
+    other TLS mode at `core.enabled`.
+- **Opening.** The host opens the ledger right after its store, before anything writes.
+  - Core mode creates the dataset only when the store holds no ledger and no records. A data directory that holds
+    records of an earlier Lisa is refused; converting them is the cutover, which this version does not do.
+  - Core mode then reopens the same dataset on every start. A signing key other than the one Core signs with is
+    refused; a lost signing key is recovered by re-anchoring (plan §6).
+  - A host without Core mode refuses a data directory that holds a Core ledger.
+  - The host's services write through the ledger (`LedgerRecordStore`), so the owner's changes made over v1 are
+    Core's own decided changes and reach every member.
+- **Roster.** The roster pins the SHA-256 digest of the TLS leaf's SPKI, then each configured next pin that differs
+  from it. At every start the host publishes a roster only when the origin, the pins or the export key changed.
+- **Listeners.**
+  - The TLS identity is read once, when the host opens. It asks every connection for a client certificate, and the
+    listener for devices uses it.
+  - `/v2` is answered by Core's member API on the listener for devices only. Elsewhere it is refused before any
+    authentication with `unsupported_feature` (`426`), naming no part of the request.
+  - Every other request on the listener for devices gets v1's `forbidden` error with status `426`, and
+    `/v2/capabilities` reports `legacy: "closed"`. The owner listener keeps v1.
+- **Body bounds.** The server bounds a request body by its target's path, matched as sent, at a segment boundary
+  and before any query.
+  - `/v2` and the paths under it get the largest route bound, which is the transport bound. Each route then applies
+    its own bound after authentication.
+  - Every other target keeps v1's 256 KiB. A body above its bound gets the server's own `413`.
+- **Follow-ups.** The follow-ups a device's decision records are applied to Core's agenda through
+  `LisaApplication.propagate`, as R1 applies its own changes.
+  - A consumer drains them in batches of 256, at most 16 batches per drain. It applies each batch before completing
+    it, so a crash applies a batch again; the work is safe to repeat.
+  - While `lisa serve` runs, every submission that Core answers with `200` wakes the consumer. The consumer also
+    drains once when it starts, so follow-ups an earlier run left are applied without a new submission. It stops
+    with the server.
+  - Every runtime cycle also drains, which serves `lisa run-once` and the embedded host. A batch that cannot be
+    applied stays pending, and the cycle reports it.
+  - The same cycle compacts Core's expired history once per maintenance interval.
+- **Restore.** R1's `lisa restore` refuses a backup that holds a Core ledger, and refuses to replace a database that
+  holds one. Restoring would rewind members' confirmed history; Core recovery restores under a new recovery epoch
+  (plan §6, M3e). A database that cannot be read is still replaced, as in R1.
+
 ## Verification
 
 - **M2.**
@@ -685,6 +734,9 @@ library. R2-DEC-16 records why each rule below was chosen.
   - 18 tests of Core's `/v2` member API (M3c3);
   - 19 tests of devices' link to Core: real engines and replicas through Core's API over loopback TLS, with curl as
     the device's TLS client, and the link's own checks of answers in process (M3c4);
+  - 35 tests of Core mode in the host (M3c5a). Hosts open from configuration files through Lisa's own loader and
+    serve on loopback TLS; devices use the HTTPS link over curl, and the owner uses the CLI's loopback transport.
+    Devices are admitted directly in the ledger, because enrollment arrives in M3d;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
