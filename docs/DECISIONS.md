@@ -1646,3 +1646,109 @@ Requirement IDs are R2 requirements unless marked R1.
       - rebuilt on the final source: `router-tests-02/` (18 tests), `tls-tests-02/` (6), `ledger-tests-03/` (41),
         `authority-tests-08/` (53) and `ledger-engine-tests-03/` (33).
 - **Requirements:** TRUST-02, TRUST-04, SYNC-05, API-01, API-02, API-03, SEC-03.
+
+## R2-DEC-16 — M3c4: devices' HTTPS link to Core
+
+- **Origin.**
+  - Plan §3.3 gives the engine one port to Core, `CoreLink`, and §5.1 lists Core's `/v2` member routes, which
+    M3c3 answers (R2-DEC-15). R2-DEC-15 left M3c4 a device-side HTTPS link. It must present the device's client
+    leaf, pin Core's server key, bound every answer, follow each refusal's `retry`, and report checkpoints only
+    after durable installation.
+  - These choices were made on 24 and 25 December 2026. None changes the architecture or adds a dependency.
+  - `docs/SYNC-PROTOCOL.md` ("Devices' link to Core (M3c4)") states them as rules.
+- **Decided.**
+  - **A portable link over an injected transport.** `HTTPCoreLink`, in the new target and library `LisaCoreLink`,
+    implements `CoreLink` over `LisaAPIContract.APITransport`. It depends on the engine, the replica, the protocol
+    and the API contract, and on no network library.
+    - The platform's transport supplies TLS. It presents the device's client certificate and accepts only a server
+      key the roster pins (`tls_pins`, SPKI SHA-256). The link adds the credential and never holds a key or a
+      certificate.
+    - R2's devices are Apple apps, whose transport is URLSession. R1's `URLSessionTransport` and
+      `PinnedServerTrustEvaluator` present no client identity and pin certificate bytes. Presenting the enrolled
+      identity and pinning the key belong to enrollment and the clients (M3d, M5).
+    - A NIO client in the product was rejected. The product's NIO serves Core only, and a Linux device transport
+      is not in R2's scope.
+  - **Requests.**
+    - Every request carries `Authorization: Bearer <credential>` (unpadded base64url) and
+      `Accept: application/json`. A request with a body declares `Content-Type: application/json`.
+    - A page asks for between one record and the batch bound, which is all Core serves.
+    - A continued snapshot names its cut. `trust(since:)` names an anchor key.
+  - **Answers.**
+    - An answer is used only when its status is the route's: `204` for a checkpoint, `200` otherwise.
+    - It must declare a JSON media type, with or without parameters.
+    - It must decode within its bound. The control bound applies to trust, capabilities, health and refusals, and
+      the transport bound to everything else.
+    - A submission answer has one reply per operation.
+    - Anything else is `CoreLinkError.invalidAnswer`. Signed statements reach the engine as their exact bytes, and
+      the engine verifies each one.
+  - **Refusals.**
+    - Another status is a refusal only when it carries a JSON error document whose code's status equals the
+      response's status: `CoreLinkError.refused(document, retryAfterSeconds:)`.
+    - `Retry-After` counts only as one to five ASCII digits, at most 86 400 seconds. Any other form, such as the
+      HTTP date, gives no delay, and the scheduler's own back-off applies.
+    - A transport failure stays the transport's own `APITransportError`.
+  - **No retries in the link.** The scheduler (M5) follows `retry` and the delay.
+    - Sending an operation again is safe because Core decides an operation once.
+    - After a lost answer, the device's next catch-up records the decision from Core's history. It neither sends
+      the operation again nor looks it up (verified below).
+  - **Checkpoints.** `reportCheckpoint(_:)` reports the replica's durable `InstalledPosition`. Before the replica
+    has installed an epoch and scope, it sends nothing and returns false.
+  - **Beyond the engine's port.** `trust(since:)`, `capabilities()` and `health()`, for enrollment and the
+    clients' status.
+- **Two faults in the test tooling, not the product.** The tests run curl once per request, many at a time.
+  - In log 232, under parallel load, a device's trust request returned a truncated trust update. The engine refused
+    it (`verification failed: trust: malformed_json`), so nothing was installed.
+    - The cause was the tests' process runner. It assembled curl's output in the process's termination handler
+      while a readability handler could still be appending a chunk. curl had exited 0, so it had received the whole
+      body Core declared.
+    - `link-tests-06/` read each output to its end on a thread of its own, and its curl transport compares the body
+      with `Content-Length`.
+  - In the first mutation run (`mutations-08/`, logs 242–270), six of the 29 runs ended in crashes of the test
+    process inside Foundation's `Process.run()`, and once in a `FileHandle` read that a signal interrupted (EINTR).
+    No product code was on those stacks, and those six runs decided nothing about their mutations.
+    - `link-tests-09/` starts its tools with posix_spawn, reads their output with poll and waits with waitpid. Each
+      call is repeated when a signal interrupts it.
+    - `mutations-09/` repeated all 29 mutations against it.
+- **Recorded limitations.**
+  - No Apple transport exists yet, and its behaviour can be verified only on an Apple platform
+    (NOT_RUN_ENVIRONMENT here). curl, built on OpenSSL, stands in for the device's TLS stack in these tests.
+  - Core in these tests is a host composed in the scratch package around the production ledger, router and API
+    server, not the product host (M3c5). Its handler calls the router inside the server's request task, so the
+    router's short transactions run on Swift's cooperative threads. No NIO event loop runs them: the server
+    serves each connection in a task of its own, with no executor preference.
+- **Obligations on later milestones.**
+  - **M3c5.** The product host serves the router on the TLS device listener that requests client certificates,
+    and never on an event loop.
+  - **M3d.** Enrollment gives the device Core's origin, the roster's server pins, its client identity and its
+    credential. The Apple transport presents the identity and pins the key.
+  - **M5.** The scheduler follows `retry` and `Retry-After`, and reports a checkpoint after each installation.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`.
+  - Log 222: the debug build with `LisaCoreLink`.
+  - The link tests: a scratch package, copied anew for each fix.
+    - `link-tests-01/` (log 223) and `link-tests-04/` (log 230) did not compile. The first had a `try` that did not
+      cover a whole expression; the second passed bytes where a digest belongs.
+    - `link-tests-02/` (logs 224–225): 8 of 9 tests. The lost-answer test expected the device to send its operation
+      again or to look it up. Core's history gave the device the decision at its next catch-up instead.
+      `link-tests-03/` expects one submission and no lookup (logs 226–229: 9 of 9, three times).
+    - `link-tests-05/` (logs 231–232): 15 of 17 tests. One failure is the truncation above. In the other, a test of
+      paged snapshots counted the device's own first snapshot request. `link-tests-06/` fixes both (logs 233–239:
+      17 of 17, six times), and `link-tests-07/` adds a test of undeclared JSON (logs 240–241: 18 of 18).
+    - `link-tests-08/` (log 271) did not compile: Swift's Glibc module does not declare `pipe2`. `link-tests-09/`
+      uses `pipe` and `fcntl` (logs 272–278: 18 of 18, six times).
+    - `link-tests-10/` adds a test of the transport bound (logs 308–311: 19 of 19, three times).
+  - Mutations of the link. Each was run against the whole scratch suite, and every file was restored byte for byte.
+    - `mutations-08/` (logs 242–270), against `link-tests-07/`: 23 of 29 failed a test. The other six are the
+      crashes above.
+    - `mutations-09/` (logs 279–307), against `link-tests-09/`: 28 of 29 failed a test, and nothing crashed. The
+      survivor decoded change and snapshot answers within the control bound instead of the transport bound. It led
+      to `link-tests-10/`.
+    - `mutations-10/` (log 312): that mutation fails the test of the transport bound.
+  - Regression before the M3c4 commits (`regression-m3c4-03/run.sh`, logs 313–329). The scripts in
+    `regression-m3c4-01/` and `regression-m3c4-02/` were superseded before they ran.
+    - lint;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS;
+    - rebuilt on the final source: `link-tests-10/` (19 tests), `router-tests-02/` (18), `tls-tests-02/` (6),
+      `ledger-tests-03/` (41), `authority-tests-08/` (53) and `ledger-engine-tests-03/` (33).
+- **Requirements:** TRUST-02, TRUST-03, SYNC-03, SYNC-05, SYNC-08, API-02, API-03, LIMIT-01.
