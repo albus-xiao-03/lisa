@@ -41,14 +41,11 @@ extension CoreDeviceAPI {
     /// The typed refusal for `error`. Details never carry secrets; an unexpected failure is logged by its kind only.
     func refuse(_ error: any Error, _ request: APIRequest) -> APIResponse {
         let (code, detail) = Self.refusal(error)
+        let route = Self.routeName(request.path)
         if code == .temporarilyUnavailable {
-            logger.warning(
-                "v2 request not served",
-                ["route": .public(Route(request.path)?.path ?? "unknown"), "error": .public(Self.kind(error))])
+            logger.warning("v2 request not served", ["route": .public(route), "error": .public(Self.kind(error))])
         } else {
-            logger.debug(
-                "v2 request refused",
-                ["route": .public(Route(request.path)?.path ?? "unknown"), "code": .public(code.rawValue)])
+            logger.debug("v2 request refused", ["route": .public(route), "code": .public(code.rawValue)])
         }
         let document = TransportErrorDocument(code: code, detail: detail)
         var headers = ["Content-Type": "application/json", "Cache-Control": "no-store"]
@@ -76,6 +73,11 @@ extension CoreDeviceAPI {
         default:
             (.temporarilyUnavailable, "Core cannot serve this request now")
         }
+    }
+
+    /// The route `path` names, safe to log: a path Core does not serve is logged as `unknown`.
+    static func routeName(_ path: String) -> String {
+        Route(path)?.path ?? EnrollmentRoute(path)?.path ?? "unknown"
     }
 
     /// The kind of an error, safe to log.
