@@ -233,7 +233,8 @@ extension CoreLedger {
 
     /// Revokes an installation. The revocation takes effect at a newly reserved position: decisions before it stand,
     /// and from it on no operation signed under the installation's authority is applied, in any writer incarnation.
-    /// Its undecided work is queued for re-evaluation, which rejects it even if its dependencies never arrive.
+    /// Its undecided work is queued for re-evaluation, which rejects it even if its dependencies never arrive, and the
+    /// introductions it presented that are open or wait for the owner are invalidated in the same transaction.
     @discardableResult
     public func revoke(_ installation: InstallationID, nowMilliseconds now: Int64) throws -> LogPosition {
         try revocation(of: installation, nowMilliseconds: now).position
@@ -258,6 +259,12 @@ extension CoreLedger {
             try session.query(
                 "UPDATE ledger_operations SET state = 'ready' WHERE origin = ? AND state = 'waiting'",
                 [.blob(installation.bytes)])
+            try session.query(
+                """
+                UPDATE ledger_introductions SET state = 'invalidated', closed_ms = ?, request = NULL, pending = NULL,
+                    leaf_not_after_ms = NULL
+                WHERE presenter = ? AND state IN ('open', 'pending')
+                """, [.integer(now), .blob(installation.bytes)])
             return (position, true)
         }
         _ = try releasePending(nowMilliseconds: now)
