@@ -225,8 +225,8 @@ public final class HostCore: Sendable {
 
     // MARK: Runtime cycle
 
-    /// Core's part of every runtime cycle: pending follow-ups, then compaction of expired history when it is due.
-    /// Returns the problems to report, or nil.
+    /// Core's part of every runtime cycle: pending follow-ups, compaction of expired history when it is due, then the
+    /// enrollment deadlines. Returns the problems to report, or nil.
     func cycle() async -> String? {
         var problems: [String] = []
         switch await followUps.drain() {
@@ -238,7 +238,21 @@ public final class HostCore: Sendable {
             problems.append(problem)
         }
         if let problem = compactIfDue() { problems.append(problem) }
+        if let problem = expireEnrollments() { problems.append(problem) }
         return problems.isEmpty ? nil : problems.joined(separator: "; ")
+    }
+
+    /// Persists what time has decided about enrollment (R2-DEC-19): an expired invitation loses its token hash and
+    /// challenges, and a signed result past its retention is purged. Every enrollment request does this first too;
+    /// the cycle makes it hold while no request arrives. When nothing is due, its short transaction changes no row.
+    func expireEnrollments() -> String? {
+        do {
+            try ledger.expireEnrollments(nowMilliseconds: Self.milliseconds(clock.now()))
+            return nil
+        } catch {
+            logger.warning("Core's enrollment deadlines could not be applied", ["error": .public(Self.kind(error))])
+            return "Core's enrollment deadlines could not be applied; the next cycle tries again"
+        }
     }
 
     /// Expires incremental history older than its retention once per compaction interval.
