@@ -112,7 +112,7 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - A device that holds the owner's invitation uses four routes without a credential: `POST /v2/challenges`, `POST /v2/enrollment`, `POST /v2/enrollment/status` and `POST /v2/enrollment/cancel`. [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#enrollment-routes-m3d2) gives their documents and checks.
   - `POST /v2/enrollment` binds the client certificate its connection presents: the request names that certificate's key and the SHA-256 of its DER. Without a certificate the answer is `401`.
   - Each route takes POST only, no query parameters, and a body of at most 1 KiB (challenges), 64 KiB (enrollment) or 4 KiB (status and cancellation).
-  - The owner's routes and commands for invitations are not served yet.
+  - The owner creates each device's invitation with `POST /admin/core/invitations` (below).
 - **v1 is closed to devices.**
   - On the device listener, every request outside `/v2` gets `426` with v1's error body, code `forbidden`, and `Lisa-API-Version`. This includes health and pairing.
   - An R1 app reads this as a refusal: a queued change is marked failed and kept for the owner to resolve.
@@ -132,16 +132,29 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - The work is recorded with the decision, so work that a crash or a stop interrupts is done by the next run.
 - **Core's administration.** `lisa core` uses these routes (`docs/OPERATIONS.md`).
   - Only the owner listener serves them, to the owner with the credential of the run, as for v1. In Core mode the device listener answers them with `426`, as it answers v1.
-  - `GET /admin/core/status` reports Core's dataset, epoch, history positions, roster version and signer key ID. It also reports the origin devices use, the published TLS pins (base64 SHA-256 digests), the device, operation and security-event counts, and whether admission is open and coverage complete. It carries no owner content.
+  - `GET /admin/core/status` reports Core's dataset, epoch, history positions, roster version and signer key ID. It also reports the origin devices use, the published TLS pins (base64 SHA-256 digests), the device, operation and security-event counts, and whether admission is open and coverage complete. `neverSeenDevices` counts the active installations Core has not authenticated since they enrolled. It carries no owner content.
   - `GET /admin/core/devices` lists every installation of the current roster, active or revoked. Each entry has its device class, name, signing key IDs, transport leaf count and capabilities. It also has its latest checkpoint report of the current epoch, as a position and when Core recorded it. The list carries Core's head position, so a device's lag can be read.
+    - `enrolledAt` is when Core registered the installation's credential, at its enrollment.
+    - `firstSeenAt` is when Core first authenticated it on the listener for devices, or absent if it never has. An active installation without it is one for the owner to review: if it is not the owner's device, revoke it.
   - `POST /admin/core/devices/{installation}/revoke` takes no body. It revokes the installation for good. The answer gives the position from which its authority ends and the roster version that publishes the revocation.
     - An installation already revoked answers `alreadyRevoked: true` and changes nothing. Of requests that revoke one installation at once, exactly one answers `alreadyRevoked: false`.
     - Before answering, the host applies the agenda work that the revocation released. If it could not, `agendaProblem` says why; the revocation stands, and the next cycle tries again.
+  - `POST /admin/core/invitations` creates a single-use invitation for one device.
+    - The body is JSON of at most 1,024 bytes: `{"name": "…", "deviceClass": "mac" | "iphone" | "ipad"}`. The name is 1–64 bytes of UTF-8 without control characters or line breaks. Other keys are ignored, as on every route.
+    - The answer carries the invitation and its `ownerText`, the `lisa-pair:4:` text the device enrolls with. It holds the invitation's token, and no other answer ever carries it: Core keeps only a hash of the token. Nothing logs it.
+    - The invitation expires ten minutes after its creation.
+  - `GET /admin/core/invitations` lists every invitation, newest first. Each entry has its ID (`enrollment`), name, class, state, creation and expiry times and failed attempts. A used one also has the installation and device it enrolled and when.
+    - The state is read as of the request: `open`, `committed` (used, and Core still holds the device's signed result), `purged` (used, result gone after 7 days), `cancelled`, `expired` or `invalidated` (after 5 failed attempts).
+  - `POST /admin/core/invitations/{enrollment}/cancel` takes no body. It cancels an open invitation, so no device can enroll with it, and answers the invitation as it now stands.
+    - An invitation that is no longer open answers `alreadyClosed: true` and changes nothing. A used one keeps its device, which only a revocation removes. Of requests that cancel one invitation at once, exactly one answers `alreadyClosed: false`.
   - Every answer carries `Lisa-Listener-Generation`, a random value for this start of the server, which `lisa serve` also writes to its owner endpoint file. Every document names its dataset.
   - Errors are v1 error documents:
     - `401` without the credential of the run;
-    - `400` for a request body, or for a malformed installation ID (field `installation`);
-    - `404` for an installation that is not enrolled, or for any other route under `/admin/core`;
+    - `400` for a body on a route that takes none, a missing or malformed invitation request, or a name Core cannot use (field `name`);
+    - `400` for a malformed installation ID (field `installation`) or invitation ID (field `enrollment`);
+    - `413` for an invitation request over 1,024 bytes;
+    - `409` while 10 invitations are open, or while admission is closed;
+    - `404` for an installation that is not enrolled, an invitation Core does not hold, or any other route under `/admin/core`;
     - `404` with "does not run Lisa Core" on a host without Core mode, after the credential is checked.
 
 ## Routes
