@@ -1154,6 +1154,70 @@ listener (plan §4.3, §4.4, §5.1). R2-DEC-24 records why each rule below was c
 - **Not yet.** The candidate and presenter clients, and these routes over TLS end to end (M3d5c). Device names that
   the legacy converter carries into the roster must keep to one line as well (M3f).
 
+### Introduction clients (M3d5c)
+
+The devices' sides of an introduction (plan §4.3, §4.4) are in `LisaCoreLink`, beside the enrollment client of M3d4.
+The pairing channel that carries the transcript, the confirmations and the introduction between the two devices is the
+platform's. R2-DEC-25 records why each rule below was chosen.
+
+- **The presenter.** `IntroductionPresenter` signs for an enrolled member with its current signing key. It refuses
+  before signing unless, in order:
+  - its verified trust is fresh (`stale_trust`), for its dataset (`dataset_mismatch`) and the transcript's epoch
+    (`epoch_mismatch`);
+  - the trust holds it as an active member (`not_a_member`, `revoked`) whose current key is the signer and the
+    transcript's presenter key (`unknown_key`), and whose export key and a TLS leaf not yet expired are the
+    presenter's keys in the transcript (`binding_mismatch`);
+  - the transcript names Core exactly as the trust does: Core's current signing key, its origin and its pins, in
+    `pin` mode (`binding_mismatch`);
+  - the pairing session is still live (`expired`), and the introduction's lifetime is above zero and at most ten
+    minutes (`invalid_value`);
+  - the candidate's confirmation is the other role's and proves possession of the candidate's export key against the
+    presenter's challenge key;
+  - the candidate's name keeps to one line, as Core requires (`invalid_value`).
+
+  The introduction names the trust's delegation policy only when the trust lists the presenter with `introduce`, so
+  that Core may admit the candidate at once while that policy is current. Otherwise the owner decides at Core.
+- **The candidate's parts.** `ConfirmedIntroduction` holds the transcript, both confirmations and the introduction.
+  Each confirmation must be its role's and verify against the transcript. The introduction must name the transcript's
+  session, dataset, presenter epoch, digest and candidate, and verify with the presenter's signing key in the
+  transcript. Whether the presenter may introduce a device is Core's decision.
+- **Before any byte.** `DeviceEnrollment.enroll(_:identity:)` refuses with `refusedBeforeSending`, storing and sending
+  nothing, unless the introduction is unexpired by the device's clock, the identity is the transcript's candidate (its
+  three keys and its class), the name keeps to one line, and the transcript names Core in `pin` mode. An owner CA waits
+  for P-08.
+- **One exact request, without a challenge.** The introduction is the proof. The request's issuer is the transcript's
+  Core key, and its pin is the transcript's first pin, the only key the device's connection accepts. The attempt is
+  named by the pairing session, records its kind, and is stored as `prepared`, then as `submitted` before the first
+  send. From then on only the identical bytes are sent, as for an invitation.
+- **Core's answers.**
+  - A result (200) pairs as for an invitation, with first trust fetched since the transcript's Core key and
+    established from it.
+  - The pending answer (202) must answer exactly the stored request, for the attempt's dataset and the introduction's
+    epoch, with a deadline no later than the introduction's expiry. When the saved issuer signed it, its signature must
+    verify; after a rotation of Core's key the pinned connection authenticates it. The attempt then waits for the
+    owner (`ownerApproval`, with the deadline). Nothing is stored, and the identical request recovers the owner's
+    decision. Any other pending answer is unusable (`outcomeUnknown`).
+  - A result under a status other than 200, or a pending answer under a status other than 202, is unusable. A
+    first-bootstrap attempt never takes a pending answer.
+  - After `forbidden` or `expired`, a status query decides as for an invitation, and `rejected` closes the attempt as
+    `rejected`.
+  - Core answers a status only for an introduction whose request it holds. When it holds none:
+    - an `expired` refusal (an expired introduction or certificate) closes the attempt: `expired` once the device's
+      clock passes the introduction's expiry, `refused(expired)` before;
+    - a `forbidden` refusal waits (`refusedWhileOpen`) until the introduction's expiry plus the allowed clock skew of
+      five minutes, then closes the attempt as `expired`. Core gives that refusal for a full roster under delegation,
+      which the owner can fix, and for an introduction withdrawn or invalidated before this request arrived.
+- **Cancellation.** Core cancels an introduction that waits for the owner, and `rejected` closes the attempt as
+  `rejected`. While Core holds no request for the introduction, one sent earlier may still arrive, so the
+  cancellation stays pending until the introduction's expiry plus the skew, and then the attempt closes as
+  `cancelled`.
+- **The presenter's withdrawal.** `HTTPCoreLink.withdrawIntroduction(_:)` sends the `introduction_withdrawal` of a
+  session over the member link and returns Core's `enrollment_status` of the presenter's attempt (M3d5b).
+- **Records.** An introduction's attempt records `"kind": "introduction"`, and a first-bootstrap attempt omits the
+  field. The attempt's ID must be the pairing session and its expiry the introduction's, as its stored request
+  proves. A closed attempt may be `rejected`. The pending answer is not stored.
+- **Not yet.** The Apple adapters and the pairing channel (M5); an owner CA (P-08).
+
 ## Verification
 
 - **M2.**
