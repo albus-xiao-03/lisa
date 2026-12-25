@@ -2,7 +2,9 @@
 // owner listener on a free port for the CLI in client mode. Both go through the host's one router. In Core mode
 // (R2 plan §5.1) the device listener is Lisa's own TLS and asks every connection for a client certificate; requests
 // under `/v2` go to Core's member API, with a body bound of their own, and the v1 API is closed to devices. The owner
-// listener also serves Core's administration to the local owner, naming its generation in every answer.
+// listener also serves Core's administration to the local owner, naming its generation in every answer. While a
+// restore holds Core for review (R2 plan §6), the owner listener's v1 API answers only its health check, and Core's
+// follow-up consumer does not run.
 
 import Foundation
 import LisaAPI
@@ -48,6 +50,7 @@ public final class HostAPIServer: Sendable {
         let owner = APIListenerConfiguration(role: .owner, address: "127.0.0.1", port: 0, transport: .plain)
         let router = host.router
         let access = host.ownerAccess
+        let held = core?.hold != nil
         let generation = Base64URL.encode(RandomTokens.bytes(16))
         var limits = limits
         if let core {
@@ -65,6 +68,7 @@ public final class HostAPIServer: Sendable {
                 return response
             }
             guard let origin = origin(for: peer) else { return forbidden }
+            if held, HostCore.closedWhileHeld(request) { return HostCore.heldLegacy }
             return await router.handle(request, origin: origin)
         }
         let credential = host.ownerAccess.issue()
