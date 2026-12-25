@@ -26,16 +26,35 @@ public struct CoreLedgerSettings: Hashable, Sendable {
     public var releasePerTransaction: Int
     /// The projection scope Core serves.
     public var scope: String
+    /// How long an owner invitation stays open (plan §4.2: ten minutes).
+    public var invitationLifetimeMilliseconds: Int64
+    /// How long Core keeps the signed result of a consumed enrollment for an identical retry (plan §4.4: seven days).
+    public var enrollmentResultRetentionMilliseconds: Int64
+    /// How long a challenge for a status or cancellation query stays usable.
+    public var queryChallengeLifetimeMilliseconds: Int64
+    /// The latest a candidate's TLS leaf may expire, measured from Core's clock at enrollment: the plan's proposed
+    /// 180-day leaf lifetime and one day for device clocks that run ahead.
+    public var maximumLeafLifetimeMilliseconds: Int64
+    /// Failed attempts after which an invitation is invalidated (plan §4.4: five).
+    public var maximumEnrollmentFailures: Int
 
     public init(
         limits: ProtocolLimits = .standard, retentionMilliseconds: Int64? = nil, maximumWaiting: Int = 10_000,
-        releasePerTransaction: Int = 16, scope: String = "all"
+        releasePerTransaction: Int = 16, scope: String = "all", invitationLifetimeMilliseconds: Int64 = 600_000,
+        enrollmentResultRetentionMilliseconds: Int64 = 7 * 86_400_000,
+        queryChallengeLifetimeMilliseconds: Int64 = 120_000, maximumLeafLifetimeMilliseconds: Int64 = 181 * 86_400_000,
+        maximumEnrollmentFailures: Int = 5
     ) {
         self.limits = limits
         self.retentionMilliseconds = retentionMilliseconds ?? Int64(limits.incrementalHistoryDays) * 86_400_000
         self.maximumWaiting = maximumWaiting
         self.releasePerTransaction = releasePerTransaction
         self.scope = scope
+        self.invitationLifetimeMilliseconds = invitationLifetimeMilliseconds
+        self.enrollmentResultRetentionMilliseconds = enrollmentResultRetentionMilliseconds
+        self.queryChallengeLifetimeMilliseconds = queryChallengeLifetimeMilliseconds
+        self.maximumLeafLifetimeMilliseconds = maximumLeafLifetimeMilliseconds
+        self.maximumEnrollmentFailures = maximumEnrollmentFailures
     }
 }
 
