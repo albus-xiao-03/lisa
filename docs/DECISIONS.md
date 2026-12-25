@@ -1752,3 +1752,148 @@ Requirement IDs are R2 requirements unless marked R1.
     - rebuilt on the final source: `link-tests-10/` (19 tests), `router-tests-02/` (18), `tls-tests-02/` (6),
       `ledger-tests-03/` (41), `authority-tests-08/` (53) and `ledger-engine-tests-03/` (33).
 - **Requirements:** TRUST-02, TRUST-03, SYNC-03, SYNC-05, SYNC-08, API-02, API-03, LIMIT-01.
+
+## R2-DEC-17 — M3c5a: Core mode in the host
+
+- **Origin.**
+  - Plan §3.3 makes Core decide every canonical change and has the application follow devices' decisions. §5.1
+    serves the member routes on Core's TLS listener, with request limits by route and no admin access there. §5.2
+    keeps v1 frozen and refuses its unsafe mutations with an upgrade refusal. §4.5 publishes new HTTPS keys in
+    advance, §5.3 makes the cutover a separate step, and §6 never lets a restore rewind members.
+  - Earlier decisions left this step obligations: the services over `LedgerRecordStore`, one ledger per process
+    with the host's projection, and a follow-up consumer (R2-DEC-12, R2-DEC-13). The router is to run on a native
+    TLS listener that requests client certificates, never on an event loop, with a body bound of its own for `/v2`
+    only (R2-DEC-15, R2-DEC-16).
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency.
+  - `docs/SYNC-PROTOCOL.md` ("Core mode in the host (M3c5a)") states them as rules. `docs/API.md`,
+    `docs/SETUP-LINUX.md` §9, `docs/OPERATIONS.md` and `config.example.json5` describe them for the owner.
+- **Decided.**
+  - **A `core` configuration section, off by default.**
+    - It holds `enabled`, `origin`, `signingKeySecret`, `exportKeySecret`, `nextTLSKeyPins` (at most three) and
+      `certificateClockSkewSeconds` (0–3600, default 300).
+    - The origin is exactly `https://host[:port]`, as rosters carry it. Core checks it again when it publishes it.
+    - The keys are references to protected secrets, as every Lisa secret is: unencrypted P-256 PEM keys, in
+      PKCS #8 or SEC 1 form.
+    - Core mode needs `api.tls.mode native`, because a device proves itself with a client certificate that only
+      Lisa's own TLS can request. The validator reports a missing origin or key reference, and any other TLS mode,
+      at `core.enabled`.
+  - **A new data directory only.**
+    - Core mode creates its dataset only when the store holds no ledger and no records. A data directory with R1
+      records is refused: converting them is the cutover (§5.3), which needs its own fence and the owner's
+      approval.
+    - A host without Core mode refuses a data directory that holds a Core ledger. Its writes would change records
+      around the ledger, and members would never learn of them.
+    - A signing key other than the one Core signs with is refused. A lost key is recovered by re-anchoring (§6),
+      never by configuring another key.
+  - **The ledger first.**
+    - The host opens the ledger right after its store, before anything writes, with
+      `DomainProjection(configured:)` from its configuration.
+    - The host's services are composed over `LedgerRecordStore`. The owner's v1 changes on the owner listener are
+      therefore Core's own decided changes, and members receive them.
+    - One-off imports write through the same store. Today's importers write no record that replicates, so this
+      changes nothing yet; it keeps future importers on the ledger.
+  - **Pins and rosters.**
+    - The roster pins the SHA-256 digest of the native TLS leaf's SPKI, then each configured next pin that differs
+      from it, so a new key can be published before it is installed (§4.5).
+    - `CoreLedger.updateDescriptor` now returns whether it published. At every start the host publishes a roster
+      only when the origin, the pins or the export key changed.
+  - **One TLS identity, and `/v2` only where members are.**
+    - The identity is read when the host opens, and asks every connection for a client certificate. The listener
+      for devices uses it.
+    - The member API answers `/v2` on that listener only. Anywhere else, `/v2` is refused before authentication
+      with `unsupported_feature` (`426`), and nothing of the request is reflected.
+  - **v1 closed to devices until its converter exists.**
+    - In Core mode, every request outside `/v2` on the listener for devices gets v1's `forbidden` error with
+      status `426` and the v1 version header. Capabilities report `legacy: "closed"`.
+    - v1's device path lacks the channel rule and the preference removal (R2-DEC-12), and v1 pairing would issue
+      credentials outside Core's membership. Opening it waits for the converter (M3f).
+    - R1 clients read the refusal: a queued change is marked failed and kept. The owner listener keeps v1 for the
+      owner's command line.
+  - **Body bounds by route at the server.**
+    - `APIServerLimits.bodyBounds` holds bounds by path prefix. The first bound that covers a request's target
+      applies; other targets keep `maxBodyBytes`.
+    - A bound covers its prefix and the paths under it, at a segment boundary, before any query or fragment. It
+      matches the target as sent, so a percent-encoded prefix gets the default, smaller bound.
+    - In Core mode, `/v2` gets the largest route bound, which is the transport bound. Each route applies its own
+      bound after authentication, and v1 keeps 256 KiB and its `413`.
+  - **Follow-ups.**
+    - An actor drains the ledger's follow-ups and passes them to `LisaApplication.propagate`, as R1 propagates its
+      own changes, including `.planChanged` and `.proposalChanged` (R2-DEC-13).
+    - It reads batches of 256, at most 16 per drain, and applies each batch before completing it. A crash
+      therefore applies a batch again; the work is safe to repeat.
+    - While the network server runs, every submission that Core answers with `200` wakes the consumer, without
+      blocking the request. The consumer drains once when it starts, so an earlier run's follow-ups are applied
+      without a new submission. It stops with the server.
+    - Every runtime cycle also drains, through a new hook for the host's own steps (`HostRuntime`'s `steps`). This
+      serves `lisa run-once` and the embedded host. A step's problem is reported in the cycle's outcome.
+    - The same cycle compacts Core's expired history once per maintenance interval. A failed compaction is
+      retried at the next cycle.
+  - **The request path.** The handler runs Core's short ledger transactions in the server's request task, as the
+    v1 router runs its own. No NIO event loop runs them (R2-DEC-15, R2-DEC-16).
+  - **R1's restore never rewinds a Core dataset.**
+    - `StoreRestore` refuses a backup that holds a ledger, and refuses to replace a database that holds one, with
+      `RestoreRefusal.coreDataset`. Nothing is changed.
+    - A database that cannot be read is still replaced, as in R1. Core's own recovery restores under a new
+      recovery epoch (§6, M3e).
+- **Rejected.**
+  - Converting an R1 data directory when Core mode first starts. That is the cutover, which needs inventory,
+    validation and a fence (§5.3).
+  - Keeping v1 open to devices before the converter.
+  - Applying follow-ups inside the submitting request. The member's answer would wait for replanning, and a
+    failure there would look like a failed submission.
+- **Recorded limitations.**
+  - Devices cannot enroll yet (M3d). The tests admit members directly in the ledger with a credential verifier and
+    their leaf's pin, as enrollment will.
+  - A `/v2` body above the transport bound gets the server's own `413` in v1's format, before Core reads it. The
+    engine never sends one.
+  - The owner listener applies the same body bounds, then refuses `/v2`.
+  - `lisa doctor` reports that Core's key references resolve, not that they hold P-256 keys. The host's start
+    reports that.
+  - A drain runs `propagate` on the consumer's actor, so it occupies one cooperative thread during its SQLite work,
+    as R1's router does.
+- **Obligations on later milestones.**
+  - **M3c5b.** `lisa core` status, devices and revoke. A revocation releases waiting operations, so it wakes the
+    consumer as a submission does.
+  - **M3d.** Enrollment gives the device the roster's pins, its client identity and its credential.
+  - **M3e.** Core recovery, which restores under a new recovery epoch where R1's restore refuses.
+  - **M3f.** The converter opens v1 to devices (`legacy: "open"`) with the channel rule and the preference
+    removal.
+  - **DATA-03 projections (M3/M5).** The v2 proposal projections publish the review digest (R2-DEC-13). No v2
+    proposal projection exists yet.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, over loopback, with synthetic keys,
+  certificates and data. No Apple platform, physical device or deployed host took part.
+  - Logs 330–337, on the M3c5a source:
+    - the debug build without warnings (logs 330 and 333);
+    - lint (log 331: four lines too long, then fixed; log 332: clean);
+    - the R1 suite (log 334: the example configuration lacked the new `core` section, which
+      `config.example.json5` now documents; log 335: 376 tests in 66 suites);
+    - the owner harness, 28 PASS (logs 336–337).
+  - The host tests: a scratch package, copied anew for each change. Each host opens through `LisaHost.open` from a
+    configuration file that Lisa's loader reads, and `HostAPIServer` serves it on loopback TLS that asks every
+    connection for a client certificate. Devices use the HTTPS link over curl with their client certificates and
+    Core's pin; the owner uses the CLI's loopback transport over libcurl. Devices are admitted directly in the
+    ledger, because enrollment arrives in M3d.
+    - `host-core-tests-01/` (log 338) did not compile: a cancelled reminder's state carries a reason.
+      `host-core-tests-02/` fixes the test (logs 339–340: 33 of 33).
+    - `host-core-tests-03/` adds tests for the two survivors below and for a step's problem (logs 385–386: 35 of
+      35).
+  - Mutations of Core mode in the host. Each was run against the whole scratch suite, and every file was restored
+    byte for byte.
+    - `mutations-11/` (logs 341–384), against `host-core-tests-02/`: 42 of 44 failed a test. They cover the
+      listeners' dispatch and refusals, the body bounds, the follow-up consumer and runtime step, the opening rules,
+      roster publication, the configuration rules, the settings mapping and the restore guard. One survivor matched
+      a body bound against the target with its query; the other ignored the configured clock skew for client
+      certificates. They led to `host-core-tests-03/`.
+    - `mutations-12/` (logs 387–389), against `host-core-tests-03/`: both survivors fail a test, and so does a new
+      mutation that drops a step's problem.
+  - Regression before the M3c5a commits (`regression-m3c5a-01/run.sh`, logs 390–408):
+    - lint;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS;
+    - rebuilt on the final source: `host-core-tests-03/` (35 tests), `link-tests-10/` (19), `router-tests-02/` (18),
+      `tls-tests-02/` (6), `ledger-tests-03/` (41), `authority-tests-08/` (53) and `ledger-engine-tests-03/` (33).
+  - Not tested, because nothing can exercise it yet: imports through the ledger's store. No importer writes a
+    record that replicates.
+- **Requirements:** API-01, API-02, API-03, CORE-03, CORE-04, CORE-06, TRUST-02, TRUST-03, TRUST-04, MIG-04, LIMIT-01,
+  NOT-01, WORK-01 (each in part).
