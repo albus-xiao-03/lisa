@@ -1,10 +1,12 @@
-// `lisa core backup` and `lisa core verify-backup`: a signed backup of Lisa Core's dataset, and its verification
-// (R2 plan §6). Core mode only.
+// `lisa core backup`, `lisa core verify-backup` and `lisa core restore`: a signed backup of Lisa Core's dataset, its
+// verification, and its restore, held for review (R2 plan §6). Core mode only.
 //
 // Privilege paths. A backup is taken while no host runs: it holds the data directory's lock, reads the database through
 // a connection that cannot write, and signs the manifest with Core's signing key from the configured secret store.
 // While `lisa serve` runs it is refused with code 4. Verification reads only the backup and the anchor: the Core
-// signing key named with `--signer`, or else the configured one.
+// signing key named with `--signer`, or else the configured one. A restore also runs while no host runs, holding the
+// lock, and is refused with code 4 otherwise: its anchor is the configured signing key, which must have signed the
+// backup, and it moves the database it replaces aside, never deleting it.
 
 import ArgumentParser
 import Foundation
@@ -96,6 +98,71 @@ extension CoreCommand {
             try host.output.emit(check) { CoreBackupText.check($0) }
         }
     }
+
+    struct Restore: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "restore",
+            abstract: "Restore a Core backup, held for review (no host may be running).",
+            discussion: """
+                The backup is verified with the configured signing key, which must be the key that signed it, then \
+                copied beside the database, held for review and renamed into place; the database it replaces is \
+                moved aside, never deleted. A new restore needs a data directory without a database, or with the \
+                database of the backup's dataset. Until a review releases the hold, the host starts in evidence-only \
+                mode: it publishes nothing, runs no source, delivery, reminder or maintenance, and its v1 API answers \
+                only the health check. A restore that stopped is finished by running `lisa core restore` again, with \
+                or without the backup; one that has installed nothing can be abandoned with --abandon.
+                """)
+
+        @OptionGroup var host: HostOptions
+
+        @Argument(
+            help: ArgumentHelp(
+                "The backup's manifest (lisa-core-<dataset>-<time>.sqlite.manifest.json); omit it to finish a "
+                    + "restore that stopped.", valueName: "manifest"))
+        var manifest: String?
+
+        @Flag(help: "Abandon a restore that stopped before it installed anything.")
+        var abandon = false
+
+        func validate() throws {
+            if abandon, manifest != nil { throw ValidationError("--abandon takes no manifest") }
+        }
+
+        func run() async throws {
+            let settings = try CoreSession.coreSettings(host)
+            if abandon {
+                let abandonment = try Self.attempt { try LisaHost.abandonCoreRestore(settings: settings) }
+                try host.output.emit(abandonment) { CoreBackupText.abandonment($0) }
+                return
+            }
+            let backup = manifest.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            let summary = try Self.attempt {
+                try LisaHost.restoreCore(
+                    settings: settings, secrets: HostSession.platform(mode: "cli").secrets, manifest: backup)
+            }
+            try host.output.emit(summary) { CoreBackupText.restore($0) }
+        }
+
+        /// Runs `body`, reporting its failure: code 4 while another Lisa runtime owns the data directory.
+        static func attempt<Value>(_ body: () throws -> Value) throws -> Value {
+            do {
+                return try body()
+            } catch let error as RuntimeError {
+                if case .dataDirectoryInUse(let directory, let owner) = error {
+                    Output.error(
+                        "the data directory \(directory) is owned by another Lisa runtime"
+                            + (owner.map { " (\($0))" } ?? "")
+                            + ": a Core restore runs while no host runs, so stop it first")
+                } else {
+                    Output.error(error.description)
+                }
+                throw LisaExit.dataDirectoryInUse
+            } catch {
+                Output.error(String(describing: error))
+                throw LisaExit.failure
+            }
+        }
+    }
 }
 
 /// The human-readable forms of backup results.
@@ -118,5 +185,26 @@ enum CoreBackupText {
             "signed by \(check.backup.signerKeyID), vouched for by \(check.anchorKeyID)",
             "members: \(check.activeMembers) active, \(check.revokedMembers) revoked",
         ].joined(separator: "\n")
+    }
+
+    static func restore(_ summary: CoreRestoreSummary) -> String {
+        [
+            (summary.resumed ? "finished restoring" : "restored") + " Core dataset \(summary.dataset) from the "
+                + "backup at position \(summary.sourcePosition) (epoch \(summary.sourceEpoch), roster version "
+                + "\(summary.sourceRosterVersion))",
+            "backup: \(summary.manifest), signed by Core signing key \(summary.signerKeyID)",
+            "restore: \(summary.restore), recorded in \(summary.record)",
+            summary.previousDatabase.map { "the database it replaced was moved to \($0)" }
+                ?? "the data directory held no database",
+            "held for review: \(summary.heldScopes.joined(separator: ", ")); recovery epoch \(summary.reservedEpoch) "
+                + "is reserved for the review",
+            "until a review releases the hold, the host starts in evidence-only mode: it publishes nothing, runs no "
+                + "source, delivery, reminder or maintenance, and its v1 API answers only the health check",
+        ].joined(separator: "\n")
+    }
+
+    static func abandonment(_ abandonment: CoreRestoreAbandonment) -> String {
+        (["abandoned restore \(abandonment.restore) of \(abandonment.manifest), recorded in \(abandonment.record)"]
+            + abandonment.staged.map { "kept: \($0)" }).joined(separator: "\n")
     }
 }
