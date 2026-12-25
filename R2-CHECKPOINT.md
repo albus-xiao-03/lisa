@@ -1,7 +1,7 @@
 <!-- Resumable R2 implementation checkpoint (plan §1, O-7). Updated at every milestone and before pauses. -->
 # Lisa R2 — Implementation Checkpoint
 
-Last updated: 2026-12-25, during M3, after the M3d3 commits.
+Last updated: 2026-12-25, during M3, after the M3d5a commits.
 
 ## Position
 
@@ -13,8 +13,8 @@ Last updated: 2026-12-25, during M3, after the M3d3 commits.
   - Tree fingerprint `7a6b235595daf22e6fe47bd5e5af4b6445ec720d50fbe5abf9ee8d37cb374810`, 952 files.
   - Its last code commit is `fea29d69`. The commits after it, and after this revision, change documentation and records only.
 - **Stage:** M0, M1 and M2 are complete, apart from the checks listed as not completed below. M3 (Core authority and enrollment) is in progress.
-  - **Committed:** M3a, the Core ledger (R2-DEC-11); M3b, Core's writer, routing and projection (R2-DEC-12); M3b2, devices' plan-block, reminder and proposal actions at Core (R2-DEC-13); M3c1, member authentication and replication checkpoints in the ledger (R2-DEC-14); M3c2 and M3c3, client leaves on the TLS listener and Core's `/v2` member API (R2-DEC-15); M3c4, devices' HTTPS link to Core (R2-DEC-16); M3c5a, Core mode in the host (R2-DEC-17); M3c5b, `lisa core` status, devices and revocation (R2-DEC-18); M3d1, first-bootstrap enrollment in the Core ledger (R2-DEC-19); M3d2, the `/v2` enrollment routes (R2-DEC-20); M3d3, the owner's invitations and the never-seen review (R2-DEC-21); and M3d4, the portable enrollment client (R2-DEC-22).
-  - **Next:** M3d5, the rest of enrollment without the P-08 certificate parts: introductions and pending owner decisions. Then M3e–M3h.
+  - **Committed:** M3a, the Core ledger (R2-DEC-11); M3b, Core's writer, routing and projection (R2-DEC-12); M3b2, devices' plan-block, reminder and proposal actions at Core (R2-DEC-13); M3c1, member authentication and replication checkpoints in the ledger (R2-DEC-14); M3c2 and M3c3, client leaves on the TLS listener and Core's `/v2` member API (R2-DEC-15); M3c4, devices' HTTPS link to Core (R2-DEC-16); M3c5a, Core mode in the host (R2-DEC-17); M3c5b, `lisa core` status, devices and revocation (R2-DEC-18); M3d1, first-bootstrap enrollment in the Core ledger (R2-DEC-19); M3d2, the `/v2` enrollment routes (R2-DEC-20); M3d3, the owner's invitations and the never-seen review (R2-DEC-21); M3d4, the portable enrollment client (R2-DEC-22); and M3d5a, introductions and pending owner decisions in Core's ledger (R2-DEC-23).
+  - **Next:** M3d5b, the routes for introductions: the owner's list, approval, rejection and delegation, with their `lisa core` commands, and the presenter's withdrawal. Then M3d5c, the candidate's and the presenter's clients end to end over TLS, and M3e–M3h.
   - **M3 commits:**
     - M3a: `5d781a3d`–`c3410f0a` (`.tmp/r2/20261224-m3/commits/m3a-commits.log`).
     - M3b: `2ff926df`–`206667dc` (`.tmp/r2/20261224-m3/commits/m3b-commits.log`).
@@ -29,6 +29,7 @@ Last updated: 2026-12-25, during M3, after the M3d3 commits.
     - M3d2: `ec35db72`–`962cc122` (`.tmp/r2/20261224-m3/commits/m3d2-commits.log`). Each commit holds one file, ordered so that additions come before their users; the intermediate commits were not built one by one. The verified state is `3afb0b4a`; the commits after it change documentation only.
     - M3d3: `3bf3dcf5`–`51d45199` (`.tmp/r2/20261224-m3/commits/m3d3-commits.log`). Each commit holds one file, ordered so that additions come before their users; the intermediate commits were not built one by one. The verified state is `85e2bd84`; the commits after it change documentation only.
     - M3d4: `90d18978`–`7fda6446` (`.tmp/r2/20261224-m3/commits/m3d4-commits.log`). Each commit holds one file, ordered so that additions come before their users; the intermediate commits were not built one by one. The verified state is `3c593dd9`; the commits after it change documentation only.
+    - M3d5a: `1d92c8de`–`8e9ec8a1` (`.tmp/r2/20261224-m3/commits/m3d5a-commits.log` for the first 12, `m3d5a-commits-resume.log` for the 13th). The script's 13th commit stopped because another Git process held `.git/index.lock`; `docs/DECISIONS.md` was staged, nothing else changed, and a resume script committed it once the lock was gone. Each commit holds one file, ordered so that additions come before their users; the intermediate commits were not built one by one. The verified state is `ef2f49bb`; the commits after it change documentation only.
   - **M3b code at `206667dc`.** It was checked before its commits, with the code unchanged since: lint (log 66), the scratch suites (logs 67–72), the debug build with 0 warnings (log 73), the R1 suite of 376 tests in 66 suites (log 74) and the harness, 28 PASS (log 75). Logs are under `.tmp/r2/20261224-m3/logs/`.
   - **M3b2 code at `ba7bcf32`.** It was checked before its commits, with the code unchanged since:
     - lint (logs 126–127);
@@ -97,6 +98,12 @@ Last updated: 2026-12-25, during M3, after the M3d3 commits.
     - lint (logs 794–795, 797–798, 806 and 882; the first found twelve findings, two of them Package.swift's earlier ones), the build with 0 warnings (logs 793, 796, 805, 877 and 883) and the R1 suite of 376 tests in 66 suites (log 884);
     - the harness, 28 PASS (logs 885–886, `harness-15/`);
     - rebuilt on the final source (logs 887–910, `regression-m3d4/run.sh`, driver log 911): `enrollment-client-tests-07/` (40 tests), `core-invitations-tests-06/` (20), `enrollment-routes-tests-02/` (14), `enrollment-tests-05/` (29), `ledger-tests-04/` (41), `router-tests-03/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-07/` (35).
+  - **M3d5a code at `ef2f49bb`.** It was checked before its commits, with the code unchanged since (`notes/m3d5a-committed-sources.sha256`):
+    - `introduction-tests-03/` and `-04/`, 48 and 51 tests in 7 suites: introductions, pending owner decisions, delegation, withdrawal, the candidate's queries, time, restart and races, against real Core databases with pairings built from the production pairing types (logs 918–919 and 994–995). Earlier copies found two test errors, each fixed in a new copy (logs 915–917). `enrollment-tests-06/`, 29 tests, follows the contract change (logs 920–921). Writing it found a product defect, fixed before its build: a tagged transport document that both lacked a field and carried a foreign one received a random code; fields are now checked in sorted order (R2-DEC-23);
+    - mutation checks: `mutations-23/`, 61 of 69 failed a test (logs 924–993). Seven survivors lacked a test, which `-04/` adds, and each failed it (`mutations-24/`, logs 996–1003). The eighth, i51, is equivalent: every caller checks the state first. Every file was restored;
+    - lint (logs 912–914, 922 and 1004; the first found one long line), the build with 0 warnings (logs 912, 923 and 1005) and the R1 suite of 376 tests in 66 suites (log 1006);
+    - the harness, 28 PASS (logs 1007–1008, `harness-16/`);
+    - rebuilt on the final source (logs 1009–1034, `regression-m3d5a/run.sh`, driver log 1035): `introduction-tests-04/` (51 tests), `enrollment-tests-06/` (29), `enrollment-client-tests-07/` (40), `enrollment-routes-tests-02/` (14), `ledger-tests-04/` (41), `router-tests-03/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-07/` (35). `core-invitations-tests-06/` failed only its schema 9 backfill test, which revoked a member at schema 8 and expected schema 9 to be the newest; `core-invitations-tests-07/` revokes after the migration and expects schema 10, and passes its 20 tests (logs 1036–1037).
   - **Not yet run for M3:** the formal regression from empty build directories at the end of M3.
 - **Authority:** the owner's instruction of 24 December 2026. It authorizes implementation of plan replacement revision 3 from M0 through M9, with local commits of one file each (`docs/DECISIONS.md` R2-DEC-01).
 
@@ -146,12 +153,13 @@ Last updated: 2026-12-25, during M3, after the M3d3 commits.
     - `harness-*/` state directories, `build-clean-01/` to `-06/` and `preflight-absent-*` paths, which were never created;
     - `drafts/`, with the scripts that applied the register update, and `apply-dryrun-01/`, where that script was tried on a copy.
   - `.tmp/r2/20261224-m3/` holds:
-    - `logs/` 01–911;
+    - `logs/` 01–1037;
     - the commit scripts, their messages and the commit logs (`commits/`);
-    - the scratch suites, mutation runs, regression scripts, probes, disk scripts and harness state directories that R2-DEC-11 to R2-DEC-22 name as evidence;
+    - the scratch suites, mutation runs, regression scripts, probes, disk scripts and harness state directories that R2-DEC-11 to R2-DEC-23 name as evidence;
     - `notes/m3-plan-notes.md`, the working notes for M3, and the source hashes taken around the M3c5a formatting pass (`notes/m3c5a-preformat-hashes.txt`, `notes/m3c5a-postformat-hashes.txt`);
     - the M3c5b notes: the design (`notes/m3c5b-design.md`), the parsing defect (`notes/m3c5b-dash-id-fix.md`), the drafts of R2-DEC-18 (`notes/r2-dec-18-draft-01.md` to `-04.md`), and the source hashes around its formatting pass and of its commits (`notes/m3c5b-*.txt`, `notes/m3c5b-committed-sources.sha256`);
-    - the M3d design, its M3d1 and M3d2 findings and the M3d3 plan (`notes/m3d-design.md`), the M3d3 findings (`notes/m3d3-findings.md`), the draft of R2-DEC-20 (`notes/r2-dec-20-draft-01.md`), and the hashes of the committed sources (`notes/m3d1-committed-sources.sha256`, `notes/m3d2-committed-sources.sha256`, `notes/m3d3-committed-sources.sha256`), and the M3d4 source hashes before copy 07 and of its commits (`notes/m3d4-sources-before-copy07.sha256`, `notes/m3d4-committed-sources.sha256`).
+    - the M3d design, its M3d1 and M3d2 findings and the M3d3 plan (`notes/m3d-design.md`), the M3d3 findings (`notes/m3d3-findings.md`), the draft of R2-DEC-20 (`notes/r2-dec-20-draft-01.md`), and the hashes of the committed sources (`notes/m3d1-committed-sources.sha256`, `notes/m3d2-committed-sources.sha256`, `notes/m3d3-committed-sources.sha256`), and the M3d4 source hashes before copy 07 and of its commits (`notes/m3d4-sources-before-copy07.sha256`, `notes/m3d4-committed-sources.sha256`);
+    - the M3d5 design (`notes/m3d5-design.md`) and the M3d5a source hashes before the mutations and of its commits (`notes/m3d5a-pre-mutations-23.sha256`, `notes/m3d5a-committed-sources.sha256`).
 
 ## Last buildable and tested revision
 
@@ -252,12 +260,16 @@ No other conflicts are open.
 - **Discharged at M3c5b (R2-DEC-18):** `lisa core` status, devices and revocation. A revocation drains the follow-ups it released before it answers, and wakes the consumer when the drain stops at its bound.
 - **Discharged at M3d3 (R2-DEC-21):** the host runs `expireEnrollments` in every runtime cycle; the owner creates, lists and cancels invitations over `/admin/core` and `lisa core`, sees the owner text once, and reviews the devices never seen since they enrolled.
 - **Discharged at M3d4 (R2-DEC-22):** the device's enrollment client. It enrolls with the owner text that `lisa core invite` prints, over TLS end to end, gives the device Core's origin, the roster's server pins, its client identity and its credential, sends its certificate as DER, reads `not_yet_valid` as a clock problem, and its first authenticated request records its first sighting.
-- **M3 (R2-DEC-11 to R2-DEC-22):**
-  - M3d: M3d1 admits the enrollment request's `credential_verifier` and binds its client certificate (R2-DEC-19), M3d2 serves the `/v2` enrollment routes with the certificate's DER in `APIClientLeaf` (R2-DEC-20), M3d3 adds the owner's administration (R2-DEC-21), and M3d4 the device's client (R2-DEC-22). Still due for introductions (M3d5): Core's check of an introduction takes the pairing transcript, which `EnrollmentProof.introduction` does not carry, so the proof's contract changes or Core rebuilds the transcript; M3d5 decides and records it. Introductions and pending owner decisions keep the client's records and states where they apply. The Apple transport presents the identity and pins the server key (R2-DEC-16).
-  - M3e: only the restore path sets `coverage_complete` and `admission_open`. The owner opens and closes admission, which only SQL can do today, and a restore invalidates open invitations (R2-DEC-21). Look up superseded-epoch decisions again. Carry or retire credentials and checkpoints across a new epoch. Core recovery restores under a new recovery epoch; R1's `lisa restore` refuses a Core dataset (R2-DEC-17).
+- **Discharged at M3d5a (R2-DEC-23):** R2-DEC-22's question of the pairing transcript: the introduction proof carries it, and Core checks the confirmations and the introduction's candidate against it. Core's ledger redeems introductions, keeps pending owner decisions, and invalidates a revoked presenter's open introductions.
+- **M3 (R2-DEC-11 to R2-DEC-23):**
+  - M3d: M3d1 admits the enrollment request's `credential_verifier` and binds its client certificate (R2-DEC-19), M3d2 serves the `/v2` enrollment routes with the certificate's DER in `APIClientLeaf` (R2-DEC-20), M3d3 adds the owner's administration (R2-DEC-21), M3d4 the device's client (R2-DEC-22), and M3d5a introductions and pending owner decisions in the ledger, with the transcript in the proof (R2-DEC-23). Still due:
+    - M3d5b: the owner's routes and `lisa core` commands to list, approve and reject introductions and to delegate; the presenter's withdrawal route; the HTTP status of a `pending` answer, which `/v2/enrollment` now sends with 200; `docs/API.md` and `docs/OPERATIONS.md`;
+    - M3d5c: the candidate's and the presenter's clients end to end over TLS. They keep the first-bootstrap client's records and states where they apply.
+    - The Apple transport presents the identity and pins the server key (R2-DEC-16).
+  - M3e: only the restore path sets `coverage_complete` and `admission_open`. The owner opens and closes admission, which only SQL can do today, and a restore invalidates open invitations (R2-DEC-21) and every open or waiting introduction (R2-DEC-23). Look up superseded-epoch decisions again. Carry or retire credentials and checkpoints across a new epoch. Core recovery restores under a new recovery epoch; R1's `lisa restore` refuses a Core dataset (R2-DEC-17).
   - M3f: the v1 path applies the channel rule and the preference removal. Existing R1 records get canonical states before routing applies. The converter opens v1 to devices (`legacy: "open"`); until then the device listener refuses v1 with `426` (R2-DEC-17).
   - M3g: schedule truncating checkpoints after deletions.
-  - M3h: enter the R1 defect that R2-DEC-18 fixed (reading the owner endpoint removed a write in progress) in the findings register and the R1 rows of the matrix. Add the harness cases, matrix rows and register entries for the owner's invitations and the never-seen review (R2-DEC-21), and for the device's enrollment client (R2-DEC-22).
+  - M3h: enter the R1 defect that R2-DEC-18 fixed (reading the owner endpoint removed a write in progress) in the findings register and the R1 rows of the matrix. Add the harness cases, matrix rows and register entries for the owner's invitations and the never-seen review (R2-DEC-21), for the device's enrollment client (R2-DEC-22), and for introductions and pending owner decisions (R2-DEC-23).
   - Core's export (§5.1, not yet assigned to a step) reports unseen devices from `first_seen_ms` (R2-DEC-21).
 - **M3g raw cleanup after committed deletion at the replica (R2-DEC-10, plan §3.4):**
   - retire the deleted item's signed envelopes, keeping the owner's recoverable edits separately;
@@ -289,16 +301,17 @@ The owner-authorized continuation watchdog runs outside the repository and super
 
 ## Next concrete step
 
-Continue M3 (plan §9) in `.tmp/r2/20261224-m3/` with new log numbers from 912 and new commit messages from 161.
+Continue M3 (plan §9) in `.tmp/r2/20261224-m3/` with new log numbers from 1038 and new commit messages from 175.
 - **In order:**
-  - M3d5: introductions and pending owner decisions, without the P-08 certificate parts (`notes/m3d-design.md`, `notes/m3d3-findings.md`, R2-DEC-22's obligations);
+  - M3d5b: the routes, the owner's administration and `lisa core` commands for introductions, and the presenter's withdrawal route (`notes/m3d5-design.md`, R2-DEC-23's obligations);
+  - M3d5c: the candidate's and the presenter's clients for introductions, end to end over TLS;
   - M3e: backup, epoch recovery and coverage before admission;
   - M3f: the legacy v1 converter;
   - M3g: raw cleanup at the replica;
   - M3h: harness cases, docs, the formal regression, records and commits.
 - Carry out the M3 obligations above.
 - Ask for P-08 and O-3 again where M3 work reaches them.
-- The scratch suites to rerun after ledger or domain changes are `authority-tests-08/`, `ledger-engine-tests-03/` and `ledger-tests-04/`; after API changes, also `router-tests-03/`, `tls-tests-02/` and `link-tests-10/`; after host, configuration or runtime changes, also `host-core-tests-03/`; after host, client or CLI changes, also `core-admin-tests-07/`; after enrollment changes, also `enrollment-tests-05/`, `enrollment-routes-tests-02/`, `core-invitations-tests-06/` and `enrollment-client-tests-07/`. `regression-m3d4/run.sh` runs them all, with lint, the build, the R1 suite and the harness, but writes `harness-15/`: a new copy of the script names a new state directory. Earlier copies stay as evidence and are not edited.
+- The scratch suites to rerun after ledger or domain changes are `authority-tests-08/`, `ledger-engine-tests-03/` and `ledger-tests-04/`; after API changes, also `router-tests-03/`, `tls-tests-02/` and `link-tests-10/`; after host, configuration or runtime changes, also `host-core-tests-03/`; after host, client or CLI changes, also `core-admin-tests-07/`; after enrollment changes, also `introduction-tests-04/`, `enrollment-tests-06/`, `enrollment-routes-tests-02/`, `core-invitations-tests-07/` and `enrollment-client-tests-07/`. `regression-m3d5a/run.sh` runs them all, with lint, the build, the R1 suite and the harness, but writes `harness-16/` and still names `core-invitations-tests-06/`: a new copy of the script names a new state directory and `-07/`. Earlier copies stay as evidence and are not edited.
 
 Before resuming, check:
 - the watchdog status;
