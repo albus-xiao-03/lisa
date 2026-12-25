@@ -30,7 +30,18 @@ public enum CoreAdministration {
             waitingOperations: status.waiting, securityEvents: status.securityEvents,
             admissionOpen: status.admissionOpen, coverageComplete: status.coverageComplete,
             neverSeenDevices: overview.members.filter { $0.status == .active && seen[$0.installation] == nil }.count,
-            waitingIntroductions: waitingIntroductions)
+            waitingIntroductions: waitingIntroductions, recovery: status.recovery.map { Self.recovery($0) })
+    }
+
+    /// The restore that holds Core for review.
+    static func recovery(_ hold: CoreRecoveryHold) -> CoreRecoveryDTO {
+        let source = hold.source
+        return CoreRecoveryDTO(
+            restore: hold.restore.text, manifestDigest: source.manifestDigest.text, sourceEpoch: source.epoch.text,
+            sourcePosition: source.position, sourceRosterVersion: source.rosterVersion,
+            sourceCreatedAt: date(source.createdMilliseconds), signerKeyID: source.signerKeyID.hex,
+            anchorKeyID: source.anchorKeyID.hex, reservedEpoch: hold.reservedEpoch.text,
+            restoredAt: date(hold.restoredMilliseconds), heldScopes: hold.heldScopes.map(\.rawValue))
     }
 
     /// The current roster's installations in roster order, each with its latest replication report of the current
@@ -259,6 +270,12 @@ public struct CoreAdminAPI: Sendable {
                 return Self.failure(
                     APIErrorBody(
                         code: .conflict, message: "Core does not admit new devices now: its admission is closed"))
+            case .recoveryHeld:
+                return Self.failure(
+                    APIErrorBody(
+                        code: .conflict,
+                        message: "Core is held for review after a restore: it publishes nothing and changes no "
+                            + "device's standing until the review releases it; `lisa core status` shows the hold"))
             default:
                 logger.error("Core's administration failed", ["error": .public(Self.kind(error))])
                 return Self.failure(
