@@ -17,7 +17,9 @@ public struct Migration: Hashable, Sendable {
 
 /// Lisa's migrations, oldest first.
 public enum Migrations {
-    public static let all: [Migration] = [version1, version2, version3, version4, version5, version6, version7]
+    public static let all: [Migration] = [
+        version1, version2, version3, version4, version5, version6, version7, version8,
+    ]
 
     /// The newest schema version this build understands.
     public static var latestVersion: Int { all.map(\.version).max() ?? 0 }
@@ -339,5 +341,54 @@ public enum Migrations {
                 PRIMARY KEY (installation, scope)
             ) STRICT
             """,
+        ])
+
+    /// First-bootstrap enrollment (R2 plan §4.2, §4.4): each owner invitation with the domain-separated hash of its
+    /// token while it is open and never the token, its failed attempts and state, and once consumed the exact request
+    /// digest, the candidate's key and identities and the signed result, which a purge later drops. Core's token-free
+    /// challenges are single-use and bound to one invitation.
+    static let version8 = Migration(
+        version: 8, summary: "R2 first-bootstrap enrollment",
+        statements: [
+            """
+            CREATE TABLE ledger_enrollments (
+                enrollment_id BLOB PRIMARY KEY CHECK (length(enrollment_id) = 16),
+                name TEXT NOT NULL,
+                class TEXT NOT NULL,
+                issuer_key_id TEXT NOT NULL,
+                mode TEXT NOT NULL CHECK (mode IN ('pin', 'ca')),
+                leaf_pin BLOB NOT NULL CHECK (length(leaf_pin) = 32),
+                created_ms INTEGER NOT NULL,
+                expires_ms INTEGER NOT NULL,
+                token_hash BLOB CHECK (token_hash IS NULL OR length(token_hash) = 32),
+                failures INTEGER NOT NULL CHECK (failures >= 0),
+                state TEXT NOT NULL CHECK (state IN ('open', 'consumed', 'cancelled', 'invalidated', 'expired')),
+                closed_ms INTEGER,
+                request_digest BLOB CHECK (request_digest IS NULL OR length(request_digest) = 32),
+                candidate_key BLOB,
+                installation BLOB,
+                device BLOB,
+                incarnation BLOB,
+                result BLOB,
+                consumed_ms INTEGER,
+                CHECK ((state = 'open') = (token_hash IS NOT NULL)),
+                CHECK ((state = 'open') = (closed_ms IS NULL)),
+                CHECK ((state = 'consumed') = (request_digest IS NOT NULL)),
+                CHECK ((state = 'consumed') = (consumed_ms IS NOT NULL)),
+                CHECK (result IS NULL OR state = 'consumed')
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_enrollment_challenges (
+                challenge BLOB PRIMARY KEY CHECK (length(challenge) = 16),
+                enrollment_id BLOB NOT NULL,
+                purpose TEXT NOT NULL CHECK (purpose IN ('bootstrap', 'query')),
+                nonce BLOB NOT NULL UNIQUE CHECK (length(nonce) = 32),
+                issued_ms INTEGER NOT NULL,
+                expires_ms INTEGER NOT NULL,
+                used_digest BLOB CHECK (used_digest IS NULL OR length(used_digest) = 32)
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_enrollment_challenges_enrollment ON ledger_enrollment_challenges (enrollment_id, purpose)",
         ])
 }
