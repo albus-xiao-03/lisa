@@ -1,13 +1,15 @@
 // The host's network server (plan §5.2, step 10): the configured device listener for paired devices, plus a loopback
 // owner listener on a free port for the CLI in client mode. Both go through the host's one router. In Core mode
 // (R2 plan §5.1) the device listener is Lisa's own TLS and asks every connection for a client certificate; requests
-// under `/v2` go to Core's member API, with a body bound of their own, and the v1 API is closed to devices.
+// under `/v2` go to Core's member API, with a body bound of their own, and the v1 API is closed to devices. The owner
+// listener also serves Core's administration to the local owner, naming its generation in every answer.
 
 import Foundation
 import LisaAPI
 import LisaAPIContract
 import LisaAPIServer
 import LisaCoreAPI
+import LisaCrypto
 import LisaSecrets
 
 /// A running network server and what local clients need to reach it.
@@ -18,14 +20,19 @@ public final class HostAPIServer: Sendable {
     let coreConsumer: Task<Void, Never>?
     /// The listeners actually bound.
     public let listeners: [BoundAPIListener]
+    /// A random value naming this start of the server. Core's administration answers carry it, and `lisa serve`
+    /// writes it to the owner endpoint file, so a command can tell which run answered.
+    public let generation: String
 
     private init(
-        server: APIServer, ownerAccess: OwnerAccess, coreConsumer: Task<Void, Never>?, listeners: [BoundAPIListener]
+        server: APIServer, ownerAccess: OwnerAccess, coreConsumer: Task<Void, Never>?, listeners: [BoundAPIListener],
+        generation: String
     ) {
         self.server = server
         self.ownerAccess = ownerAccess
         self.coreConsumer = coreConsumer
         self.listeners = listeners
+        self.generation = generation
     }
 
     /// The owner listener's port on 127.0.0.1.
@@ -40,6 +47,8 @@ public final class HostAPIServer: Sendable {
         let devices = try deviceListener(host.settings.api, secrets: host.secrets, core: core)
         let owner = APIListenerConfiguration(role: .owner, address: "127.0.0.1", port: 0, transport: .plain)
         let router = host.router
+        let access = host.ownerAccess
+        let generation = Base64URL.encode(RandomTokens.bytes(16))
         var limits = limits
         if let core {
             limits.bodyBounds.append(
@@ -50,6 +59,11 @@ public final class HostAPIServer: Sendable {
                 if CoreDeviceAPI.serves(request.path) { return core.handle(request, peer: peer) }
                 if peer.listener == .devices { return HostCore.legacyClosed }
             }
+            if peer.listener == .owner, CoreAdministrationRoutes.serves(request.path) {
+                var response = await administer(request, peer: peer, core: core, access: access)
+                response.headers[CoreAdministrationRoutes.generationHeader] = generation
+                return response
+            }
             guard let origin = origin(for: peer) else { return forbidden }
             return await router.handle(request, origin: origin)
         }
@@ -59,7 +73,8 @@ public final class HostAPIServer: Sendable {
             let consumer = core.map { core in Task { await core.run() } }
             return (
                 HostAPIServer(
-                    server: server, ownerAccess: host.ownerAccess, coreConsumer: consumer, listeners: bound),
+                    server: server, ownerAccess: host.ownerAccess, coreConsumer: consumer, listeners: bound,
+                    generation: generation),
                 credential
             )
         } catch {
@@ -111,6 +126,30 @@ public final class HostAPIServer: Sendable {
         }
         return APIListenerConfiguration(
             role: .devices, address: settings.bindAddress, port: settings.port, transport: transport)
+    }
+
+    /// Core's administration on the owner listener: local peers only, then the owner credential issued for this run,
+    /// then a host in Core mode.
+    static func administer(_ request: APIRequest, peer: APIPeer, core: HostCore?, access: OwnerAccess) async
+        -> APIResponse
+    {
+        guard peer.isLocal else { return forbidden }
+        guard let credential = ownerCredential(in: request), access.verify(credential) else {
+            return CoreAdminAPI.failure(
+                APIErrorBody(code: .unauthenticated, message: "the owner credential of this run is required"))
+        }
+        guard let core else { return CoreAdminAPI.coreOff }
+        return await core.administer(request)
+    }
+
+    /// The credential of an `Authorization: Bearer` header, if it has a plausible length.
+    static func ownerCredential(in request: APIRequest) -> String? {
+        guard let header = request.header(APIVersioning.authorizationHeader), header.hasPrefix("Bearer ") else {
+            return nil
+        }
+        let credential = header.dropFirst("Bearer ".count).trimmingCharacters(in: .whitespaces)
+        guard !credential.isEmpty, credential.count <= 512 else { return nil }
+        return credential
     }
 
     /// The router's view of a caller. The owner listener accepts only local peers; everything else must
