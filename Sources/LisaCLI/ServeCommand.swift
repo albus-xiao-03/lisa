@@ -52,10 +52,16 @@ struct ServeCommand: AsyncParsableCommand {
         }
         let endpointFile = OwnerEndpointFile(dataDirectory: lisa.settings.dataDirectory)
         do {
+            // Lisa Core's administration checks the generation, the dataset and the data directory's identity
+            // (R2 plan §5.1); they describe this run. Without Core mode there is no dataset to administer.
+            let core = try lisa.core.map { core in
+                (dataset: try core.dataset, directory: try DirectoryIdentity.of(lisa.settings.dataDirectory))
+            }
             try endpointFile.write(
                 OwnerEndpoint(
                     port: started.server.ownerPort ?? 0, credential: started.ownerCredential, processID: getpid(),
-                    issuedAt: Date()))
+                    issuedAt: Date(), generation: started.server.generation, dataset: core?.dataset,
+                    dataDirectory: core?.directory))
         } catch {
             await started.server.stop()
             Output.error("the owner endpoint file could not be written: \(error)")
