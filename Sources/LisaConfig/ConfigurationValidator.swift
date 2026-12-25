@@ -9,6 +9,7 @@ struct ConfigurationValidator {
 
     func validate(_ configuration: LisaConfiguration) {
         validateAPI(configuration.api)
+        validateCore(configuration)
         validateEmailDelivery(configuration)
         validateCallDelivery(configuration)
         validatePushDelivery(configuration)
@@ -49,6 +50,38 @@ struct ConfigurationValidator {
                 "is reachable from other machines, which requires api.tls.mode native (with certificateSecret and "
                     + "privateKeySecret) or reverseProxy",
                 fix: "bind to 127.0.0.1, or configure api.tls")
+        }
+    }
+
+    // MARK: - Core mode (R2 plan §3.3, §5.1)
+
+    /// Core mode needs its origin and keys, and native TLS on the device listener: members prove themselves with a
+    /// client certificate, which only Lisa's own TLS can ask for.
+    private func validateCore(_ configuration: LisaConfiguration) {
+        let core = configuration.core
+        let section = ConfigurationPath("core")
+        let enabled = section.appending(key: "enabled")
+        guard core.enabled, isClean(enabled) else { return }
+        var missing: [String] = []
+        if core.origin == nil, isClean(section.appending(key: "origin")) { missing.append("core.origin") }
+        if core.signingKeySecret == nil, isClean(section.appending(key: "signingKeySecret")) {
+            missing.append("core.signingKeySecret")
+        }
+        if core.exportKeySecret == nil, isClean(section.appending(key: "exportKeySecret")) {
+            missing.append("core.exportKeySecret")
+        }
+        if !missing.isEmpty {
+            report(
+                enabled, "Core mode needs " + Self.joined(missing),
+                fix: "set the https origin devices use, and reference Core's PEM signing and export keys, such as "
+                    + "file:/path/to/core-signing.pem")
+        }
+        let mode = ConfigurationPath("api", "tls", "mode")
+        if configuration.api.tls.mode != .native, isClean(mode) {
+            let reason = "devices prove themselves with a client certificate that only Lisa's own TLS can ask for"
+            report(
+                enabled, "Core mode needs api.tls.mode native, because " + reason,
+                fix: "configure api.tls with mode native, certificateSecret and privateKeySecret")
         }
     }
 
