@@ -140,10 +140,14 @@ let package = Package(
         .target(
             name: "LisaCoreAPI",
             dependencies: ["LisaCoreLedger", "LisaSyncProtocol", "LisaCrypto", "LisaAPIContract", "LisaLogging"]),
-        // R2 devices' link to Core's `/v2` member API (plan §3.3, §5.1), over a transport the platform provides.
+        // R2 devices' link to Core's `/v2` API (plan §3.3, §4.4, §5.1): first-bootstrap enrollment and member requests,
+        // over transports and a protected store the platform provides.
         .target(
             name: "LisaCoreLink",
-            dependencies: ["LisaSyncEngine", "LisaReplicaStore", "LisaSyncProtocol", "LisaAPIContract"]),
+            dependencies: [
+                "LisaSyncEngine", "LisaReplicaStore", "LisaSyncProtocol", "LisaAPIContract", "LisaTrust", "LisaCrypto",
+                "LisaTime",
+            ]),
         .target(
             name: "LisaDelivery", dependencies: ["LisaTime", "LisaDomain", "LisaLogging", "LisaPolicy", "LisaPorts"]),
         .target(
