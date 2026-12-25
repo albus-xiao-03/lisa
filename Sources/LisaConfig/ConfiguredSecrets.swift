@@ -26,6 +26,8 @@ extension LisaConfiguration {
         add(ConfigurationPath("model", "apiKeySecret"), model.apiKeySecret)
         add(ConfigurationPath("api", "tls", "certificateSecret"), api.tls.certificateSecret)
         add(ConfigurationPath("api", "tls", "privateKeySecret"), api.tls.privateKeySecret)
+        add(ConfigurationPath("core", "signingKeySecret"), core.signingKeySecret)
+        add(ConfigurationPath("core", "exportKeySecret"), core.exportKeySecret)
         for (index, source) in sources.enumerated() {
             let base = ConfigurationPath("sources").appending(index: index)
             switch source.settings {
