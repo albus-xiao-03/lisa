@@ -167,10 +167,25 @@ When the host opens, it reconciles before doing anything else:
 ## Backups and restore
 
 - **Backup.** `lisa backup --output <directory>` writes a consistent copy of the database with a manifest. The manifest records the format, schema version, application version and record counts.
+  - In Core mode (R2) it is refused before any host opens (exit 1), and the message names `lisa core backup`. Opening the host could start a writer and publish a roster, and its manifest would bind none of Core's history.
+- **Core backup (R2).** `lisa core backup --output <directory>` writes a signed backup of Core's dataset, while no host runs. It holds the data directory's lock, so while `lisa serve` runs it exits 4 and writes nothing.
+  - The output directory must lie outside the data directory, once symbolic links and `..` are resolved; one inside it is refused (exit 1). A missing output directory is created, owner-only.
+  - It writes two owner-only files. `lisa-core-<dataset>-<time>.sqlite` is one consistent copy of the database, in rollback-journal mode, that passed SQLite's integrity check. `<that name>.manifest.json` is its manifest, in canonical JSON, signed with Core's signing key.
+  - Both files are staged in a hidden directory inside the output directory, synced, and moved into place, the database first, so a manifest never stands beside an incomplete database. Nothing staged remains. A backup that would replace a file of the same name is refused.
+  - The configured key must be Core's current signing key; another key is refused before anything is written.
+  - It prints the dataset, position, epoch, roster version and schema, the database's size and SHA-256 digest, and the signing key's ID. Note that key ID and keep it apart from the backup: verification starts from it.
+  - Exit codes: 0 written; 1 refused (Core is off, there is no Core dataset, the output lies inside the data directory or is not a directory, the key is not Core's current key, or a file is in the way); 3 the configuration is invalid; 4 the data directory is in use.
+- **Verifying a Core backup.** `lisa core verify-backup <manifest> [--signer <key-id>]` reads only the backup and its anchor, and changes nothing. The anchor is the Core signing key named by `--signer` (64 hexadecimal digits, as `lisa core backup` and `lisa core status` print it); without `--signer`, it is the configured signing key. In order, it checks:
+  - the manifest: a regular file of at most 1 MiB, in canonical form, of format `lisa-core-backup-1`, named after the database it describes with `.manifest.json` appended;
+  - the database beside it: a regular file, not a link, of the stated size and SHA-256 digest, that passes SQLite's integrity check, of a schema this build reads (10 to the newest);
+  - what the database holds against what the manifest states: the dataset, epoch, recovery-head confirmation, positions, roster version and digest, the signing-key history, the configuration devices use, every table's rows and digest, and the lineages of the decisions and the rosters;
+  - the signature, by the backup's current signing key, which the manifest must name;
+  - the backup's own trust, established from the anchor as a device establishes it. The anchor must be the key that signed the backup, or an earlier Core signing key that at most 8 of the backup's continuity statements chain to it; a key that replaced the signer after the backup cannot vouch for it. The roster that trust establishes, with Core's confirmed recovery head where there is one, must be the roster the manifest names.
+  - It prints the members active and revoked in that roster. Exit codes: 0 verified; 1 refused, with the reason; 3 the configuration is invalid.
 - **Restore.** `lisa restore <backup file>` restores into a data directory that no host holds. The replaced database is kept beside it.
   - A backup from a newer schema is refused.
   - An older one is migrated forward after a pre-migration backup.
-  - A backup that holds a Lisa Core dataset (R2) is refused, and so is replacing a database that holds one: restoring would rewind what devices have confirmed. Nothing is changed. Core's own recovery is a later step of R2.
+  - A backup that holds a Lisa Core dataset (R2) is refused, and so is replacing a database that holds one: restoring would rewind what devices have confirmed. Nothing is changed. Core's own recovery, which restores a verified Core backup under a new recovery epoch, is a later step of R2: a Core backup can be verified now, not yet restored.
 - **Export.** `lisa export` writes versioned JSON of all owner data, without credentials, verifiers or tokens.
 
 ## Logs and health
