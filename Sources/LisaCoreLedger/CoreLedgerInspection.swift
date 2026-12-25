@@ -50,4 +50,20 @@ public struct CoreLedgerInspection: CoreLedgerReading {
     public func recoveryHold(restore: RestoreID) throws -> CoreRecoveryHold? {
         try ledger.recoveryHold(restore: restore)
     }
+
+    /// Every restore the ledger records, with its review, newest first: the one the database recorded last comes
+    /// first, whatever the clocks of the machines that ran the restores read.
+    public func recoveryReviews() throws -> [CoreRecoveryReview] {
+        try ledger.recoveryReviews()
+    }
+
+    /// The review of `restore`, or nil when the ledger records no such restore.
+    public func recoveryReview(restore: RestoreID) throws -> CoreRecoveryReview? {
+        try ledger.recoveryReview(restore: restore)
+    }
+
+    /// The fences recorded in this database's ledger, oldest first: an unconsumed one keeps the copy from writing.
+    public func fences() throws -> [CoreLedgerFence] {
+        try ledger.fences()
+    }
 }
