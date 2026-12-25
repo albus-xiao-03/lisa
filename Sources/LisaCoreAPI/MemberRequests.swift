@@ -66,7 +66,7 @@ extension CoreDeviceAPI {
             case .limitExceeded(let detail): (.limitExceeded, detail)
             case .invalidRequest(let detail): (.invalidValue, detail)
             case .admissionClosed, .recoveryHeld: (.temporarilyUnavailable, error.description)
-            case .notInitialized, .alreadyInitialized, .signerUnavailable, .corrupt, .coreWriteRefused:
+            case .notInitialized, .alreadyInitialized, .signerUnavailable, .corrupt, .coreWriteRefused, .fenced:
                 (.temporarilyUnavailable, "Core cannot serve this request now")
             }
         case let error as ProtocolError:
