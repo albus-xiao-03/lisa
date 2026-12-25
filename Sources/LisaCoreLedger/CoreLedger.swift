@@ -108,6 +108,9 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
     case corrupt(String)
     /// Core refused one of its own changes, for the stated reason code; nothing of the change was kept.
     case coreWriteRefused(String)
+    /// A restore holds the ledger for review: until the review releases it, Core publishes nothing, reserves no
+    /// position and serves no device.
+    case recoveryHeld
 
     public var description: String {
         switch self {
@@ -123,6 +126,7 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
         case .invalidRequest(let detail): "invalid request: \(detail)"
         case .corrupt(let detail): "the ledger is inconsistent: \(detail)"
         case .coreWriteRefused(let code): "Core refused its own change (\(code))"
+        case .recoveryHeld: "Core is held for review after a restore"
         }
     }
 }
@@ -179,6 +183,8 @@ public struct LedgerStatus: Hashable, Sendable {
     public let securityEvents: Int
     public let admissionOpen: Bool
     public let coverageComplete: Bool
+    /// The newest restore that holds the ledger for review, or nil when none does.
+    public let recovery: CoreRecoveryHold?
 }
 
 /// What the owner's administration reads of a ledger, from one consistent snapshot: the summary, every member of the
@@ -327,7 +333,8 @@ public final class CoreLedger: Sendable {
             decided: try count("SELECT COUNT(*) FROM ledger_operations WHERE state = 'decided'"),
             waiting: try count("SELECT COUNT(*) FROM ledger_operations WHERE state != 'decided'"),
             securityEvents: try count("SELECT COUNT(*) FROM ledger_security_events"),
-            admissionOpen: identity.admissionOpen, coverageComplete: identity.coverageComplete)
+            admissionOpen: identity.admissionOpen, coverageComplete: identity.coverageComplete,
+            recovery: try recoveryHold(session))
     }
 }
 
@@ -377,8 +384,10 @@ extension CoreLedger {
             coverageComplete: row[12].integer == 1, admissionOpen: row[13].integer == 1)
     }
 
-    /// Reserves the next change-log position and makes it the head.
+    /// Reserves the next change-log position and makes it the head. While a restore holds the ledger, no position is
+    /// reserved.
     func nextPosition(_ session: SQLiteSession) throws -> Int64 {
+        try requireNotHeld(session)
         try session.query("UPDATE ledger_identity SET position = position + 1 WHERE singleton = 1")
         guard let position = try session.query("SELECT position FROM ledger_identity").first?.first?.integer else {
             throw CoreLedgerError.corrupt("position")
@@ -386,14 +395,19 @@ extension CoreLedger {
         return position
     }
 
-    /// The private key of the signing key the stored history names as current.
-    func currentKey(_ session: SQLiteSession) throws -> SoftwareP256SigningKey {
+    /// The key ID of the signing key the stored history names as current.
+    func currentKeyID(_ session: SQLiteSession) throws -> KeyID {
         guard
             let text = try session.query(
                 "SELECT key_id FROM ledger_signing_keys WHERE until_position IS NULL ORDER BY ordinal DESC LIMIT 1"
             ).first?[0].text
         else { throw CoreLedgerError.corrupt("no current signing key") }
-        let keyID = try KeyID(hex: text)
+        return try KeyID(hex: text)
+    }
+
+    /// The private key of the signing key the stored history names as current.
+    func currentKey(_ session: SQLiteSession) throws -> SoftwareP256SigningKey {
+        let keyID = try currentKeyID(session)
         guard let key = keys.withLock({ $0[keyID] }) else { throw CoreLedgerError.signerUnavailable }
         return key
     }
