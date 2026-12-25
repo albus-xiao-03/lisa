@@ -3549,3 +3549,215 @@ Requirement IDs are R2 requirements unless marked R1.
     itself, the review and the confirmation follow in M3e2b–M3e6.
   - R2-L29 in part: the restore reserves its new recovery epoch, which M3e3 confirms, and while held, Core publishes
     nothing and serves no device. Suspending the host's outbound work is M3e2b's.
+
+## R2-DEC-28 — M3e2b: the offline Core restore and the host in held mode
+
+- **Origin.**
+  - Plan §6's restore bullet asks a restore to:
+    - select a verified empty or identified target under an exclusive lock;
+    - persist its intent;
+    - validate the current signing key and lineage;
+    - fence the existing writer and stage an atomic installation;
+    - on restart, resume only a matching intent;
+    - start the restored Core "in evidence-only mode with all ordinary writes, connectors, scheduler and outbound
+      effects closed";
+    - "never depend on an already running listener for offline setup".
+
+    It also asks that holds be reloaded before listeners or jobs open, on every restart.
+  - `notes/m3e2-design.md` maps each clause to M3e2 and divides the step in two. M3e2a, the held state in the ledger
+    and Core's APIs, is R2-DEC-27. M3e2b, the offline `lisa core restore` and the host's held mode, is this decision.
+  - These choices were made on 25 December 2026. None changes the architecture or a dependency.
+    - `LisaCoreLedger` gains `CoreRestore`, `CoreRestoreIdentity`, `CoreLedger.recoveryHold(restore:)` and
+      `CoreLedgerInspection.recoveryHold(restore:)`.
+    - `LisaHost` gains:
+      - `LisaHost.restoreCore` and `LisaHost.abandonCoreRestore`;
+      - `CoreRestoreSummary`, `CoreRestoreAbandonment` and `CoreRestoreStopped`;
+      - `HostCore.hold`;
+      - the held gates on `InProcessTransport` and on the owner listener.
+    - `LisaRuntime` gains `HostRuntime`'s `paused`.
+    - The command line gains `lisa core restore [<manifest>] [--abandon]`.
+  - `docs/SYNC-PROTOCOL.md` ("Core restores and the held host (M3e2b)") states the rules. `docs/OPERATIONS.md`
+    ("Backups and restore") describes the commands.
+- **Decided.**
+  - **Offline, under the data directory's lock.**
+    - The restore replaces the database file, which a running host holds open.
+    - The lock also excludes `lisa serve`, every changing command and a second restore.
+    - The restore uses no listener, so it depends on nothing already running.
+  - **The anchor is Core's configured signing key, which must also be the backup's signer.**
+    - The restored ledger signs with the configured key, and the hold requires the manifest's signer to be Core's
+      current key (R2-DEC-27). Only that key can therefore restore.
+    - Trust is established from the key the restored Core will sign with.
+    - An earlier anchor that vouches through continuity statements adds nothing a restore can use. The owner who wants
+      that check runs `lisa core verify-backup --signer` first.
+  - **A new restore replaces only an empty data directory or its own dataset's database.**
+    - The data directory's database is read through a connection that cannot write, whatever its schema, so nothing
+      migrates or changes the database the restore would replace.
+    - A database it cannot read, one without a Core dataset, one of another dataset, and a log or journal without a
+      database are refused. The owner moves them aside explicitly.
+  - **The record comes before any change.**
+    - `core-restore.json` names the restore's identifier and reserved epoch, drawn once, with the stage, the
+      manifest's path and the digest of its body, the dataset and the start.
+    - It is written to a partial file, synced, renamed over the record, and the directory is synced.
+    - Every run of one restore holds the same identity. The hold's idempotence (R2-DEC-27) therefore lets a resumed
+      run repeat the hold, and the reserved epoch never changes.
+  - **Three stages, each with what it allows.**
+    - `staging`: the data directory's database is unchanged. The restore can be abandoned, and resuming it needs the
+      backup.
+    - `prepared`: the held copy is whole, and the replaced database may be partly moved aside. The restore can only be
+      finished, without the backup.
+    - `installed`: the data directory's database holds the restore, and only the record remains to be kept.
+  - **The copy is checked while it is copied.**
+    - The backup can change between its verification and its copy. The copy computes the size and SHA-256 digest of
+      exactly the bytes it writes, and refuses unless they are the manifest's.
+    - A file longer than the manifest states is refused before the excess is written.
+    - The copy is created exclusively, owner-only, and synced before it is used.
+  - **The copy is held before it is installed, whole in its own file.**
+    - The copy is migrated and held under the recorded identity. Its one connection then closes, which checkpoints the
+      log into the file. A log or shared memory left beside it is refused.
+    - The rename therefore installs a self-contained file that already holds the restore.
+  - **The replaced database moves aside as a set, its companions first.**
+    - `-wal`, `-shm` and `-journal` move before the file, so no database ever lies beside another database's log.
+    - A stopped writer's log moves with its database, which therefore stays whole.
+  - **A held copy's empty log is tolerated at the install.**
+    - A connection that only reads a WAL database leaves an empty log and shared memory beside it. An owner may take
+      such a look at a held copy after a stop. Those files hold nothing of the copy, so they stay under its old name.
+    - A log or rollback journal there that is not empty means something wrote to the copy after it was held, and is
+      refused.
+    - The empty files are not moved with the copy. In the live names, a resumed run would take them for the replaced
+      database's companions.
+    - This was found while writing the tests' third copy. The first draft refused any companion of the held copy,
+      which would have stopped such a restore for good after a harmless look.
+  - **Nothing is deleted, and no move replaces a file.**
+    - As R1's `StoreRestore`, the replaced database, interrupted copies and records stay.
+    - The finished record is kept as `core-restore-<id>.json`, and an abandoned one as `…abandoned.json`. The working
+      note's "remove the intent" is replaced by keeping it under a name that no longer stops a host.
+  - **The installed database is checked before the stage is recorded.** It must hold the restore with its reserved
+    epoch and manifest digest, by the restore's identifier. A backup taken while Core was held carries the earlier
+    restore's hold, which must not answer for this one.
+  - **Resumption is from the record.**
+    - While staging, a resumed run uses the backup the record names, or the same backup at another path, matched by
+      the digest of the manifest's body. From `prepared` on, it needs no backup.
+    - Another backup is refused.
+    - A resumed run clears an abandonment time that an unfinished abandonment recorded.
+  - **Abandonment is possible only while staging.** The record is kept as abandoned, with the time, and the staged
+    files stay.
+  - **A record refuses everything else in the data directory.** Every host, Core's inspections and backups, R1's
+    restore and a restore of another backup refuse while the record exists, since the data directory may lie between
+    two databases.
+    - A record that cannot be read refuses too, so nothing guesses.
+    - Each refusal names the restore and the next step.
+  - **Failures.**
+    - A refusal before the record is written changes nothing, and throws the refusal.
+    - After it, the run throws `CoreRestoreStopped`, with the reason and the guidance for the stage the record left.
+  - **The held host is in evidence-only mode until it stops.**
+    - The host reads the hold once, when its Core opens, and then:
+      - publishes no changed descriptor, which the hold would refuse;
+      - starts no follow-up consumer;
+      - builds no source job;
+      - pauses its runtime: recovery and every cycle report why, and save nothing;
+      - answers only v1's health check;
+      - refuses imports and local installations.
+    - Even v1's reads are closed, since reading a rundown or a brief may compute and store one.
+    - A release (M3e3) takes effect when the host starts again. Changing mode in a running process would need every
+      gate and job to re-evaluate. A restart reloads the holds before listeners or jobs open, as plan §6 requires.
+  - **The v1 refusal on the owner listener comes after the locality check and before the credential.**
+    - A local process therefore learns that Core is held without the owner's credential.
+    - The hold is no secret on the machine: `/v2` reveals it to every device (R2-DEC-27).
+    - Checking the credential first would show a local caller 401 instead of the reason.
+    - Core's administration still checks the credential first.
+  - **Follow-ups wait.** Follow-ups recorded before the cut stay in the ledger for the review. A host started after the
+    release applies them.
+- **Rejected.**
+  - `--signer` for the restore, as `notes/m3e2-design.md` had it. The signer must be the configured key anyway, so
+    another anchor could only refuse a backup that the configured key does not vouch for.
+  - Copying the backup with SQLite's online backup from the backup file. Verification covers the file's bytes, and a
+    byte copy with its digest checked installs exactly the verified bytes.
+  - Restoring into a data directory that holds another dataset, R1 data or an unreadable database. The restore would
+    have to decide what to do with data it cannot identify.
+  - Deleting the replaced database, an interrupted copy or the record, or moving over a name that exists.
+  - Abandoning after `prepared`: the replaced database may be partly moved aside.
+  - Releasing a running host from evidence-only mode.
+  - Keeping v1's reads open while held.
+  - Refusing every companion of the held copy, which a harmless read leaves.
+  - Moving the held copy's companions with it.
+- **Recorded limitations.**
+  - No production path releases a hold (M3e3). A restored Core stays in evidence-only mode until then. The tests
+    release in SQL.
+  - File and directory syncs are made, but only a lost power would show their effect, and none was tested.
+  - Everything ran on Linux. The file operations use POSIX calls that Darwin also has, but no Apple platform built or
+    ran them.
+  - An abandoned restore leaves its staged files, and a finished one the replaced database. The owner removes them.
+  - The held copy's empty companions stay under its old name.
+- **Obligations on later milestones.**
+  - M3e3:
+    - release every restore's scopes with a recorded basis;
+    - confirm the reserved epoch and reopen admission;
+    - say that a running host must start again to leave evidence-only mode.
+  - M3e5: the recovery routes are the device API's exceptions while Core is held.
+  - M3h: harness cases and matrix rows for the restore and the held host.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data. The
+  tests restored copies of real backups that the production ledger and `LisaHost.backupCore` wrote. The command line
+  ran as its own process, the `lisa` executable of the repository's debug build. No Apple platform, physical device or
+  external network took part.
+  - The sources built without warnings (logs 1565, 1568), lint was clean after three long lines were wrapped (logs
+    1566, 1567), and the R1 suite passed, 376 tests in 66 suites (log 1569).
+  - `restore-tests-01/` (logs 1570–1571): 26 tests in 5 suites, built without warnings. Two tests failed, each by a
+    fault of the test, not of the product:
+    - the in-process device transport's health check was expected to answer 200 without a device credential, but
+      R1's router answers it only for one;
+    - the refusals of `lisa core restore` were compared from before the test's own host opened and wrote its log.
+  - `restore-tests-02/` (logs 1573–1574) expects 401 `unauthenticated` there, and compares the data directory from the
+    moment the host runs. 26 tests in 5 suites passed, built without warnings.
+  - The held copy's companions were then changed, as above. The build was clean (log 1575), lint was clean (log 1576),
+    and the R1 suite passed (log 1577).
+  - `restore-tests-03/` (logs 1578–1579) adds seven tests written before the mutations for what the earlier copies
+    left untested: 33 tests in 5 suites passed, built without warnings. They add:
+    - a staging restore that stops at its install;
+    - a restore resumed from a moved backup, clearing an unfinished abandonment;
+    - a held copy read after the hold, and one with a log that is not empty;
+    - a backup of a held Core;
+    - a held host's follow-ups, with the released host draining them as the control;
+    - `lisa core restore` finishing without its manifest.
+  - Mutation checks: `mutations-34/`, 66 mutations, each run against `restore-tests-03/` (logs 1582–1649, driver log
+    1583; log 1582 is the dry check that every mutation's text occurs once). They cover:
+    - the copy and the hold (8);
+    - the restore's steps, records and refusals (35);
+    - the held host's gates, from the paused runtime to the refusals of imports, local installations and R1's
+      restore (17);
+    - the command line's text and exit codes, built into the `lisa` executable (6).
+
+    To keep the volume from filling, each mutation ran only the tests that check the path it changed, by a
+    `swift test --filter` whose form was checked first (log 1581). Had one survived, it would have run again against
+    the whole suite; none did. All 66 failed a test that checks the path they changed, and every file was restored:
+    the sources matched their digests from before the mutations (`notes/m3e2b-sources-before-mutations-34.sha256`).
+
+    Left unmutated as equivalent:
+    - the size check beside the digest check;
+    - the comparison of the installed restore's epoch and manifest digest with its record's: holding a restore
+      again with another cut or epoch is already refused;
+    - the order in which the companions move.
+
+    The syncs were not mutated either: only a lost power would show their effect.
+  - The build output of the superseded copies `restore-tests-01/` and `-02/` was removed to keep room (logs 1572 and
+    1580). Their sources, run artifacts and logs stay.
+  - Rebuilt on the final source (logs 1651–1691, `regression-m3e2b/run.sh`, driver log 1650):
+    - lint was clean (log 1651), the build had no warnings (log 1652), and the R1 suite passed, 376 tests in 66
+      suites (log 1653);
+    - the harness gave 28 PASS, with its case list unchanged (logs 1654–1655, `harness-21/`);
+    - the latest copy of each M3 scratch suite built without warnings and passed: `restore-tests-03/` (33 tests),
+      `held-tests-04/` (19), `host-core-tests-04/` (35), `core-backup-tests-06/` (45),
+      `introduction-client-tests-06/` (34), `introduction-routes-tests-03/` (17), `introduction-tests-06/` (54),
+      `enrollment-tests-07/` (29), `enrollment-client-tests-08/` (40), `core-invitations-tests-08/` (20),
+      `enrollment-routes-tests-02/` (14), `ledger-tests-05/` (41), `router-tests-04/` (18), `authority-tests-08/`
+      (53), `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `link-tests-10/` (19) and `core-admin-tests-08/`
+      (35);
+    - `Package.resolved` kept its digest.
+- **Requirements:**
+  - CORE-06 in part:
+    - a verified backup is restored offline into held mode, its identity and progress recorded before any change and
+      resumed only as the same restore;
+    - the holds are reloaded before listeners or jobs open, on every start.
+
+    The review and the confirmation follow in M3e3–M3e6.
+  - R2-L29 in part: while held, the host suspends its outbound work, sources, deliveries, reminders, maintenance and
+    Core's follow-ups, and closes v1 but for the health check. The new recovery epoch is reserved; M3e3 confirms it.
