@@ -11,8 +11,8 @@ import LisaCrypto
 
 /// Shared owner-text rules.
 public enum OwnerTextValidation {
-    /// Splits and checks `text` against `prefix`, returning the decoded canonical object.
-    static func decodeObject(
+    /// Splits and checks `text` as owner text of `family` at `version`, returning the decoded canonical object.
+    public static func decodeObject(
         _ text: String, family: String, version: Int, limits: ProtocolLimits
     ) throws -> CanonicalValue {
         let location = "\(family):\(version)"
@@ -53,7 +53,8 @@ public enum OwnerTextValidation {
         }
     }
 
-    static func encode(_ value: CanonicalValue, family: String, version: Int) -> String {
+    /// Encodes `value` as owner text of `family` at `version`: the prefix, the object and its checksum.
+    public static func encode(_ value: CanonicalValue, family: String, version: Int) -> String {
         let prefix = "\(family):\(version):"
         let object = CanonicalBase64URL.encode(CanonicalJSON.encode(value))
         return "\(prefix)\(object):\(checksum(prefix: prefix, object: object))"
