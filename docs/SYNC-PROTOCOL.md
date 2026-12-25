@@ -206,6 +206,7 @@ Field lists are exact. Fields marked `?` are optional and present only when mean
 | Pairing transcript | — | challenge, core{core_key, leaf_pins, mode, origin, ca_digest?}, dataset, display, display_commitment, ephemeral_key_sha256, expires_ms, exporter, presenter, presenter_epoch, scanner, scanner_commitment, session, v |
 | Pairing confirmation | Party's operation and transport keys | export_proof, op_sig, role, session, transcript_digest, transport_sig |
 | Introduction | Presenter | candidate_class, candidate_export_key, candidate_name, candidate_signing_key, candidate_transport_key, confirmed_ms, dataset, epoch, expires_ms, key_id, presenter, scope, session, transcript_digest, delegation_policy? |
+| Introduction withdrawal | — (the member route authenticates the presenter) | session |
 
 The operation catalogue (schema 1) lists 30 entity-verb pairs, each with a payload schema:
 - task: create, update, set_status, complete, cancel, reopen, delete, add_note
@@ -883,7 +884,7 @@ each request carries its own proof. R2-DEC-20 records why each rule below was ch
 | Route | Method | Body | Answer |
 |---|---|---|---|
 | `/v2/challenges` | POST | 1 KiB: `challenge_request` | `challenge_answer`: the signed `bootstrap_challenge` |
-| `/v2/enrollment` | POST | 64 KiB: the signed `enrollment_request` | `enrollment_answer`: the signed `enrollment_result`, or the signed `enrollment_pending` of an introduction that waits for the owner |
+| `/v2/enrollment` | POST | 64 KiB: the signed `enrollment_request` | `enrollment_answer`: the signed `enrollment_result` (200), or the signed `enrollment_pending` of an introduction that waits for the owner (202) |
 | `/v2/enrollment/status` | POST | 4 KiB: a signed `enrollment_query` of kind `status` | `enrollment_status` |
 | `/v2/enrollment/cancel` | POST | 4 KiB: a signed `enrollment_query` of kind `cancel` | `enrollment_status` |
 
@@ -1019,10 +1020,10 @@ why each rule below was chosen.
 
 `LedgerIntroductions.swift` admits a candidate that an existing member introduced through Dynamic Picture pairing
 (plan §4.3, §4.4, §5.1). Core consumes the introduction at once when the owner delegated introduction to its
-presenter, and otherwise keeps the exact request waiting for the owner's separate decision. Their routes, the owner's
-commands and the presenter's withdrawal route arrive in M3d5b, the clients in M3d5c. As for first bootstrap, Core
-binds the key and the exact certificate digest of the candidate's TLS client certificate, and parses no X.509 (P-08).
-R2-DEC-23 records why each rule below was chosen.
+presenter, and otherwise keeps the exact request waiting for the owner's separate decision. The next section gives
+their routes, the owner's commands and the presenter's withdrawal route (M3d5b); the clients arrive in M3d5c. As for
+first bootstrap, Core binds the key and the exact certificate digest of the candidate's TLS client certificate, and
+parses no X.509 (P-08). R2-DEC-23 records why each rule below was chosen, R2-DEC-24 the name rule of check 3.
 
 - **Attempts.** An attempt is named by its presenter and its pairing session (`ledger_introductions`, schema 10); the
   request's `attempt` is the session. A row appears at the first submission of an authentic introduction, or at its
@@ -1041,7 +1042,9 @@ R2-DEC-23 records why each rule below was chosen.
      digest and candidate (`binding_mismatch`); the presenter is an active member (`not_a_member`, `revoked`) that
      signed with its current key, the transcript's presenter key (`unknown_key`); now is before `expires_ms`
      (`expired`); the signature verifies (`invalid_signature`). Its `confirmed_ms` may be at most five minutes ahead
-     of Core's clock (`invalid_value`). A request that fails this creates nothing and counts nowhere; Core records only
+     of Core's clock (`invalid_value`). The candidate's name keeps to one line, as an invitation's name must: no
+     control character and no line or paragraph separator (Unicode categories Cc, Zl and Zp; `invalid_value` at
+     `introduction.candidate_name`). A request that fails this creates nothing and counts nowhere; Core records only
      the security event `introduction_refused` with the request's digest.
   4. An attempt that holds a request refuses different bytes as a `conflict`. A rejected, cancelled or invalidated
      attempt is `forbidden`, an expired one `expired`. A new attempt counts against its presenter: at most eight
@@ -1104,8 +1107,52 @@ R2-DEC-23 records why each rule below was chosen.
   introduction, exactly one is recorded; identical requests all receive the one answer. An approval racing a
   revocation, a cancellation or a rejection, and a delegated request racing a withdrawal or a revocation, leave one
   consistent outcome.
-- **Not yet.** The routes and the owner's commands (M3d5b); the clients (M3d5c); invalidating open and waiting
-  attempts when a backup is restored (M3e). An approval already refuses an introduction from an earlier epoch.
+- **Not yet.** The clients (M3d5c); invalidating open and waiting attempts when a backup is restored (M3e). An
+  approval already refuses an introduction from an earlier epoch.
+
+### Introduction routes and administration (M3d5b)
+
+Core serves the introductions of the previous section on its routes for devices, and to the owner on the owner
+listener (plan §4.3, §4.4, §5.1). R2-DEC-24 records why each rule below was chosen.
+
+- **Admission's status.** `POST /v2/enrollment` answers a result with 200 and the pending answer of an introduction
+  that waits for the owner with 202, so the status tells them apart before the body is read. The identical request
+  answers 202 with the same bytes until the owner decides, then 200 with the result, or the refusal.
+- **The presenter's withdrawal**, `POST /v2/introductions/withdraw`, is a member route: Core authenticates the member
+  with both proofs before it reads anything else.
+  - Then, in order: the method (`invalid_value`), a body of at most 1 KiB (`limit_exceeded`), no query parameters
+    (`unknown_field`), and one canonical `introduction_withdrawal` naming the pairing session.
+  - Core names the attempt by the authenticated member and the session, so a member withdraws only its own
+    introduction; another member's withdrawal of the same session records its own cancelled attempt.
+  - The answer is the attempt's `enrollment_status` afterwards: `cancelled` for an attempt that was open, waiting or
+    unknown; `committed` until the result's purge for a consumed one, whose device stays enrolled; otherwise the state
+    it had. Withdrawing again changes nothing.
+  - An unknown session counts against the presenter like a new introduction (`throttled`, 429). A revoked member is
+    refused at authentication (`revoked`).
+- **The owner's listing** (`GET /admin/core/introductions`) gives each attempt, newest first, with its presenter's
+  name in the roster and its state read as of the request. While an attempt waits, it adds what the owner reviews: the
+  pending version, the transcript's comparison code, the installation ID and signing key ID the device would enroll
+  with, the confirmation time and the delegation policy the introduction names. It never carries the request, a
+  credential verifier or a signature.
+- **A decision binds the reviewed request.** `…/{presenter}/{session}/approve` or `…/reject` takes the pending version
+  and the request's digest. The command line lists the introductions first, checks that the attempt waits with the
+  digest the owner named, and sends the listed pending version with that digest; Core checks both again in the
+  decision's transaction.
+  - An attempt Core does not hold is `404`. A refusal is `409` and says why: a stale version or digest, a full roster
+    or closed admission leaves the attempt waiting; a check that fails again closes it as `invalidated`; and an
+    attempt that no longer waits is named with its state.
+  - Each decision carried out is logged as "the owner approved an introduction" or "the owner rejected an
+    introduction", with no name, ID or digest.
+- **Delegation** (`POST /admin/core/devices/{installation}/delegation`, `{"introduce": true | false}`) answers whether
+  the installation holds `introduce` afterwards, whether this request changed it, and the roster version. A grant to
+  a revoked installation is `409`; withdrawing from one changes nothing, since a revocation drops every capability.
+  Each change is logged without the installation.
+- **The waiting count.** `GET /admin/core/status` counts the attempts that wait for the owner as of the request,
+  and `lisa core status` names it when it is above zero. While no host runs, `lisa core status` and
+  `lisa core introductions` read it through the read-only inspection, which writes nothing, so an attempt past its
+  deadline reads as expired before a sweep records it.
+- **Not yet.** The candidate and presenter clients, and these routes over TLS end to end (M3d5c). Device names that
+  the legacy converter carries into the roster must keep to one line as well (M3f).
 
 ## Verification
 
@@ -1164,7 +1211,7 @@ R2-DEC-23 records why each rule below was chosen.
       `lisa core invite` printed, and `lisa core devices` then lists it active and seen, its invitation used without a
       failure. Neither the data directory, the server's output nor the device's records hold the owner text or its
       token;
-  - 51 tests of introductions in the ledger (M3d5a), with pairings built from the production pairing types:
+  - 54 tests of introductions in the ledger (M3d5a, M3d5b), with pairings built from the production pairing types:
     - consumption under delegation and waiting for the owner, with either party as the presenter;
     - identical retries, after the deadline, a rotation of Core's key and reopening, until the purge;
     - authenticity failures that create nothing, and each binding failure with its count, its code and the earliest
@@ -1177,6 +1224,18 @@ R2-DEC-23 records why each rule below was chosen.
     - restart, expiry, listing and the schema's invariants;
     - races of an approval with a revocation, a cancellation or a rejection, of different and of identical requests,
       and of a delegated request with a withdrawal or a revocation;
+    - names that break a line, at admission and at approval, and the owner's read of one attempt (M3d5b);
+  - 17 tests of introductions on Core's routes and in the owner's administration (M3d5b):
+    - in process, over Core's member API and the administration API on real Core databases: 202 and 200, refusals
+      that record nothing, the candidate's queries and cancellation, the presenter's withdrawal with its strict reading
+      and quota, the listing and review, decisions and their refusals (a full roster, closed admission, a recheck that
+      fails, a revoked presenter, stale and repeated decisions, malformed targets and bodies), delegation, and six
+      rounds of concurrent decisions;
+    - through the `lisa` executable, offline on a prepared data directory and against `lisa serve` as a separate
+      process: the listing, which changes no byte while no host runs, the printed commands, the command line's
+      refusals, the status line, and delegation, with a presenter whose installation ID begins with `-`; and,
+      offline, introductions that waited past their expiry, which read as expired, with no review or commands, and
+      which the status does not count;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
