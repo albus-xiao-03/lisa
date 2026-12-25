@@ -3,7 +3,8 @@
 // connection for a client certificate; and the consumer that applies devices' decided changes to Core's agenda. A
 // Core dataset starts only in a new data directory, and an R1 host never opens one. A ledger that a restore holds for
 // review opens in evidence-only mode (R2 plan §6, R2-DEC-28): nothing is published, no follow-up is applied, and the
-// v1 API answers only its health check until the review releases the hold and the host starts again.
+// v1 API answers only its health check until the review releases the hold and the host starts again. A copy that the
+// review of a restore made elsewhere fenced never opens again (R2-DEC-30): its tail belongs in the restored copy.
 
 import Foundation
 import LisaAPIContract
@@ -160,6 +161,8 @@ public final class HostCore: Sendable {
             throw .coreUnavailable(
                 "the configured signing key is not the key Core signs with. A lost signing key is recovered by "
                     + "re-anchoring (R2 plan §6), not by configuring another key")
+        } catch CoreLedgerError.fenced(let detail) {
+            throw .coreUnavailable(LisaHost.fencedGuidance(detail))
         } catch {
             throw .coreUnavailable("the Core ledger cannot be opened: \(error)")
         }
