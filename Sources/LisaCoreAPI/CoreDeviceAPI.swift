@@ -57,6 +57,25 @@ public struct CoreDeviceAPI: Sendable {
     /// Whether `path` belongs to this API.
     public static func serves(_ path: String) -> Bool { path == prefix || path.hasPrefix(prefix + "/") }
 
+    /// Whether `request` submits operations, which may leave decided changes for Core's application to follow up.
+    public static func submits(_ request: APIRequest) -> Bool {
+        request.method == Route.operations.method && request.path == prefix + Route.operations.path
+    }
+
+    /// The largest request body any route reads: the bound a server puts on requests under ``prefix``. Each route
+    /// still judges its own bound after authentication.
+    public var maximumRequestBytes: Int {
+        Route.allCases.map { $0.maximumBody(ledger.limits) }.max() ?? 0
+    }
+
+    /// Refuses a request under ``prefix`` that arrived where members are not served: on a listener that asks for no
+    /// client certificate, such as a plain or reverse-proxy listener or the owner's loopback listener, a request
+    /// cannot carry both proofs. Nothing of the request is read or reflected.
+    public func refuseOffMemberListener(_ request: APIRequest) -> APIResponse {
+        refuse(
+            ProtocolError(.unsupportedFeature, "Core serves members only on its TLS listener for devices"), request)
+    }
+
     /// Answers one request. `clientLeaf` is the TLS client certificate its connection presented, if any. Every
     /// failure is a typed error response.
     public func handle(_ request: APIRequest, clientLeaf: APIClientLeaf?) -> APIResponse {
