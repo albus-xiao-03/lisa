@@ -1,7 +1,8 @@
 // The `/v2` enrollment documents between a candidate and Core (R2 plan §4.2, §4.4, §5.1): a token-free request for a
 // challenge, Core's signed challenge, Core's answer to an enrollment request and the state of an attempt. A candidate
 // is not a member, so these documents grant nothing by themselves; the signed request, result and query they carry
-// or answer are verified on their own.
+// or answer are verified on their own. A presenter, an authenticated member, withdraws an introduction it signed with
+// one more document (§4.3, §4.4), whose answer is the attempt's state.
 
 import Foundation
 
@@ -146,4 +147,25 @@ public struct EnrollmentStatusDocument: CanonicalMessage, Hashable {
         builder.set("state", .string(state.rawValue))
         return builder.object
     }
+}
+
+/// `POST /v2/introductions/withdraw`: a member withdraws the introduction it signed for one pairing session. The
+/// member route authenticates the presenter, and the withdrawal only ever removes access, so the document carries no
+/// signature of its own. Core answers with an `enrollment_status`.
+public struct IntroductionWithdrawal: CanonicalMessage, Hashable {
+    public static let messageName = "introduction_withdrawal"
+
+    /// The pairing session the introduction names: the introduction's identity.
+    public let session: PairingSessionID
+
+    public init(session: PairingSessionID) {
+        self.session = session
+    }
+
+    public init(canonical value: CanonicalValue) throws {
+        let reader = try FieldReader(value, at: Self.messageName, required: ["session"])
+        self.init(session: try reader.id("session", as: PairingSessionID.self))
+    }
+
+    public var canonical: CanonicalValue { .object(["session": .id(session)]) }
 }
