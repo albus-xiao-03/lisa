@@ -480,6 +480,12 @@ enum CoreText {
                 + "security events: \(status.securityEvents)",
             "admission: \(status.admissionOpen ? "open" : "closed"); coverage: "
                 + (status.coverageComplete ? "complete" : "incomplete"),
+            status.recovery.map { recovery in
+                "held for review after restore \(recovery.restore) of the backup taken "
+                    + "\(APIDates.string(from: recovery.sourceCreatedAt)) at position \(recovery.sourcePosition): "
+                    + "Core publishes nothing and serves no device until the review releases "
+                    + recovery.heldScopes.joined(separator: ", ") + "; reserved epoch \(recovery.reservedEpoch)"
+            },
         ].compactMap { $0 }.joined(separator: "\n")
     }
 
