@@ -115,12 +115,10 @@ extension CoreLedger {
 
     /// Holds the ledger of `storage`, a database that a restore has just installed from the backup `source`
     /// describes, for review (R2 plan §6). In one transaction it records the restore with the backup's cut and
-    /// `reservedEpoch`, a fresh epoch that no epoch or restore of the ledger names; holds the identity, content and
-    /// submission coverage, each verified through the cut's head; closes admission and marks coverage incomplete;
-    /// retires every member credential; closes open invitations and the introductions that are open or wait for the
-    /// owner as invalidated, dropping their token hashes, bootstrap challenges, requests and pending answers; drops
-    /// every stored enrollment result, which would answer a retry as enrolled with a credential the restore retired;
-    /// and records a security event naming the manifest's digest.
+    /// `reservedEpoch`, a fresh epoch that no epoch or restore of the ledger names, as the restore that installed the
+    /// database; holds the identity, content and submission coverage, each verified through the cut's head; closes
+    /// the ledger for review (``closeForReview(_:restore:nowMilliseconds:)``); and records a security event naming
+    /// the manifest's digest.
     ///
     /// The ledger must hold exactly the cut: the source's dataset, epoch, confirmed head, position and current roster,
     /// with the backup's signer as Core's current signing key. Holding the same restore again with the same source and
@@ -169,27 +167,8 @@ extension CoreLedger {
                     [.blob(restore.bytes), .text(scope.rawValue), .integer(source.position)])
             }
             try session.query(
-                "UPDATE ledger_identity SET coverage_complete = 0, admission_open = 0 WHERE singleton = 1")
-            try session.query(
-                "UPDATE ledger_member_credentials SET retired_ms = ? WHERE retired_ms IS NULL", [.integer(now)])
-            try session.query(
-                """
-                DELETE FROM ledger_enrollment_challenges WHERE purpose = 'bootstrap' AND enrollment_id IN (
-                    SELECT enrollment_id FROM ledger_enrollments WHERE state = 'open')
-                """)
-            try session.query(
-                """
-                UPDATE ledger_enrollments SET state = 'invalidated', closed_ms = ?, token_hash = NULL
-                WHERE state = 'open'
-                """, [.integer(now)])
-            try session.query(
-                """
-                UPDATE ledger_introductions SET state = 'invalidated', closed_ms = ?, request = NULL, pending = NULL,
-                    leaf_not_after_ms = NULL
-                WHERE state IN ('open', 'pending')
-                """, [.integer(now)])
-            try session.query("UPDATE ledger_enrollments SET result = NULL WHERE result IS NOT NULL")
-            try session.query("UPDATE ledger_introductions SET result = NULL WHERE result IS NOT NULL")
+                "UPDATE ledger_identity SET installed_restore = ? WHERE singleton = 1", [.blob(restore.bytes)])
+            try ledger.closeForReview(session, restore: restore, nowMilliseconds: now)
             try ledger.securityEvent(
                 session, kind: "backup_restored", recorded: source.manifestDigest, nowMilliseconds: now)
             guard let held = try ledger.hold(session, restore) else { throw CoreLedgerError.corrupt("restore row") }
@@ -197,7 +176,42 @@ extension CoreLedger {
         }
     }
 
-    /// The newest restore that still holds the ledger, or nil when no restore does.
+    /// Closes the ledger for the review of `restore`, in the caller's transaction: closes admission and marks
+    /// coverage incomplete; retires every member credential; closes open invitations and the introductions that are
+    /// open or wait for the owner as invalidated, dropping their token hashes, bootstrap challenges, requests and
+    /// pending answers; drops every stored enrollment result, which would answer a retry as enrolled with a credential
+    /// the review retired; and consumes every fence the database records, naming `restore`: the fences kept the copy
+    /// they were recorded in from writing, and this database is no longer that copy but the one under review. A
+    /// restore closes the database it installs, and an imported tail is closed again before it is installed.
+    func closeForReview(_ session: SQLiteSession, restore: RestoreID, nowMilliseconds now: Int64) throws {
+        try session.query("UPDATE ledger_identity SET coverage_complete = 0, admission_open = 0 WHERE singleton = 1")
+        try session.query(
+            "UPDATE ledger_member_credentials SET retired_ms = ? WHERE retired_ms IS NULL", [.integer(now)])
+        try session.query(
+            """
+            DELETE FROM ledger_enrollment_challenges WHERE purpose = 'bootstrap' AND enrollment_id IN (
+                SELECT enrollment_id FROM ledger_enrollments WHERE state = 'open')
+            """)
+        try session.query(
+            """
+            UPDATE ledger_enrollments SET state = 'invalidated', closed_ms = ?, token_hash = NULL
+            WHERE state = 'open'
+            """, [.integer(now)])
+        try session.query(
+            """
+            UPDATE ledger_introductions SET state = 'invalidated', closed_ms = ?, request = NULL, pending = NULL,
+                leaf_not_after_ms = NULL
+            WHERE state IN ('open', 'pending')
+            """, [.integer(now)])
+        try session.query("UPDATE ledger_enrollments SET result = NULL WHERE result IS NOT NULL")
+        try session.query("UPDATE ledger_introductions SET result = NULL WHERE result IS NOT NULL")
+        try session.query(
+            "UPDATE ledger_fences SET consumed_ms = ?, consumed_by = ? WHERE consumed_ms IS NULL",
+            [.integer(now), .blob(restore.bytes)])
+    }
+
+    /// The newest restore that still holds the ledger, or nil when no restore does. The newest is the one the database
+    /// recorded last, whatever the clocks of the machines that ran the restores read.
     public func recoveryHold() throws -> CoreRecoveryHold? {
         try storage.ledgerRead { session, _ in try recoveryHold(session) }
     }
@@ -227,7 +241,7 @@ extension CoreLedger {
                 WHERE EXISTS (
                     SELECT 1 FROM ledger_coverage
                     WHERE ledger_coverage.restore_id = ledger_restores.restore_id AND released_ms IS NULL)
-                ORDER BY restored_ms DESC, rowid DESC LIMIT 1
+                ORDER BY rowid DESC LIMIT 1
                 """
             ).first?[0].blob
         else { return nil }
