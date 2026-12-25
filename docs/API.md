@@ -108,6 +108,11 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
 - **Members use `/v2` on the device listener.**
   - Core mode needs `api.tls.mode native`.
   - In Core mode the device listener asks every connection for a client certificate. A member request needs both the device's transport certificate and its credential.
+- **Devices enroll through `/v2` on the device listener.**
+  - A device that holds the owner's invitation uses four routes without a credential: `POST /v2/challenges`, `POST /v2/enrollment`, `POST /v2/enrollment/status` and `POST /v2/enrollment/cancel`. [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#enrollment-routes-m3d2) gives their documents and checks.
+  - `POST /v2/enrollment` binds the client certificate its connection presents: the request names that certificate's key and the SHA-256 of its DER. Without a certificate the answer is `401`.
+  - Each route takes POST only, no query parameters, and a body of at most 1 KiB (challenges), 64 KiB (enrollment) or 4 KiB (status and cancellation).
+  - The owner's routes and commands for invitations are not served yet.
 - **v1 is closed to devices.**
   - On the device listener, every request outside `/v2` gets `426` with v1's error body, code `forbidden`, and `Lisa-API-Version`. This includes health and pairing.
   - An R1 app reads this as a refusal: a queued change is marked failed and kept for the owner to resolve.
@@ -117,7 +122,7 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - The owner's changes to tasks, ideas, captures and preferences are decided in Core's ledger, so enrolled devices receive them.
   - `/v2` on the owner listener is refused with `426` and a v2 error document, code `unsupported_feature`. Nothing of the request is reflected.
 - **Body bounds by route.**
-  - Requests under `/v2` may carry up to Core's transport bound, 715,436 bytes, the size of the largest operations batch. Each route applies its own smaller bound after authentication.
+  - Requests under `/v2` may carry up to Core's transport bound, 715,436 bytes, the size of the largest operations batch. A member route applies its own smaller bound after authentication; an enrollment route applies its bound before decoding the body.
   - Every other request keeps the 256 KiB bound.
   - The bound follows the request target exactly as sent: a percent-encoded prefix such as `/%762` gets the 256 KiB bound.
   - A body above its bound gets the server's own `413` in v1's format, before Core reads it.
