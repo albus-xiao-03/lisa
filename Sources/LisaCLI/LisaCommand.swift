@@ -28,6 +28,6 @@ struct LisaCommand: AsyncParsableCommand {
             CaptureCommand.self,
             PlanCommand.self, BriefCommand.self, StatusCommand.self, ExportCommand.self, BackupCommand.self,
             RestoreCommand.self, DeviceCommand.self, TaskCommand.self, ReminderCommand.self, ProposalCommand.self,
-            PreferenceCommand.self,
+            PreferenceCommand.self, CoreCommand.self,
         ])
 }
