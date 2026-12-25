@@ -1,4 +1,5 @@
-// Opens the database: protective pragmas, owner-only file permissions, migrations and a schema check.
+// Opens the database for writing (protective pragmas, owner-only file permissions, migrations and a schema check),
+// or for reading only, for inspection.
 
 import Foundation
 import LisaPorts
@@ -32,6 +33,34 @@ public final class LisaStorage: Sendable {
         let report = try MigrationRunner.migrate(database, migrations: migrations, now: now)
         if report.toVersion == Migrations.latestVersion { try verifySchema(database) }
         return LisaStorage(database: database, migration: report)
+    }
+
+    /// Opens an existing database for reading only, for inspection while the caller holds the data directory's lock
+    /// (R2 plan §5.1). SQLite opens the connection read-only and refuses every write through it; it still reads
+    /// changes committed to the write-ahead log. Nothing is migrated or created, and the schema must be the newest
+    /// this build knows: only opening the database for writing migrates an older one.
+    public static func openForReading(path: String) throws -> LisaStorage {
+        guard FileManager.default.fileExists(atPath: path) else {
+            throw StoreError.unavailable("there is no database at \(path)")
+        }
+        let database = try SQLiteDatabase(path: path, readOnly: true, create: false)
+        let version = try database.perform { session in
+            try session.execute("PRAGMA query_only = ON")
+            try session.execute("PRAGMA trusted_schema = OFF")
+            return try session.userVersion()
+        }
+        if version > Migrations.latestVersion {
+            throw StoreError.schemaTooNew(found: version, supported: Migrations.latestVersion)
+        }
+        guard version == Migrations.latestVersion else {
+            throw StoreError.unavailable(
+                "the database has schema \(version) and needs schema \(Migrations.latestVersion); "
+                    + "start the host once to migrate it")
+        }
+        try verifySchema(database)
+        return LisaStorage(
+            database: database,
+            migration: MigrationReport(fromVersion: version, toVersion: version, preMigrationBackup: nil))
     }
 
     private init(database: SQLiteDatabase, migration: MigrationReport) {
