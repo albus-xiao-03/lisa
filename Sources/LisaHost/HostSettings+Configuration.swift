@@ -81,7 +81,22 @@ extension HostSettings {
                 maxOccurrencesPerEvent: bounds.maxRecurrenceOccurrencesPerEvent,
                 maxTotalOccurrences: bounds.maxTotalOccurrences),
             maxFeedBytes: bounds.maxFeedBytes, deliveryAdapters: Self.deliveryAdapters(configuration),
-            modelTimeoutSeconds: configuration.model.requestTimeoutSeconds, api: Self.api(configuration.api))
+            modelTimeoutSeconds: configuration.model.requestTimeoutSeconds, api: Self.api(configuration.api),
+            core: try Self.core(configuration.core))
+    }
+
+    /// Core mode's settings, or nil when it is off. Validation has already required the origin and keys.
+    static func core(_ core: CoreConfiguration) throws(HostError) -> CoreHostSettings? {
+        guard core.enabled else { return nil }
+        guard let origin = core.origin, let signingKey = core.signingKeySecret, let exportKey = core.exportKeySecret
+        else {
+            // Unreachable after validation. Core mode fails closed rather than start without its keys.
+            throw .coreUnavailable("the core section needs origin, signingKeySecret and exportKeySecret")
+        }
+        return CoreHostSettings(
+            origin: origin, signingKey: signingKey, exportKey: exportKey,
+            nextTLSKeyPins: core.nextTLSKeyPins.compactMap { Data(base64Encoded: $0) },
+            certificateClockSkewSeconds: Int64(core.certificateClockSkewSeconds))
     }
 
     /// The network API's listener. Validation has already required the TLS references for native TLS.
