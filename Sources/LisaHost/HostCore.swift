@@ -32,6 +32,8 @@ public final class HostCore: Sendable {
     public let ledger: CoreLedger
     let identity: APIServerTLS
     let api: CoreDeviceAPI
+    /// The owner's administration of Core, served on the owner listener and in process.
+    let administration: CoreAdminAPI
     let followUps: CoreFollowUpConsumer
     let clock: any WallClock
     let logger: Logger
@@ -54,7 +56,11 @@ public final class HostCore: Sendable {
         } catch {
             throw .coreUnavailable("Core's member API cannot be built: \(error)")
         }
-        followUps = CoreFollowUpConsumer(ledger: opening.ledger, application: application, logger: logger)
+        let followUps = CoreFollowUpConsumer(ledger: opening.ledger, application: application, logger: logger)
+        self.followUps = followUps
+        administration = CoreAdminAPI(
+            ledger: opening.ledger, logger: logger, clock: { Self.milliseconds(clock.now()) },
+            released: { await Self.applyReleased(followUps) })
         self.compactionInterval = compactionInterval
         self.clock = clock
         self.logger = logger
@@ -188,6 +194,33 @@ public final class HostCore: Sendable {
     /// Drains follow-ups whenever a submission wakes the consumer, until the task is cancelled.
     func run() async {
         await followUps.run()
+    }
+
+    // MARK: Administration
+
+    /// Answers the owner's administration request (R2 plan §5.1). The caller has authenticated the local owner.
+    public func administer(_ request: APIRequest) async -> APIResponse {
+        await administration.handle(request)
+    }
+
+    /// The dataset this host's Core serves.
+    public var dataset: String {
+        get throws { try ledger.status().dataset.text }
+    }
+
+    /// Applies, once and before the owner's revocation is answered, the decisions it released: the waiting operations
+    /// it rejected. The drain runs on the consumer's actor, so it never overlaps the running consumer. Returns why the
+    /// agenda could not take them in, or nil; whatever stays pending is applied by a later drain.
+    static func applyReleased(_ followUps: CoreFollowUpConsumer) async -> String? {
+        switch await followUps.drain() {
+        case .done:
+            return nil
+        case .more:
+            followUps.signal()
+            return nil
+        case .failed(let problem):
+            return problem
+        }
     }
 
     // MARK: Runtime cycle
