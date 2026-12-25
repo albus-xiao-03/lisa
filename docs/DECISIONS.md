@@ -3317,3 +3317,235 @@ Requirement IDs are R2 requirements unless marked R1.
 - **Requirements:** CORE-06 in part: Core's coherent, signed backup and its verification; the restore, the new epoch
   and coverage before admission follow in M3e2–M3e6. CORE-04 in part: a Core backup holds the data directory's lock,
   so no writer runs while it copies, and R1's backup refuses Core mode.
+
+## R2-DEC-27 — M3e2a: restores held for review in the ledger and Core's APIs
+
+- **Origin.**
+  - Plan §6 sets these rules for a restore:
+    - any possible rewind creates a fresh random epoch;
+    - a restore invalidates old bearers, open bootstrap grants and unconsumed introductions, including pending
+      approvals;
+    - v1 mutation access stays closed through review, and the restored Core starts in evidence-only mode, with
+      ordinary writes closed;
+    - coverage is persisted by restore ID, source cut and affected scope before admission. Identity and revocation,
+      content and deletion, and submission and assignment history are tracked independently, each with its last
+      verified position and release basis. The holds are reloaded before listeners or jobs open, on every restart;
+    - "Never publish a backup roster or old enrollment result as current authority."
+  - `notes/m3e-design.md` divides §6 into six steps, and the restore into held mode is the second.
+    `notes/m3e2-design.md` maps each clause of §6's restore bullet to that step and divides it in two:
+    - M3e2a, the held state in the ledger and Core's APIs (this decision);
+    - M3e2b, the offline `lisa core restore` and the host's held mode.
+  - These choices were made on 25 December 2026. None changes the architecture or a dependency.
+    - Schema 11 adds `ledger_restores`, `ledger_coverage` and `retired_ms` on member credentials.
+    - `LisaCoreLedger` gains `RestoreID`, `CoreRestoreSource`, `CoreCoverageScope`, `CoreCoverage`,
+      `CoreRecoveryHold`, `CoreLedger.holdRestored`, `recoveryHold()`, `isHeld()`, `CoreLedgerError.recoveryHeld`,
+      `LedgerStatus.recovery` and `CoreBackupManifestBody.digest`.
+    - `LisaAPIContract` gains `CoreRecoveryDTO` and `CoreStatusDTO.recovery`.
+    - `LisaCoreAPI` refuses device requests while Core is held and maps the hold for the owner, and `lisa core
+      status` shows it.
+  - `docs/SYNC-PROTOCOL.md` ("Restores held for review (M3e2a)") states the rules, and `docs/OPERATIONS.md`
+    (`lisa core status`) what the owner sees.
+- **Decided.**
+  - **Held is a state of the database, derived from its coverage.** Core is held while any scope of any restore is
+    unreleased, and nothing else records it.
+    - The hold travels with the database. Every connection, process and copy of the file reads it, so a restart, a
+      second process or a later backup cannot lose it. This meets the rule to reload holds before listeners or jobs
+      open.
+    - No separate flag exists to disagree with the coverage.
+  - **Three scopes per restore**, `identity`, `content` and `submission`: the three histories plan §6 tracks
+    independently.
+    - Each scope starts verified through the cut's head.
+    - A release records when it happened and on what basis, both or neither, which a CHECK constraint enforces.
+    - Terminal evidence, gaps and affected dependants are left to M3e3, which records what its review establishes.
+  - **A fresh epoch reserved at the hold.** The restore names its recovery epoch from the start.
+    - The epoch must be unknown to the ledger: neither an epoch of its history nor one another restore reserved
+      (`UNIQUE`).
+    - Nothing is published in it until M3e3 confirms it.
+    - Reserving it with the restore binds the epoch to the restore's identity. M3e2b's intent can therefore name it,
+      and an interrupted restore resumes under the same epoch.
+  - **The hold requires the backup's exact cut.**
+    - The database must hold the verified manifest's dataset, epoch, confirmed head, position, roster version and
+      current roster, with the manifest's signer as Core's current key. A refusal names the first part that differs.
+    - The hold thus applies only to the database that verification established, not to another file put in its
+      place.
+    - The restore records the manifest's digest, its signer and the anchor that vouched for it, so the review knows
+      exactly which backup it reviews.
+  - **Idempotent by restore.** Holding the same restore again, with the same source and reserved epoch, returns the
+    hold unchanged. Another source or epoch under that identifier is refused. An interrupted restore can repeat its
+    last step, but cannot switch backups or epochs.
+  - **What a restore closes, in the hold's transaction.**
+    - Admission closes and coverage is marked incomplete, so every admission path refuses as it already does when
+      admission is closed.
+    - Every member credential is retired for good, and its row is kept with the time. A credential at the cut may have
+      been revoked or replaced in the lost tail, which the backup cannot show. The kept rows are evidence of what the
+      backup carried.
+    - Open invitations, and introductions that are open or wait for the owner, close as `invalidated`. Their token
+      hashes, bootstrap challenges, requests and pending answers are dropped, as a cancellation drops them.
+    - Every stored enrollment and introduction result is dropped. Otherwise a retry would be answered with the
+      backup's roster and a credential the restore retired: an old enrollment result presented as current authority.
+    - A security event `backup_restored` names the manifest's digest.
+  - **Gates in the transactions that publish or take a position.**
+    - `nextPosition`, `publishRoster`, `storeHead` and compaction each refuse with `recoveryHeld`, checked in their own
+      transaction. Authentication also refuses while Core is held, before it looks anything up.
+    - Every path that signs a roster or a recovery head, or takes a position, passes one of these gates. That holds
+      whichever caller reaches it: the API, the host's cycle, an in-process command or code added later.
+    - Checking within the transaction leaves no window between the check and the write.
+    - The gate in `storeHead` is never the first to refuse today, because both of its callers publish a roster first
+      in the same transaction (mutation t02). It stays so that a later caller cannot store a head while held.
+    - Compaction is held because the review may need the incremental history it would expire.
+  - **The device API refuses every route first.** While Core is held, every `/v2` route answers
+    `temporarily_unavailable`, with "Core is held for review after a restore" and `Retry-After: 5`, before any of the
+    request is read.
+    - A device keeps its pending work and retries.
+    - A bootstrap attempt learns nothing about its token.
+    - The refusals are logged at debug level, since each one is expected.
+  - **The owner reads; changes that would publish are refused.**
+    - The administration still answers its reads.
+    - It refuses a revocation or a delegation with 409 `conflict`, with a message that names the hold and
+      `lisa core status`.
+    - The status carries the newest restore that still holds Core, with its held scopes. The field is absent
+      otherwise, so a status without a hold is unchanged.
+  - **A retired credential stays refused after the release**, with its own message, so a device learns that a restore
+    ended its credential, not a revocation.
+- **Rejected.**
+  - A held flag beside `admission_open`. It could disagree with the coverage; the held state is computed from the
+    coverage rows alone.
+  - Deleting what the backup carried: credentials, invitations, introductions and results. The rows stay as evidence
+    for the review, as R1's restore never deletes. Only secrets and answers that would serve as authority are cleared.
+  - Gating only the device API. The host's cycle and in-process commands would still publish or take positions.
+  - A new protocol error for the hold. It would change the `/v2` contract, while devices already treat
+    `temporarily_unavailable` as a reason to keep their work and retry. Devices learn of the recovery through M3e5's
+    routes.
+  - Releasing in this step. A release needs the review that M3e3 adds; until then the tests release in SQL.
+  - Verifying the backup again inside the hold. Verification is `CoreBackup.verify`'s (M3e1): M3e2b runs it on the file
+    it installs and copies the file with its digest checked. The hold checks that the installed database holds the
+    verified cut.
+- **Recorded limitations.**
+  - Nothing in production holds a ledger yet: `lisa core restore` arrives in M3e2b. The tests hold copies of real
+    backups through `holdRestored` directly.
+  - No production path releases a scope (M3e3); the tests write releases in SQL.
+  - While Core is held, a device sees only `temporarily_unavailable`. It cannot learn of the recovery or prove anything
+    until M3e5's recovery routes, which will be the gate's exceptions.
+  - A retired credential can never authenticate again: each device needs a new one after the review (M3e3, M3e5).
+  - The coverage records only the last verified position and the release basis. Terminal evidence, gaps and affected
+    dependants come with M3e3.
+  - A host opens a held ledger whose descriptor is unchanged, but its cycle would then report the gates' refusals as
+    problems. The host's held mode is M3e2b's.
+- **Obligations on later milestones.**
+  - M3e2b:
+    - install a verified backup offline, under the data directory's lock, with a persisted intent, and then hold it;
+    - open a held ledger in the host without publishing and without ordinary cycle work. `updateDescriptor`
+      publishes a changed descriptor, which the hold refuses;
+    - keep v1 closed while Core is held.
+  - M3e3:
+    - release a scope only with a recorded basis, for every restore that holds one, since a backup taken while Core
+      was held carries holds;
+    - confirm the reserved epoch, which the position gate refuses while Core is held, so the release and the
+      confirmation must be ordered within one transaction;
+    - reopen admission only after the release;
+    - extend each scope's last verified position as tails are verified.
+  - M3e5: the recovery routes are the device API's exceptions while Core is held.
+  - M3h: harness cases and matrix rows for the hold.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, with synthetic keys and data. The
+  tests held copies of real backups: the production ledger wrote each Core database, and M3e1's `CoreBackup` signed
+  and verified each backup. The command line ran as its own process, the `lisa` executable of the repository's debug
+  build. No Apple platform, physical device or external network took part.
+  - The sources built without warnings (log 1429). Lint found three long lines in `LedgerRestore.swift` (log 1430),
+    then was clean (log 1431), and so was the build after it (log 1432).
+  - `held-tests-01/` (logs 1433–1434): 17 tests in 4 suites, built without warnings. One test failed, with two
+    faults of the test, not of the product:
+    - its populated Core had reserved no position, so the tampering that names another current signing key broke a
+      CHECK constraint at position 0;
+    - its sanity case, a copy left untouched, expected the database unchanged, although the hold succeeds there.
+  - `held-tests-02/` (logs 1436–1437) fixes both. Its Core admits and revokes two members without credentials, so the
+    cut's head is position 2, and a copy stays unchanged exactly when the hold is refused. 17 tests in 4 suites
+    passed, built without warnings.
+  - Two conditions that could never be false were then removed from `LedgerRestore.swift`:
+    - a count of coverage rows, which the table's key and its CHECK constraint already bound;
+    - the roster's version, which the roster's digest already covers.
+
+    The build (log 1438) and lint (log 1439) were clean, and `held-tests-02/` passed again, 17 of 17 (logs
+    1440–1441).
+  - The tests cover:
+    - backups whose databases hold what a restore must close: an enrolled device's kept result, an open invitation
+      with its bootstrap challenge, an introduction waiting for the owner, and one enrolled under delegation;
+    - the hold's records, its idempotence and its refusals, with a tampered copy for each part of the cut and for a
+      known or reserved epoch;
+    - a backup that the M3e1 build wrote at schema 10, copied from `core-backup-tests-05/`'s work folder, then
+      verified, migrated to schema 11 and held;
+    - every gate while held: publication, positions, compaction, authentication and admission. The same paths are
+      run again after a release that the tests write in SQL, standing in for M3e3's review;
+    - Core's device API and the owner's administration over a held ledger;
+    - `lisa core status` for a stopped host's held Core, in text and in JSON.
+  - Mutations. Each ran against a whole scratch suite. The mutation of the command line also rebuilt the `lisa`
+    executable, which those tests run, and the repository was built again after it (log 1496).
+    - `mutations-32/` (logs 1445–1493, driver log 1444) holds 49 mutations against `held-tests-02/`. They cover:
+      - the hold (r01–r33): its idempotence, the cut and each of its parts, known and reserved epochs, the coverage
+        it writes and what it closes, the security event, reading the newest hold, released scopes, the release
+        basis, the anchor, the manifest digest's purpose and the source's dataset;
+      - the gates on positions, rosters, recovery heads, compaction and authentication, and the retired credential
+        (c01, t01, t02, k01, a01, a02);
+      - the status's hold, the held error's description, and the device API's gate, mapping and log level (c02, c03,
+        d01, m01, m02);
+      - the owner's administration (ad01–ad04) and the command line (cl01).
+    - 45 failed tests that check the path they changed. No log reports a full volume.
+    - Four survived:
+      - t02, the gate in `storeHead`. It is equivalent today: both callers publish a roster first in the same
+        transaction, and that gate refuses. It stays for later callers.
+      - c01, the gate in `nextPosition`. No test took the one path where it refuses first: the release pass, deciding
+        an operation that was ready at the cut.
+      - ad03, the signer's key ID in the owner's status. In every test the backup's signer was also its anchor.
+      - ad04, the scopes still held in the owner's status. In every test all three scopes were held.
+    - `held-tests-03/` (logs 1498–1499) adds two tests for these three:
+      - an operation left ready at the cut, which the release pass must not decide while held;
+      - the owner's status after Core's signer rotated before the backup, and after a release of two of the three
+        scopes.
+
+      One test failed, by a fault of the new test. It expected the head to move by one, but an accepted creation
+      records its decision and then its entity's change, each at a position of its own, as the test's kept databases
+      showed.
+    - `held-tests-04/` (logs 1501–1502) expects the decision at the first position after the cut and the head two
+      further: 19 tests in 4 suites passed, built without warnings.
+    - `mutations-33/` (logs 1505–1507, driver log 1504) ran c01, ad03 and ad04 against `held-tests-04/`. Each failed
+      the test that checks it.
+    - Every file was restored byte for byte. The digests after the last restoration are those of
+      `notes/m3e2a-sources-after-mutations-32.sha256`.
+  - Space. Only SwiftPM's build output was removed, never sources, `db/` or `work/`:
+    - of superseded copies and of a suite whose next copy was due (logs 1435, 1442, 1494, 1497, 1500); log 1495
+      corrects a count that log 1494 printed;
+    - of M2's first final clean builds, which M2's second final regression rebuilt (log 1508).
+  - Regression before the M3e2a commits (`regression-m3e2a/run.sh`, logs 1510–1548, driver log 1509), on the sources
+    whose digests `notes/m3e2a-sources-after-mutations-32.sha256` records, the same the mutations ran on:
+    - lint, clean;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS with the expected case-list digest (`harness-20/`);
+    - rebuilt on the final source, each without warnings, and passing: `held-tests-04/` (19 tests),
+      `host-core-tests-04/` (35), `introduction-client-tests-06/` (34), `introduction-routes-tests-03/` (17),
+      `enrollment-client-tests-08/` (40), `enrollment-routes-tests-02/` (14), `authority-tests-08/` (53),
+      `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `link-tests-10/` (19) and `core-admin-tests-08/` (35);
+    - six suites failed, as M3e2a's intended changes make them, each in its tests alone:
+      - `introduction-tests-05/`, `enrollment-tests-06/`, `ledger-tests-04/` and `router-tests-03/` did not build
+        (logs 1525, 1527, 1535, 1537). Each has a helper that switches over every `CoreLedgerError`, which gains
+        `recoveryHeld`;
+      - `core-backup-tests-05/` failed one expectation of 45 tests (log 1520): the host's backup is at schema 11,
+        where the test expected 10;
+      - `core-invitations-tests-07/` failed one test of 20 (log 1532), "no such table: ledger_coverage". Its schema 9
+        backfill test let the ledger write at schema 8, and since M3e2a every publication first reads schema 11's
+        holds;
+    - the next copy of each of the six changes only that (`regression-m3e2a/copies.sh`, logs 1550–1561, driver log
+      1562). The build output of the six superseded copies was removed first (log 1549). Each new copy built without
+      warnings and passed:
+      - `introduction-tests-06/` (54 tests), `enrollment-tests-07/` (29), `ledger-tests-05/` (41) and
+        `router-tests-04/` (18) name `recoveryHeld` in their helpers;
+      - `core-backup-tests-06/` (45) expects the host's backup at the newest schema this build knows;
+      - `core-invitations-tests-08/` (20) lets the ledger write the dataset at the newest schema. It then copies the
+        rows of each ledger table that schema 8 has into a database that migrations 1–8 made, and checks that every
+        other table holds as many rows in both. The rest of its backfill test is unchanged;
+    - `Package.resolved` had the same digest before and after each part.
+- **Requirements:**
+  - CORE-06 in part: a restore's held state, with its coverage persisted by restore and scope before admission, a
+    fresh epoch reserved, and old bearers, open bootstrap grants and unconsumed introductions invalidated. The restore
+    itself, the review and the confirmation follow in M3e2b–M3e6.
+  - R2-L29 in part: the restore reserves its new recovery epoch, which M3e3 confirms, and while held, Core publishes
+    nothing and serves no device. Suspending the host's outbound work is M3e2b's.
