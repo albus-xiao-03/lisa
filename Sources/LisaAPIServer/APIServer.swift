@@ -218,11 +218,14 @@ public final class APIServer: Sendable {
     /// it cannot change during the connection.
     static func clientLeaf(of channel: any Channel) async -> APIClientLeaf? {
         guard let certificate = try? await channel.nioSSL_peerCertificate().get() else { return nil }
-        // The handshake already parsed this key to verify the client's signature, so it can be encoded.
-        guard let spki = try? certificate.extractPublicKey().toSPKIBytes() else { return nil }
+        // The handshake already parsed this key to verify the client's signature, so it can be encoded. The TLS
+        // library replays the signed part of the certificate as it was received and encodes the rest as DER, so a
+        // certificate the client sent as DER comes back byte for byte; one encoded otherwise has another digest.
+        guard let spki = try? certificate.extractPublicKey().toSPKIBytes(), let der = try? certificate.toDERBytes()
+        else { return nil }
         return APIClientLeaf(
             subjectPublicKeyInfo: spki, notValidBefore: Int64(certificate.notValidBefore),
-            notValidAfter: Int64(certificate.notValidAfter))
+            notValidAfter: Int64(certificate.notValidAfter), certificateDER: der)
     }
 
     // MARK: - Validation and errors
