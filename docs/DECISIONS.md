@@ -3143,3 +3143,177 @@ Requirement IDs are R2 requirements unless marked R1.
 - **Requirements:** TRUST-01, TRUST-05, ADD1-05, ADD1-06 (each in part: the candidate's and the presenter's clients
   for introductions, without local approval or the Apple adapters). Scenario F-02 in part, end to end over loopback
   TLS.
+
+## R2-DEC-26 — M3e1: Core's signed backup and its verification
+
+- **Origin.**
+  - Plan §6 asks for a consistent cut of Core with a signed manifest. The manifest binds the schema, the dataset, the
+    recovery head, the signer history, the positions, the canonical data and the decisions with their receipts.
+    §5.1 lists the backup's validation among the `core` commands. R2-DEC-17 left R1's `lisa restore` refusing a Core
+    dataset, with Core's own recovery to come under a new epoch.
+  - `notes/m3e-design.md` divides §6 into six steps (M3e1–M3e6); this is the first. The survey behind it found that
+    R1's `lisa backup` worked on a Core data directory but opened the whole host, which could start a writer and
+    publish a roster, and wrote an R1 manifest that binds none of Core's history.
+  - These choices were made on 25 December 2026. None changes the architecture or a dependency.
+    - The contract gains one signed message, `core_backup_manifest` (format `lisa-core-backup-1`).
+    - `LisaSQLite` gains `SQLiteSession.forEachRow`, `LisaCrypto` `Digests.Stream` and `LisaStore`
+      `LisaStorage.copyDatabase(to:)`.
+    - `LisaCoreLedger` gains `CoreBackup`, `LisaHost` `backupCore`, `verifyCoreBackup` and `HostError.refused`, and
+      the command line `lisa core backup` and `lisa core verify-backup`.
+  - `docs/SYNC-PROTOCOL.md` ("Core backups (M3e1)") states the rules, and `docs/OPERATIONS.md` ("Backups and
+    restore") the commands.
+- **Decided.**
+  - **Offline, as one cut.** A Core backup holds the data directory's lock and reads the database through a
+    connection that cannot write; while a host runs it is refused (exit 4). The lock is the plan's quiesced writer:
+    no writer runs while the backup holds it, so the copy is a cut of a history that nothing extends meanwhile.
+  - **Bound by content, not only by bytes.** The manifest states the file's size and SHA-256 digest. It also states
+    what the copy itself holds: the identity row, positions, recovery-head confirmation, roster version and digest,
+    signing-key history, the configuration rosters publish, a digest of every table, and the lineages of the
+    decisions and the rosters.
+    - Verification reads each of them again from the file and compares them field by field. A manifest signed by
+      Core's own key that misstates the file is refused, and the refusal names the field.
+    - The encoding of the digests is fixed by the format: typed, length-prefixed values, primary-key then rowid
+      order, purpose labels. Changing it needs a new format, which this version refuses by name.
+  - **Lineages for the later tail import.** The lineages hold only what a later change cannot touch: each decided
+    operation's identity, decision and receipt, and each roster version's epoch, position and digest. A later backup
+    of the same history, read through an earlier cut, therefore reproduces the earlier backup's values. M3e3
+    compares them to check that a fenced tail extends a restore's source cut.
+  - **Signed by Core's current key, vouched for by an anchor the owner holds.**
+    - The manifest's signer must be the last key of the backup's own history, and the signature must verify with it.
+    - The backup's own trust is then established from the anchor by the devices' `TrustEvaluator`, from the backup's
+      own roster, continuity statements and recovery head. The anchor must be the signer, or an earlier key that the
+      backup's continuity chains to it in at most 8 rotations. The established roster must be the one the manifest
+      names.
+    - A key that replaced the signer after the cut cannot vouch for the backup: nothing in the backup proves its
+      authority.
+  - **Staged, synced and moved into place.** Both files are written owner-only in a hidden staging directory inside
+    the output directory, synced, and moved into place, the database first, so a manifest never stands beside an
+    incomplete database. The staging directory is removed on every exit, as `OwnerOnlyFile` removes its temporary
+    file. A file of the same name is never replaced.
+  - **A self-contained copy.** The copy is set to rollback-journal mode and must pass SQLite's integrity check, so
+    opening it for reading creates nothing beside it, and verification leaves its folder exactly as it was.
+  - **Outside the data directory.** The output directory must lie outside the data directory, compared after
+    resolving symbolic links.
+    - In this toolchain Foundation resolves the links of a path only when the whole path exists (log 1269), and a
+      backup directory usually does not exist yet. The deepest existing ancestor is therefore resolved with
+      `realpath(3)`, and the remaining components are appended and normalized. A `..` after a link resolves
+      physically, as the file system resolves it.
+    - `core-backup-tests-01/` found the first version, which resolved links with Foundation alone, writing a backup
+      into the data directory through a link (log 1268).
+  - **R1's backup refuses Core mode before opening a host.** `lisa backup` names `lisa core backup` instead, and
+    `LisaHost.backup(to:)` refuses Core mode as well (`HostError.refused`).
+  - **Verification reads only the backup and the anchor.** It never follows a link to the database, reads nothing in
+    a data directory, and with `--signer` needs no configuration.
+- **Rejected.**
+  - Reserving optional journal and fence fields in the manifest now, which `notes/m3e-design.md` item 7 proposed.
+    The manifest is a closed format. A step that adds fields adds them with a new format, which an older reader
+    refuses by name rather than misreads.
+  - A backup through the running host. Its cut would need the host's writer quiesced through the owner listener,
+    and M3e's restore path does not need it.
+  - Accepting an anchor that is a later key than the backup's signer. The backup holds no statement of that key, and
+    accepting it would let any later signer vouch for an older history.
+  - R1's manifest and record counts, which bind none of Core's history.
+- **Recorded limitations.**
+  - A backup is as large as the database. It is neither compacted nor compressed.
+  - A Core backup cannot be restored yet (M3e2).
+  - The manifest binds the database file only. Configuration files and secrets, including Core's signing key, are
+    not in the backup; the owner keeps them apart.
+  - Verification establishes the backup's trust from the anchor, but cannot tell whether Core's history went further
+    after the cut. That is the fence's and the journal's (M3e3, M3e4).
+- **Obligations on later milestones.**
+  - M3e2 restores only a backup that verifies from an anchor the owner gives, into held mode, and binds the
+    restore's intent to the manifest.
+  - M3e3 compares the lineages through the source cut when it imports a fenced tail.
+  - M3e4 adds the journal's last verified cut, in a new manifest format where the manifest must carry it.
+  - M3h adds the harness cases and the matrix rows for the backup and its verification.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, with synthetic keys and data,
+  against real Core databases that the production ledger wrote: members admitted, operations decided, a member
+  revoked, Core's signer rotated and a recovery head confirmed. The command line ran as its own process, the `lisa`
+  executable of the repository's debug build. No Apple platform, physical device or external network took part.
+  - The sources built without warnings (logs 1260–1261). Lint found eight long lines and one indentation (log 1262),
+    then was clean (log 1264). The builds and lints after each change below were clean as well (logs 1263–1277).
+  - `core-backup-tests-01/` (logs 1265, 1268): 23 tests in 5 suites, built without warnings. One failed: a backup
+    into the data directory through a symbolic link was not refused, and its files were written there. A probe
+    showed why (log 1269): Foundation resolves a path's links only when the whole path exists. The host now
+    resolves the deepest existing ancestor with `realpath(3)`.
+  - `core-backup-tests-02/` (logs 1274–1275) adds links to the data directory and to its parent, missing components
+    after them, and `..` after a link: 25 tests in 6 suites passed, built without warnings.
+  - `golden-01/golden.py` (log 1278) computes the table digests and the lineages in Python, apart from Lisa's code,
+    from the documented encoding. Its database has tables with and without rowids, an `AUTOINCREMENT` table, a
+    primary key whose columns are in another order than the table's, every value type, and a view and an index,
+    which are not tables.
+  - `core-backup-tests-03/` did not build. The first attempt stopped when the volume filled (log 1279), and the build
+    output of superseded copies was removed (logs 1280–1281). The second attempt could not type-check one expression
+    in reasonable time (log 1282).
+  - `core-backup-tests-04/` (logs 1283–1284) writes that expression as a loop: 41 tests in 9 suites passed, built
+    without warnings. Beyond copy 02 it holds:
+    - forgeries signed by Core's own key: each misstated field, another signer, an index that fails the integrity
+      check, a swapped roster, and a manifest that omits a confirmed recovery head;
+    - `golden-01/`'s digests and lineages, and an encoder written in the test from the documentation, checked against
+      every table of a real backup;
+    - the refusal of names that are not plain identifiers and of more than 256 tables;
+    - the lineages' inclusive bounds and the verification's messages.
+  - Mutations. Each ran against a whole scratch suite. The mutations of the command line also rebuilt the `lisa`
+    executable, which those tests run.
+    - `mutations-30/` (logs 1286–1364, driver log 1365) holds 79 mutations against `core-backup-tests-04/`. They
+      cover:
+      - the manifest body's refusals and its canonical form;
+      - writing and verifying a backup;
+      - the table digests and the lineages;
+      - the host's backup and verification, and the R1 backup's refusal in Core mode;
+      - the helpers added to LisaSQLite, LisaCrypto and LisaStore;
+      - the command line.
+    - 71 failed a test that checks the path they changed.
+    - Four survived:
+      - c22, the late check of the signer against the copy. It is equivalent while the data directory's lock is held,
+        as `write` requires, since the copy's current key is then the one the early check read. It stays, as a check
+        against a caller that does not hold the lock.
+      - c27, a backup's names that already exist, for lack of a test.
+      - h05, the data directory's prefix without its separator, for lack of a test.
+      - h06, no normalization of `..` after missing components, for lack of a test.
+    - h09 did not build (log 1355): it named `KeyID`, which `HostCoreBackup.swift` does not see.
+    - k03, k04 and k05 ran while the volume filled.
+      - k03's tests failed, but some of those failures were the full volume's (log 1362), so k03 is not counted.
+      - k04's build stopped on an assertion of the build system (log 1363).
+      - k05's build could not write (log 1364), and restoring its file then failed, which left
+        `Sources/LisaCLI/CoreBackupCommand.swift` empty.
+      - Space was freed by removing build output only (logs 1366, 1368). The file was restored from the mutation's
+        copy of the original, and its digest checked with those of the other mutated files (log 1367). The repository
+        was then built again (log 1369).
+    - `core-backup-tests-05/` (logs 1370–1371) adds a test for each of c27, h05 and h06: 45 tests in 10 suites passed,
+      built without warnings. The tests cover:
+      - a manifest, or a database, of the backup's name already in the output directory;
+      - a directory beside the data directory whose name extends the data directory's;
+      - a missing component followed by `..`.
+    - `mutations-31/` (logs 1373–1380, driver log 1381; logs 1382–1383, driver log 1384) ran against
+      `core-backup-tests-05/`:
+      - c27, and its two halves c63 (the database's name) and c64 (the manifest's name);
+      - h05 and h06;
+      - h09, with a random key's fingerprint;
+      - k04, and k03 again.
+    - Each failed the test that checks it.
+    - k05 did not build: its replacement took the message's closing quote along with the guidance (log 1380). k06
+      removes only the guidance, and failed the test that checks the message (log 1383).
+    - Every file was restored byte for byte. The digests after the last restoration are those of
+      `notes/m3e1-committed-sources.sha256`.
+  - Regression before the M3e1 commits (`regression-m3e1/run.sh`, logs 1387–1423, driver log 1386), on the sources
+    whose digests `notes/m3e1-committed-sources.sha256` records, the same the mutations ran on:
+    - lint, clean;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS with the expected case-list digest (`harness-19/`);
+    - rebuilt on the final source, each without warnings, and passing: `core-backup-tests-05/` (45 tests),
+      `introduction-client-tests-06/` (34), `introduction-routes-tests-03/` (17), `introduction-tests-05/` (54),
+      `enrollment-tests-06/` (29), `enrollment-client-tests-08/` (40), `core-invitations-tests-07/` (20),
+      `enrollment-routes-tests-02/` (14), `ledger-tests-04/` (41), `router-tests-03/` (18), `authority-tests-08/`
+      (53), `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `link-tests-10/` (19) and `core-admin-tests-08/`
+      (35);
+    - `host-core-tests-03/` failed one test of 35 (log 1421), as M3e1 intends. The test made a backup that holds a
+      Core dataset with `LisaHost.backup(to:)`, which M3e1 refuses in Core mode. `host-core-tests-04/` (logs
+      1424–1425) checks that refusal, and makes that backup with the store's own backup of the Core database, as a
+      build before M3e1 wrote it. What it checks of the restore is unchanged: 35 of 35 in 5 suites, built without
+      warnings;
+    - `Package.resolved` had the same digest before and after.
+- **Requirements:** CORE-06 in part: Core's coherent, signed backup and its verification; the restore, the new epoch
+  and coverage before admission follow in M3e2–M3e6. CORE-04 in part: a Core backup holds the data directory's lock,
+  so no writer runs while it copies, and R1's backup refuses Core mode.
