@@ -1,6 +1,7 @@
 // First-bootstrap enrollment (R2 plan §4.2, §4.4): the owner's single-use invitations, Core's token-free challenges,
 // admission of a candidate's exact signed request with membership publication in the same transaction, identical
-// retry of a consumed request, retention and purge of results, and proof-bound status and cancellation.
+// retry of a consumed request, retention and purge of results, and proof-bound status and cancellation. Requests that
+// carry an introduction instead of a token go to LedgerIntroductions.swift.
 //
 // Core keeps the domain-separated hash of an invitation's token only while the invitation is open, never the token.
 // Every check of a request's proof runs before Core draws a device identity, and a failed check counts against the
@@ -185,6 +186,9 @@ extension CoreLedger {
     /// invitation expires: the candidate sends its one request again byte for byte within that window. A `query`
     /// challenge lives ``CoreLedgerSettings/queryChallengeLifetimeMilliseconds``. Each is used once, and at most four
     /// unused ones per attempt and purpose may be live at a time.
+    ///
+    /// An introduction's attempt is its pairing session. Core issues only `query` challenges for it, and only once it
+    /// holds a request for the introduction.
     public func enrollmentChallenge(
         for attempt: EnrollmentID, purpose: EnrollmentChallengePurpose, nowMilliseconds now: Int64
     ) throws -> Data {
@@ -192,17 +196,20 @@ extension CoreLedger {
         return try storage.ledgerWrite { session, _ in
             try expireEnrollments(session, nowMilliseconds: now)
             let identity = try identity(session)
-            guard let row = try enrollmentRow(session, attempt) else {
-                throw ProtocolError(.forbidden, at: "attempt", "Core issued no such invitation")
-            }
             let expires: Int64
-            switch purpose {
-            case .bootstrap:
-                try requireOpen(row)
-                guard identity.admissionOpen else { throw CoreLedgerError.admissionClosed }
-                expires = row.expiresMilliseconds
-            case .query:
+            if let row = try enrollmentRow(session, attempt) {
+                switch purpose {
+                case .bootstrap:
+                    try requireOpen(row)
+                    guard identity.admissionOpen else { throw CoreLedgerError.admissionClosed }
+                    expires = row.expiresMilliseconds
+                case .query:
+                    expires = now + settings.queryChallengeLifetimeMilliseconds
+                }
+            } else if purpose == .query, try holdsIntroductionRequest(session, attempt: attempt.bytes) {
                 expires = now + settings.queryChallengeLifetimeMilliseconds
+            } else {
+                throw ProtocolError(.forbidden, at: "attempt", "Core issued no such invitation")
             }
             let live =
                 try session.query(
@@ -246,6 +253,9 @@ extension CoreLedger {
     /// result and stores it with the request's digest before the answer leaves. Sending the identical request again
     /// returns the stored result, after the invitation's expiry or a rotation of Core's key too, until the result's
     /// retention ends; different bytes for a consumed invitation conflict.
+    ///
+    /// A request whose proof is an introduction is admitted as
+    /// ``enrollIntroduction(_:leaf:nowMilliseconds:)`` describes, and may be answered as pending.
     public func enroll(_ requestBytes: Data, leaf: EnrollmentLeaf, nowMilliseconds now: Int64) throws
         -> EnrollmentAnswer
     {
@@ -253,8 +263,7 @@ extension CoreLedger {
         let body = request.body
         try request.verify(with: body.signingKey)
         guard case .bootstrap(let token, let challenge) = body.proof else {
-            throw ProtocolError(
-                .unsupportedFeature, at: "enrollment_request.proof", "Core does not redeem introductions")
+            return try enrollIntroduction(request, leaf: leaf, nowMilliseconds: now)
         }
         let enrollment = try EnrollmentID(bytes: body.attempt)
         let digest = request.requestDigest
@@ -283,35 +292,9 @@ extension CoreLedger {
                 return .failure(failure)
             }
             guard identity.admissionOpen else { throw CoreLedgerError.admissionClosed }
-            var members = try currentRoster(session).body.members
-            guard members.filter({ $0.status == .active }).count < limits.maximumDevices else {
-                throw ProtocolError(
-                    .forbidden, "the dataset has no free device slot; the owner must revoke a device first")
-            }
-            try requireUnused(session, body, members: members, identity: identity)
-            let device = MemberDeviceID.random()
-            members.append(
-                try RosterMember(
-                    installation: body.installation, device: device, deviceClass: row.deviceClass, name: row.name,
-                    status: .active, revokedAt: nil,
-                    signingKeys: [KeyValidity(key: body.signingKey, from: LogPosition(identity.position), until: nil)],
-                    transportLeaves: [
-                        TransportLeafBinding(
-                            spkiDigest: Digests.sha256(body.transportKey.spkiDER),
-                            notAfterMilliseconds: leaf.notAfterMilliseconds)
-                    ],
-                    exportKey: body.exportKey, capabilities: []))
-            try storeCredentialVerifier(session, body.credentialVerifier, for: body.installation, nowMilliseconds: now)
-            let roster = try publishRoster(session, members: members, nowMilliseconds: now)
-            let result = try sign(
-                EnrollmentResultBody(
-                    requestDigest: digest, attempt: body.attempt, dataset: identity.dataset, epoch: identity.epoch,
-                    installation: body.installation, device: device, signingKeyID: KeyID(body.signingKey),
-                    transportKeyID: KeyID(body.transportKey), exportKeyID: KeyID(body.exportKey),
-                    certificateDigest: body.certificateDigest, rosterVersion: roster.body.version,
-                    rosterDigest: roster.body.digest, capabilities: [], issuedMilliseconds: now,
-                    signerKeyID: signerKeyID(session)), session
-            ).canonicalBytes
+            let (device, result) = try admitCandidate(
+                session, request, name: row.name, deviceClass: row.deviceClass,
+                leafNotAfterMilliseconds: leaf.notAfterMilliseconds, identity: identity, nowMilliseconds: now)
             try session.query(
                 """
                 UPDATE ledger_enrollments SET state = 'consumed', closed_ms = ?, token_hash = NULL, request_digest = ?,
@@ -331,6 +314,47 @@ extension CoreLedger {
         return try outcome.get()
     }
 
+    /// Adds the candidate of a request whose proof Core has checked to the roster, in the caller's transaction: draws
+    /// its device identity only now, binds its signing key from the current head, its TLS leaf and its export key,
+    /// stores its credential verifier, publishes the roster, and signs the result over the request's digest. A full
+    /// roster and an identity already in use refuse it, uncounted.
+    func admitCandidate(
+        _ session: SQLiteSession, _ request: SignedEnrollmentRequest, name: String, deviceClass: DeviceClass,
+        leafNotAfterMilliseconds: Int64, identity: LedgerIdentity, nowMilliseconds now: Int64
+    ) throws -> (device: MemberDeviceID, result: Data) {
+        let body = request.body
+        var members = try currentRoster(session).body.members
+        guard members.filter({ $0.status == .active }).count < limits.maximumDevices else {
+            throw ProtocolError(
+                .forbidden, "the dataset has no free device slot; the owner must revoke a device first")
+        }
+        try requireUnused(session, body, members: members, identity: identity)
+        let device = MemberDeviceID.random()
+        members.append(
+            try RosterMember(
+                installation: body.installation, device: device, deviceClass: deviceClass, name: name,
+                status: .active, revokedAt: nil,
+                signingKeys: [KeyValidity(key: body.signingKey, from: LogPosition(identity.position), until: nil)],
+                transportLeaves: [
+                    TransportLeafBinding(
+                        spkiDigest: Digests.sha256(body.transportKey.spkiDER),
+                        notAfterMilliseconds: leafNotAfterMilliseconds)
+                ],
+                exportKey: body.exportKey, capabilities: []))
+        try storeCredentialVerifier(session, body.credentialVerifier, for: body.installation, nowMilliseconds: now)
+        let roster = try publishRoster(session, members: members, nowMilliseconds: now)
+        let result = try sign(
+            EnrollmentResultBody(
+                requestDigest: request.requestDigest, attempt: body.attempt, dataset: identity.dataset,
+                epoch: identity.epoch, installation: body.installation, device: device,
+                signingKeyID: KeyID(body.signingKey), transportKeyID: KeyID(body.transportKey),
+                exportKeyID: KeyID(body.exportKey), certificateDigest: body.certificateDigest,
+                rosterVersion: roster.body.version, rosterDigest: roster.body.digest, capabilities: [],
+                issuedMilliseconds: now, signerKeyID: signerKeyID(session)), session
+        ).canonicalBytes
+        return (device, result)
+    }
+
     // MARK: Status and cancellation
 
     /// Answers a candidate's signed status or cancellation query for its attempt.
@@ -340,6 +364,9 @@ extension CoreLedger {
     /// key, and a cancellation changes nothing: the device is enrolled, and only a revocation removes it. Before
     /// consumption Core holds no candidate key to verify: status reports the invitation's state, and a cancellation
     /// cancels the open invitation, which only ever removes access.
+    ///
+    /// For an introduction, whose attempt is its pairing session, the query must name the digest of the request Core
+    /// holds and verify with that request's signing key; a cancellation cancels an attempt that waits for the owner.
     public func enrollmentQuery(_ queryBytes: Data, nowMilliseconds now: Int64) throws -> EnrollmentStatusDocument {
         let query = try SignedEnrollmentQuery(canonicalBytes: queryBytes, limits: limits.controlJSON)
         let body = query.body
@@ -348,29 +375,13 @@ extension CoreLedger {
         let outcome = try storage.ledgerWrite { session, _ -> Result<EnrollmentStatusDocument, ProtocolError> in
             try expireEnrollments(session, nowMilliseconds: now)
             guard let row = try enrollmentRow(session, enrollment) else {
-                throw ProtocolError(.forbidden, at: "enrollment_query.attempt", "Core issued no such invitation")
+                guard try holdsIntroductionRequest(session, attempt: body.attempt) else {
+                    throw ProtocolError(.forbidden, at: "enrollment_query.attempt", "Core issued no such invitation")
+                }
+                try spendQueryChallenge(session, body, nowMilliseconds: now)
+                return try introductionQuery(session, query, nowMilliseconds: now)
             }
-            guard
-                let challenge = try session.query(
-                    """
-                    SELECT enrollment_id, purpose, used_digest, expires_ms FROM ledger_enrollment_challenges
-                    WHERE nonce = ?
-                    """, [.blob(body.challenge)]
-                ).first, challenge[0].blob == enrollment.bytes, challenge[1].text == "query"
-            else {
-                throw ProtocolError(
-                    .bindingMismatch, at: "enrollment_query.challenge", "the challenge was not issued for this query")
-            }
-            guard challenge[2].blob == nil else {
-                throw ProtocolError(.replayed, at: "enrollment_query.challenge", "the challenge was already used")
-            }
-            guard let expires = challenge[3].integer, now < expires else {
-                throw ProtocolError(.expired, at: "enrollment_query.challenge", "the challenge has expired")
-            }
-            // The challenge is spent whatever the answer, so a refused proof cannot be tried again with it.
-            try session.query(
-                "UPDATE ledger_enrollment_challenges SET used_digest = ? WHERE nonce = ?",
-                [.blob(body.requestDigest.bytes), .blob(body.challenge)])
+            try spendQueryChallenge(session, body, nowMilliseconds: now)
             if row.state == .consumed {
                 guard let stored = row.requestDigest, Digests.constantTimeEquals(stored, body.requestDigest.bytes),
                     let key = row.candidateKey
@@ -404,6 +415,32 @@ extension CoreLedger {
     }
 
     // MARK: Checks
+
+    /// Spends the unused, live query challenge that Core issued for the query's attempt, whatever the answer will be,
+    /// so that a refused proof cannot be tried again with it. A challenge that is unknown, issued for another attempt
+    /// or purpose, used or expired refuses the query.
+    func spendQueryChallenge(_ session: SQLiteSession, _ body: EnrollmentQueryBody, nowMilliseconds now: Int64) throws {
+        guard
+            let challenge = try session.query(
+                """
+                SELECT enrollment_id, purpose, used_digest, expires_ms FROM ledger_enrollment_challenges
+                WHERE nonce = ?
+                """, [.blob(body.challenge)]
+            ).first, challenge[0].blob == body.attempt, challenge[1].text == "query"
+        else {
+            throw ProtocolError(
+                .bindingMismatch, at: "enrollment_query.challenge", "the challenge was not issued for this query")
+        }
+        guard challenge[2].blob == nil else {
+            throw ProtocolError(.replayed, at: "enrollment_query.challenge", "the challenge was already used")
+        }
+        guard let expires = challenge[3].integer, now < expires else {
+            throw ProtocolError(.expired, at: "enrollment_query.challenge", "the challenge has expired")
+        }
+        try session.query(
+            "UPDATE ledger_enrollment_challenges SET used_digest = ? WHERE nonce = ?",
+            [.blob(body.requestDigest.bytes), .blob(body.challenge)])
+    }
 
     /// Refuses a request for an invitation that is not open.
     func requireOpen(_ row: EnrollmentRow) throws {
@@ -460,6 +497,16 @@ extension CoreLedger {
             return ProtocolError(
                 .bindingMismatch, at: "\(location).name", "the request names another device than the invitation")
         }
+        return leafFailure(leaf, body, nowMilliseconds: now)
+    }
+
+    /// The first failed check of the TLS client certificate a request's connection presented, or nil when it holds:
+    /// the certificate holds the request's transport key, is the certificate the request names, has not expired and
+    /// expires within ``CoreLedgerSettings/maximumLeafLifetimeMilliseconds``.
+    func leafFailure(_ leaf: EnrollmentLeaf, _ body: EnrollmentRequestBody, nowMilliseconds now: Int64)
+        -> ProtocolError?
+    {
+        let location = "enrollment_request"
         guard leaf.subjectPublicKeyInfo == body.transportKey.spkiDER else {
             return ProtocolError(
                 .bindingMismatch, at: "\(location).transport_key",
@@ -588,7 +635,8 @@ extension CoreLedger {
     }
 
     /// Persists what time has decided, in a transaction of its own: open invitations past their expiry close as
-    /// expired and lose their token hash and challenges, results are purged
+    /// expired and lose their token hash and challenges, introductions still open or waiting for the owner past
+    /// their deadline expire and lose their stored request, results are purged
     /// ``CoreLedgerSettings/enrollmentResultRetentionMilliseconds`` after consumption, and a query challenge is
     /// forgotten one further lifetime after it expires, so that a late query learns `expired` rather than meeting an
     /// unknown nonce.
@@ -615,6 +663,7 @@ extension CoreLedger {
         try session.query(
             "UPDATE ledger_enrollments SET result = NULL WHERE result IS NOT NULL AND consumed_ms <= ?",
             [.integer(now - settings.enrollmentResultRetentionMilliseconds)])
+        try expireIntroductions(session, nowMilliseconds: now)
         try session.query(
             "DELETE FROM ledger_enrollment_challenges WHERE purpose = 'query' AND expires_ms <= ?",
             [.integer(now - settings.queryChallengeLifetimeMilliseconds)])
