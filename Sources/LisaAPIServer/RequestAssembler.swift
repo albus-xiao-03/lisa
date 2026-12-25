@@ -1,5 +1,6 @@
 // Assembles one request at a time from NIO's head, body and end parts. NIO enforces no body limit and does not answer
-// `Expect: 100-continue`, so both happen here (RFC 9110 §10.1.1, §15.5.14).
+// `Expect: 100-continue`, so both happen here (RFC 9110 §10.1.1, §15.5.14). Each request's body bound follows its
+// target: a body bound for its path, or the server's default.
 
 import NIOCore
 import NIOHTTP1
@@ -19,14 +20,15 @@ struct RequestAssembler {
         case reject(ServerRejection, version: HTTPVersion, drain: Bool)
     }
 
-    let maxBodyBytes: Int
-    let maxDiscardBytes: Int
+    let limits: APIServerLimits
     private var head: HTTPRequestHead?
     private var body: ByteBuffer?
+    /// The body bound of the request being received.
+    private var maxBodyBytes: Int
 
-    init(maxBodyBytes: Int, maxDiscardBytes: Int) {
-        self.maxBodyBytes = maxBodyBytes
-        self.maxDiscardBytes = maxDiscardBytes
+    init(limits: APIServerLimits) {
+        self.limits = limits
+        maxBodyBytes = limits.maxBodyBytes
     }
 
     mutating func consume(_ part: HTTPServerRequestPart) -> Step {
@@ -57,6 +59,7 @@ struct RequestAssembler {
     private mutating func begin(_ head: HTTPRequestHead) -> Step {
         self.head = head
         body = nil
+        maxBodyBytes = limits.maxBodyBytes(forTarget: head.uri)
         // The parser has already refused malformed or conflicting lengths.
         let declared = head.headers["content-length"].first.flatMap { Int($0) }
         let chunked = head.headers["transfer-encoding"].contains { $0.lowercased().contains("chunked") }
@@ -68,7 +71,7 @@ struct RequestAssembler {
         }
         if let declared, declared > maxBodyBytes {
             // A client waiting for 100 (Continue) has sent nothing to discard.
-            let drain = !expectsContinue && declared - maxBodyBytes <= maxDiscardBytes
+            let drain = !expectsContinue && declared - maxBodyBytes <= limits.maxDiscardBytes
             return .reject(.payloadTooLarge(limit: maxBodyBytes), version: head.version, drain: drain)
         }
         if expectsContinue && (chunked || (declared ?? 0) > 0) { return .sendContinue }
