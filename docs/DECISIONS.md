@@ -2415,3 +2415,191 @@ Requirement IDs are R2 requirements unless marked R1.
       refusal, and every later success, must still leave the tables unchanged. Both pass.
 - **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: the owner's side of first bootstrap, without the
   device's client, introductions or local approval).
+
+## R2-DEC-22 — M3d4: the portable enrollment client
+
+- **Origin.**
+  - Plan §4.2 and §4.4 describe the device's side of first bootstrap:
+    - checks before any byte;
+    - a challenge without the token;
+    - one exact signed request, stored before it is sent ("Prepared → possibly submitted") and sent again only byte
+      for byte;
+    - verification of the result and of first trust, anchored on the owner text;
+    - one completion marker ("Result → paired");
+    - status and cancellation, bound to proofs.
+
+    §10 S-04/05 test them.
+  - R2-DEC-19 and R2-DEC-20 built Core's side. R2-DEC-21 left this step its obligation: the portable client enrolls
+    with the owner text that `lisa core invite` prints, over TLS end to end, and its first authenticated request is its
+    first sighting.
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency. `LisaCoreLink`
+    now also depends on `LisaTrust`, `LisaCrypto` and `LisaTime`, modules of this package.
+  - `docs/SYNC-PROTOCOL.md` ("Device enrollment client (M3d4)") states them as rules.
+- **Decided.**
+  - **The client is portable and works through ports.**
+    - `DeviceEnrollment`, an actor in `LisaCoreLink`, enrolls through three things the platform supplies: the protected
+      store (`EnrollmentVault`), the transports (`CoreTransportFactory`) and the new identity (`CandidateIdentity`).
+    - `HTTPEnrollmentLink` sends the four enrollment requests and checks each answer's status, type, size and shape, as
+      `HTTPCoreLink` does. It neither signs nor verifies.
+    - Nothing in the client logs. It uses Foundation and Lisa's own modules, and no Apple-only framework. The Apple
+      adapters follow in M5.
+  - **The identity holds together without parsing its certificate.**
+    - The three keys must be distinct.
+    - The certificate is 1 byte to 16 KiB and must carry the transport key's exact SubjectPublicKeyInfo. Parsing it
+      waits for P-08.
+    - Core binds the certificate that the TLS connection presents, and the request binds its SHA-256.
+    - Key references are 1–256 printable ASCII bytes, which the platform chooses and Lisa hands back unchanged.
+  - **Checks before any byte.** The invitation must be unexpired by the device's clock, for the identity's class and
+    in `pin` mode. An owner CA (`ca` mode) is refused until P-08.
+  - **The challenge must be the owner text's Core's.** It must be signed by the Core key that the owner text names,
+    and bound to the invitation's enrollment ID and dataset. Otherwise no request is prepared and nothing is stored.
+  - **One exact request.**
+    - The request is signed once, with a new installation, incarnation and 256-bit credential.
+    - It is stored as `prepared`, and stored again as `submitted` before the first send.
+    - Every retry sends the identical bytes, which Core answers with the stored result (R2-DEC-19).
+  - **Core's refusal decides the attempt's next step.**
+    - `forbidden` and `expired` say only that Core took no request, so a status query decides between them. A full
+      roster waits for the owner, because the same request may succeed later. An expired certificate or challenge
+      closes the attempt while the invitation stays open, because the same bytes can never succeed. An invitation
+      that Core already closed closes the attempt alike.
+    - `conflict` and `enrollment_response_purged` are final.
+    - `not_yet_valid` waits for Core's clock.
+    - A refusal with `retry` `later` waits, with Core's `Retry-After`. Any other refusal is final for these bytes;
+      a new attempt may start from the owner text while the invitation lasts.
+  - **A result after a rotation of Core's key.**
+    - A result signed by the saved issuer is verified and staged at once.
+    - A result signed by another key is verified against trust, which the next step establishes from the owner text's
+      key through the roster's key continuity. A pending attempt therefore still pairs after a rotation.
+  - **First trust is anchored on the owner text.**
+    - With its new credential, the device fetches trust since the owner text's key and establishes it from that key.
+    - The result must be signed by one of Core's verified keys, in an epoch the trust recognizes.
+    - The roster must be no older than the result's, and the very roster when the versions match.
+    - An active member must hold exactly the request's identity.
+    - Core's descriptor must still carry the owner text's origin and pin.
+  - **A result that trust does not confirm is dropped.** The attempt returns to `submitted`, so that the identical
+    request recovers the result Core stored, and nothing is installed. A revoked installation closes the attempt.
+  - **The membership is published once, before the attempt goes.** The membership record is stored first, then the
+    attempt is removed. After a crash between the two, `resume` checks that both name the same request digest and
+    finishes the removal without a request.
+  - **The recovery window is a day after the invitation's expiry** (plan §4.4). A `submitted` or `cancelling` attempt
+    is sent again until then, and then closes as `unresolved`. A `prepared` attempt was never sent, so it closes at the
+    expiry.
+  - **Cancellation.**
+    - A `prepared` attempt is cancelled on the device.
+    - A `submitted` one is stored as `cancelling` before its query, and from then on only the cancellation is sent,
+      until Core answers.
+    - A result Core had committed closes the attempt as `committedBeforeCancellation`. The device does not use the
+      membership, and the owner revokes the installation.
+  - **Queries.**
+    - The query challenge must be bound to the attempt.
+    - Its signature is verified when the saved issuer made it. After a rotation, the pinned TLS connection
+      authenticates it, as it does the unsigned status answer.
+    - A `binding_mismatch` counts only when a second query, over a fresh challenge, repeats it. Core gives that answer
+      both for an invitation another request used and for a challenge it no longer knows. A query that reaches Core
+      more than two challenge lifetimes after its challenge, for example after the device was suspended, meets the
+      second case.
+  - **Secrets end with the attempt.**
+    - Closing drops the request, which carries the token, the credential and any staged result.
+    - The records' descriptions, debug descriptions and reflection name no secret.
+  - **Every record made reads back.** A record keeps requests and results of at most 64 KiB and trust of at most one
+    control message, and the store decodes records within 1 MiB. A result over 64 KiB is not staged; the attempt waits
+    instead.
+  - **Calls take turns.** A call while another runs is refused as `busy`. A new instance over the same store continues
+    where the last one stopped.
+- **Rejected.**
+  - Signing the request again for a retry. A second request for the same invitation would conflict with the first,
+    and Core could already hold either.
+  - Closing the attempt on `forbidden` at once. A full roster is the owner's to fix, and the same request succeeds
+    afterwards.
+  - Waiting on `expired` while the invitation stays open. The same bytes can never succeed.
+  - Reading every `binding_mismatch` from a query as use by another request. A late query would close a pending
+    cancellation with a false alarm.
+  - Verifying every query challenge with the saved key. After a rotation, a pending attempt could then never be
+    queried or cancelled.
+  - Starting an attempt from a challenge that another key signed. The device holds no trust yet to verify that key.
+  - Parsing the certificate in the client now. It needs P-08's dependency or a hand-written DER parser.
+  - Keeping the owner text. The stored request carries the token only while the attempt is open.
+- **Recorded limitations.**
+  - An invitation issued before a rotation of Core's key cannot start an attempt after it: the challenge is signed by
+    the new key, which the owner text does not name (`invalidChallenge`). The owner issues a new invitation.
+  - The certificate check finds the key's bytes in the certificate. Full X.509 checks wait for P-08, and Core checks
+    the key on the TLS connection.
+  - The device's clock decides the expiry before sending and the recovery window. A device clock that is wrong can make
+    the device stop early or try too long; Core's own checks still decide admission.
+  - A query delivered late twice in a row is still read as use by another request.
+  - The TLS tests reach the invitation's origin, a name no resolver knows there, at the served loopback port. curl
+    checks the server key against the pins and not the host name. M5's Apple adapter checks both.
+  - The tests cannot count the challenge rows of a served host, because the ledger's storage is internal to its
+    module.
+- **Obligations on later milestones.**
+  - **M3d5.** Introductions and pending owner decisions keep the same records and states where they apply. The
+    introduction proof carries the signed introduction and both confirmations, while Core's check of an
+    introduction also takes the pairing transcript; M3d5 decides how Core obtains it.
+  - **M5.** The Apple adapters:
+    - the vault as non-synchronizable, device-only Keychain items;
+    - the transport over URLSession, with the client identity and evaluation of the host name and the pins;
+    - the keys and the certificate issuer;
+    - a user interface that shows **Paired** only on `paired`, and the first sync separately.
+  - **M3h.** Harness cases, matrix rows and register entries for the client.
+  - **P-08.** An owner CA (`ca` mode) and full certificate checks.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, with synthetic keys, certificates and
+  data. TLS ran over loopback with certificates made by OpenSSL and curl as the client. No Apple platform, physical
+  device or external network took part.
+  - Builds of `LisaCoreLink` without warnings (logs 793, 796, 805). Lint found nine long lines and a missing line break
+    in the new files, with Package.swift's two earlier findings because that run included it (log 794), then was clean
+    (logs 795, 797, 798, 806).
+  - The client tests: a scratch package, copied anew for each change.
+    - In process, the client enrolls against Core's production `/v2` API over real Core databases. A test wire can
+      keep a request from Core, lose or replace Core's answer, hold a request, or act before Core receives it. Over
+      loopback TLS, a host in Core mode opens from a configuration file through its production composition root, and
+      curl is the device's TLS client.
+    - `enrollment-client-tests-01/` (log 799) did not compile: a missing import, a test error.
+    - `enrollment-client-tests-02/` (log 800) did not compile: `#expect` expands a key path argument into a call
+      that can throw, a test error.
+    - `enrollment-client-tests-03/` (logs 801–802): 29 of 31. Two tests forged results with `SignedMessage.sign`,
+      which refuses a key other than the one the body names, a test error.
+    - `enrollment-client-tests-04/` (logs 803–804): 31 of 31 in 5 suites.
+    - `enrollment-client-tests-05/` (logs 807–808): 35 of 35 in 6 suites. It adds certificates Core cannot bind,
+      results that name another roster or epoch, untrusted query challenges and late queries.
+    - `enrollment-client-tests-06/` (logs 809–810): 38 of 38 in 7 suites. It adds an admission between a refusal
+      and its status query, a cancellation's deadline and a purged result.
+    - `enrollment-client-tests-07/` (logs 878–879): 40 of 40 in 8 suites. It adds a result Core signed before
+      rotating its key and recovered after the rotation, and `lisa serve` running as its own process: a device enrolls
+      with the owner text `lisa core invite` printed, and `lisa core devices` lists it active and seen. The `lisa`
+      executable of the repository's debug build was built first (log 877).
+    - The TLS tests search every file of the data directory and the devices' stored records, and the `lisa serve`
+      test also the server's output, for each invitation's token, raw and in base64url, and for the owner text.
+      None holds one.
+  - A defect found while the mutations were planned, and fixed before `enrollment-client-tests-05/`: the client read
+    every `binding_mismatch` answer to a query as use by another request. Core gives that answer also for a query
+    challenge it no longer knows, so a query delivered more than two challenge lifetimes after its challenge would have
+    closed a pending cancellation as `usedByAnotherRequest`. The client now asks again over a fresh challenge and
+    believes only a repeated answer (log 805). The late-query test covers both queries.
+  - Mutations. Each ran against a whole scratch suite, and every file was restored byte for byte.
+    - `mutations-21/` (logs 811–875, driver log 876), 65 against `enrollment-client-tests-06/`. 63 failed a test.
+      They cover the checks before any byte; the challenge's signature and binding; the records before sending, the
+      recovery deadline and the expiry, each at its boundary; each refusal's next step; the result's binding and
+      signature, and dropping a result trust does not confirm; trust's anchor, device, origin, pin, roster version,
+      digest, epoch and revocation; the publication order and the paired time; the records' agreement and turns;
+      the certificate and reference checks; cancellation in each phase, its record, conflicts and deadline; the
+      queries' verification, binding and confirmed mismatches; an admission after a refusal and a purged result; the
+      records' validation, recovery window and redaction; and the link's status checks, routes and `Retry-After`.
+    - Two survived: r11 and r12, the size bounds the records' initializers check. With the standard limits no input
+      reaches them: requests are built from certificates of at most 16 KiB, an answer over 64 KiB is refused before
+      it is recorded, and trust is decoded within one control message first. The decoders check the same bounds when
+      a record is read.
+    - `mutations-22/` (logs 880–881): d49, which accepts a result only from Core's current key, against
+      `enrollment-client-tests-07/`. It failed the rotation test.
+  - Regression before the M3d4 commits (`regression-m3d4/run.sh`, logs 882–911), on the sources whose digests
+    `notes/m3d4-committed-sources.sha256` records, the same the mutations ran on:
+    - lint, clean;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS with the expected case-list digest (`harness-15/`);
+    - rebuilt on the final source, each without warnings, and passing: `enrollment-client-tests-07/` (40 tests),
+      `core-invitations-tests-06/` (20), `enrollment-routes-tests-02/` (14), `enrollment-tests-05/` (29),
+      `ledger-tests-04/` (41), `router-tests-03/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33),
+      `tls-tests-02/` (6), `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-07/` (35);
+    - `Package.resolved` had the same digest before and after.
+- **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: the device's client for first bootstrap, without
+  introductions, local approval or the Apple adapters).
