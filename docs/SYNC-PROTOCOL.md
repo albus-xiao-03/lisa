@@ -146,6 +146,7 @@ Every refusal is a `ProtocolError` with a stable code:
 | Bindings and time | `dataset_mismatch`, `epoch_mismatch`, `binding_mismatch`, `expired`, `not_yet_valid`, `replayed` |
 | Trust | `rollback`, `divergent_version`, `revoked`, `stale_trust`, `not_a_member`, `unauthenticated`, `forbidden` |
 | State | `identity_conflict`, `dependency_missing`, `conflict` |
+| Enrollment | `enrollment_response_purged` (HTTP 410): Core consumed the request but no longer holds its result |
 | Capacity | `throttled`, `insufficient_storage`, `temporarily_unavailable` |
 
 Each code also maps to an HTTP status for the Core API.
@@ -771,6 +772,95 @@ R2-DEC-18 records why each rule below was chosen.
   - Reading the file changes nothing. Only the writer, which holds the lock, removes the staging directories that
     an interrupted write left.
 
+### First-bootstrap enrollment at Core (M3d1)
+
+`LedgerEnrollment.swift` admits a device that holds the owner's single-use invitation (plan §4.2, §4.4). The routes
+arrive in M3d2, the owner's commands in M3d3. Introductions (M3d5), X.509 policy and the `ca` mode (P-08) are not
+here: Core binds the key and the exact certificate digest of the TLS client certificate that the candidate's
+connection presented. R2-DEC-19 records why each rule below was chosen.
+
+- **Invitations.** The owner creates one per device.
+  - It names Core's origin, its first published TLS pin (mode `pin`), Core's current signing key and the dataset. It
+    also names an intended name of 1–64 bytes and a class.
+  - It expires after ten minutes. Its token has 32 random bytes; Core stores only the token's domain-separated hash,
+    and only while the invitation is open.
+  - It is refused while admission is closed, and while ten invitations are open.
+  - The owner's list shows each invitation's state as of now: `open`, `expired`, `committed`, `purged`, `cancelled`
+    or `invalidated`. It never shows a token or a hash.
+  - Cancelling an open invitation drops its token hash and its bootstrap challenges. An invitation in any other state
+    stays as it is: a consumed one enrolled its device, which only a revocation removes.
+- **Challenges.** Core signs a token-free `bootstrap_challenge` for an attempt and a purpose.
+  - A `bootstrap` challenge needs an open invitation and open admission. It lives until the invitation expires,
+    because the candidate sends its one request again, byte for byte, within that window.
+  - A `query` challenge lives two minutes.
+  - At most four unused, live challenges per attempt and purpose (`throttled`). An unknown attempt is `forbidden`.
+- **A request is checked in this order.**
+  1. It must decode as canonical control JSON and verify with the signing key its body names. A proof other than a
+     bootstrap proof is `unsupported_feature`. Nothing is recorded.
+  2. The invitation must exist (`forbidden`). For a consumed invitation, the identical request receives the stored
+     result; see the next rule. Different bytes are a `conflict`. A cancelled or invalidated invitation is
+     `forbidden`, an expired one `expired`. None of these counts as a failure.
+  3. The proof. Each failed check counts against the invitation:
+     - the token, compared in constant time (`unauthenticated`);
+     - a bootstrap challenge issued for this invitation (`binding_mismatch`), unused or used by this very request
+       (`replayed`), and live (`expired`);
+     - the dataset (`dataset_mismatch`), the invitation's Core key, the mode, the pin and no CA digest, the intended
+       name and class (`binding_mismatch`);
+     - the connection's client certificate: its key is the request's transport key and its SHA-256 is the request's
+       `certificate_sha256` (`binding_mismatch`); it has not expired (`expired`), and it is valid for at most 181
+       days from now (`invalid_value`).
+
+     A failure binds its challenge to the failed request, so that no other request can use it. It adds one failure,
+     records the security event `enrollment_attempt_failed` with only the request digest, and commits. The fifth
+     failure invalidates the invitation and drops its token hash and bootstrap challenges.
+  4. Admission must be open, a device slot free (fewer than ten active members; otherwise `forbidden`, and the owner
+     revokes a device first) and every identity unused (`identity_conflict`):
+     - the installation and the credential verifier are not registered;
+     - no key of the request is one of Core's signing keys or its export key, a signing or export key of a member of
+       the roster, active or revoked, or the key of a client certificate that the roster binds.
+
+     These refusals are not failures. The invitation stays open, and the same bytes succeed once the owner has
+     resolved the cause.
+  5. One transaction then admits the device:
+     - it draws a random device ID and stores the credential verifier;
+     - it publishes a signed roster with the new member: active, its signing key valid from Core's current position,
+       its client certificate's key digest and end of validity, its export key and no capabilities;
+     - it signs an `enrollment_result` naming the request digest, attempt, dataset, epoch, installation, device, key
+       IDs, certificate digest, the new roster's version and digest, and no capabilities;
+     - it marks the invitation consumed with the request digest, the candidate's signing key, the installation, the
+       device, the request's incarnation (kept as evidence only) and the result. Its bootstrap challenges go.
+- **Identical retry and the purge.**
+  - The identical request receives the stored result. It does so after the invitation's expiry, after Core rotates its
+    key, after a restart, and over a connection with another client certificate. The result is public and changes
+    nothing.
+  - Seven days after consumption Core purges the result. The record of the enrollment stays: its state, the request
+    digest, installation, device and times. From then on the identical request is answered
+    `enrollment_response_purged` (HTTP 410), a terminal answer.
+- **Time.** `CoreLedger.expireEnrollments(nowMilliseconds:)` records what time has decided:
+  - open invitations past their expiry become `expired`, without token hash or bootstrap challenges;
+  - results are purged seven days after consumption;
+  - a query challenge is forgotten one lifetime after it expires, so a late query learns `expired` rather than meeting
+    an unknown nonce.
+
+  Every enrollment operation runs it in a transaction of its own first, so that a refusal afterwards cannot undo it.
+  Once recorded, an expiry stands even if the clock later reads earlier. A host should run it periodically too, so
+  that retention holds while no request arrives (M3d3).
+- **Status and cancellation.** A candidate signs an `enrollment_query` of kind `status` or `cancel`.
+  - It must carry a live, unused query challenge issued for its attempt. An unknown nonce, or one issued for another
+    attempt or purpose, is `binding_mismatch`; a used one `replayed`; an expired one `expired`. Using the challenge
+    spends it, whatever the answer.
+  - Before consumption Core holds no key of the candidate to verify. Status reports the invitation's state, and
+    `cancel` cancels an open invitation; that only ever removes access.
+  - After consumption the query must name the consumed request's digest (`binding_mismatch`) and verify with that
+    request's signing key. A `cancel` then changes nothing: only a revocation removes the device.
+  - The answer, `enrollment_status`, carries the state and a deadline: the invitation's expiry while it is open, the
+    purge time while the result is held.
+- **Concurrency.** Each operation is one write transaction of the ledger.
+  - Of different requests for one invitation sent at once, exactly one is admitted and the others are a `conflict`.
+  - Identical requests sent at once all receive the one result.
+  - A cancellation racing the consumption leaves either an enrolled device with a committed invitation, or a
+    cancelled invitation and no device.
+
 ## Verification
 
 - **M2.**
@@ -794,6 +884,9 @@ R2-DEC-18 records why each rule below was chosen.
     transports, through read-only inspection of stopped hosts, and end to end through the `lisa` executable. Those
     run offline and against `lisa serve` as a separate process, including one killed mid-run, and revoke
     installation IDs that begin with dashes;
+  - 29 tests of first-bootstrap enrollment in the ledger (M3d1): invitations, challenges, every proof check and its
+    counting, admission and its uncounted refusals, identical retry and the purge, queries, the transport documents'
+    codecs, and ten rounds each of concurrent requests and of a cancellation racing the consumption;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
