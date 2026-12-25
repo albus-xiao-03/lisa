@@ -1218,6 +1218,66 @@ platform's. R2-DEC-25 records why each rule below was chosen.
   proves. A closed attempt may be `rejected`. The pending answer is not stored.
 - **Not yet.** The Apple adapters and the pairing channel (M5); an owner CA (P-08).
 
+### Core backups (M3e1)
+
+A Core backup (plan §6) is one consistent copy of Core's database and a manifest beside it that Core signs.
+`CoreBackup` in `LisaCoreLedger` writes and verifies it; `lisa core backup` and `lisa core verify-backup` run it
+(`docs/OPERATIONS.md`, "Backups and restore"). R2-DEC-26 records why each rule below was chosen.
+
+- **The cut.** A backup is taken while the data directory's lock is held, so that no writer runs, and reads the
+  database through a connection that cannot write. SQLite's online backup copies it into an owner-only file, which
+  is then set to rollback-journal mode and must pass SQLite's integrity check. The signing key must be Core's current
+  key, both before anything is written and in the copy.
+- **The manifest** is the signed message `core_backup_manifest` (purpose `lisa-core-backup-manifest-v1`), format
+  `lisa-core-backup-1`, with these fields:
+  - the cut: `dataset`, `epoch`, `head_confirmation`, `position`, `epoch_start`, `compacted_through`,
+    `roster_version`, `roster_digest`, and `keys`, Core's signing-key history oldest first (`key`, `from` and, for
+    every key but the last, `until`);
+  - `configuration`: the `origin`, `tls_pins` and `export_key` that rosters publish;
+  - `schema_version`, `created_ms` and `application_version`;
+  - `file`: the database's `name` beside the manifest, its size in `bytes` and its SHA-256 `digest`;
+  - `tables`: for every table, its `name`, its `rows` and the `digest` below, in bytewise order of the names;
+  - `decisions` and `rosters`: the `count` and `digest` of the two lineages below;
+  - `key_id`, the signer, which must be the last key of the history.
+
+  The manifest refuses an inconsistent cut: a position, version or count out of range; a key history that is empty,
+  holds more than 16 keys, repeats a key, overlaps, or does not end with an open key (keys that touch, one ending
+  where the next starts, are in order); an empty or overlong origin or application version, other than 1–4 distinct
+  32-byte pins; a file name that is not one plain segment ending in `.sqlite`; tables that are not plain names
+  (lower-case ASCII letters, digits and `_`, 1–64 bytes) sorted without repeats, or more than 256 of them. Another
+  format is refused by name (`unsupported_schema`).
+- **Values.** Each value is one type byte and its bytes: `0x00` for NULL; `0x01` and an integer as 8 bytes of
+  big-endian two's complement; `0x02` and a real's IEEE 754 bit pattern as 8 big-endian bytes; `0x03` and a text's
+  UTF-8 length as 8 big-endian bytes, then its bytes; `0x04` and a blob's length as 8 big-endian bytes, then its
+  bytes.
+- **Table digests.** A table's digest is the SHA-256 of its purpose label `lisa-core-backup-table-v1` and a zero
+  byte, then the values of its name, of its number of columns and of each column's name, then the values of every
+  row, column by column. Rows are read in primary-key order, by the key's own column order, and then in rowid order
+  where the table has rowids, so the order is total. SQLite's own tables and every view are left out. A table or
+  column whose name is not plain, or more than 256 tables, make the backup unusable.
+- **Lineages.** A lineage's digest is the SHA-256 of its purpose label and a zero byte, then the values of its rows:
+  - decisions (`lisa-core-backup-decisions-v1`): each decided operation's `operation_id`, `digest`, `epoch`,
+    `position`, `outcome` and `receipt`, ordered by position and then operation ID;
+  - rosters (`lisa-core-backup-rosters-v1`): each roster version's `version`, `epoch`, `position` and `digest`, in
+    version order.
+
+  Nothing a later change can touch is included, so a later backup of the same history, read through an earlier cut
+  (decisions through its position, rosters through its roster version, both bounds included), has the earlier
+  backup's lineages. The restore steps after M3e1 compare them.
+- **Verification**, in order, refusing at the first difference:
+  - the manifest: a regular file of at most 1 MiB, in canonical form, whose name is the database's name followed by
+    `.manifest.json`;
+  - the database beside it: a regular file, never followed through a link, of the stated size and SHA-256 digest,
+    that passes SQLite's integrity check, of a schema from 10 to the newest this build knows;
+  - the cut read from the file, compared field by field with the manifest, which names the first field that differs;
+  - the signature, by the last key of the history, which the manifest must name as its signer;
+  - the anchor, a key the owner holds apart from the backup: it must be one of the backup's signing keys;
+  - the backup's own trust, established from the anchor by `TrustEvaluator` as a device establishes it, with the
+    backup's roster at the stated version, its continuity statements from the one that the anchor signed as the old
+    key (at most 8), and its recovery head at the stated confirmation when that is above 0. The established roster
+    must be the stated version and digest, in the stated epoch, signed by the manifest's signer.
+- **Not yet.** Restoring a Core backup, the off-volume evidence journal and the fence of a running copy (M3e2–M3e6).
+
 ## Verification
 
 - **M2.**
