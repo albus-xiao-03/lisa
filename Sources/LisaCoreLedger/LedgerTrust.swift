@@ -155,13 +155,14 @@ extension CoreLedger {
     // MARK: Publishing
 
     /// Signs and stores the next roster version at the current head with `members`, and re-issues the recovery head
-    /// under the current key when the held head was signed by an earlier key. While a restore holds the ledger,
-    /// nothing is published.
+    /// under the current key when the held head was signed by an earlier key. While a restore holds the ledger, or a
+    /// fence keeps this copy from writing, nothing is published.
     @discardableResult
     func publishRoster(_ session: SQLiteSession, members: [RosterMember], nowMilliseconds now: Int64) throws
         -> SignedRoster
     {
         try requireNotHeld(session)
+        try Self.requireNotFenced(session)
         let keyID = try signerKeyID(session)
         let identity = try identity(session)
         let version = identity.rosterVersion + 1
@@ -195,9 +196,11 @@ extension CoreLedger {
         return roster
     }
 
-    /// Signs and stores a recovery head. While a restore holds the ledger, nothing is published.
+    /// Signs and stores a recovery head. While a restore holds the ledger, or a fence keeps this copy from writing,
+    /// nothing is published.
     func storeHead(_ session: SQLiteSession, _ body: RecoveryHeadBody) throws {
         try requireNotHeld(session)
+        try Self.requireNotFenced(session)
         let head = try sign(body, session)
         try session.query(
             "INSERT INTO ledger_heads (confirmation, head) VALUES (?, ?)",
