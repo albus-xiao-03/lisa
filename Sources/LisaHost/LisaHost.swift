@@ -1,10 +1,12 @@
-// The composition root (plan §5.2): lock, logging, store, adapters, services, application, runtime and router.
+// The composition root (plan §5.2): lock, logging, store, adapters, services, application, runtime and router. In
+// Core mode (R2 plan §3.3) the Core ledger opens right after the store, and the services write through it.
 
 import Foundation
 import LisaAPI
 import LisaAPIContract
 import LisaAgenda
 import LisaApplication
+import LisaCoreDomain
 import LisaDelivery
 import LisaDevices
 import LisaDomain
@@ -36,6 +38,8 @@ public final class LisaHost: Sendable {
     public let unavailable: [String]
     /// The owner credential of the loopback owner listener while the network API is served.
     public let ownerAccess: OwnerAccess
+    /// Core mode's ledger, member API and follow-up consumer, or nil for an R1 host.
+    public let core: HostCore?
     /// Resolves secret references, such as the API's TLS identity.
     let secrets: any SecretStore
     let lock: DataDirectoryLock
@@ -71,7 +75,19 @@ public final class LisaHost: Sendable {
         } catch {
             throw HostError.storeUnavailable(String(describing: error))
         }
-        let store = storage.records
+        // Core mode opens the ledger before anything writes, so that a new data directory stays empty until the
+        // dataset exists. An R1 host never opens a Core dataset.
+        let opening: HostCore.Opening?
+        if let core = settings.core {
+            opening = try HostCore.open(
+                core, api: settings.api, configured: settings.ownerSettings, storage: storage,
+                secrets: platform.secrets, clock: clock, logger: logger)
+        } else {
+            try HostCore.refuseCoreDataset(in: storage)
+            opening = nil
+        }
+        let store: any RecordStore =
+            opening.map { LedgerRecordStore(ledger: $0.ledger, storage: storage, clock: clock) } ?? storage.records
         let raw = storage.rawContent
         let base = settings.ownerSettings
         let effective = EffectiveSettings(base: { base }, store: store, logger: logger)
@@ -120,13 +136,18 @@ public final class LisaHost: Sendable {
                 outbox: outbox),
             devices: devices, capturedPages: capturedPages)
         let application = LisaApplication(services: services, pushPolicy: settings.pushPolicy)
+        let core = try opening.map { opening throws(HostError) in
+            try HostCore(
+                opening: opening, application: application, compactionInterval: settings.runtime.maintenanceInterval,
+                clock: clock, logger: logger)
+        }
         let (jobs, notes) = try Self.jobs(
             for: settings, adapters: adapters, services: services, store: store, raw: raw, settings: effective)
         unavailable += notes
         let runtime = HostRuntime(
             application: application, jobs: jobs, schedule: ScheduleStore(directory: directory),
             options: settings.runtime,
-            logger: logger)
+            logger: logger, steps: core.map { core in [{ await core.cycle() }] } ?? [])
         let ownerAccess = OwnerAccess()
         let router = APIRouter(
             application: application,
@@ -148,6 +169,7 @@ public final class LisaHost: Sendable {
         self.lock = lock
         self.unavailable = unavailable
         self.ownerAccess = ownerAccess
+        self.core = core
         self.secrets = platform.secrets
         self.recoveryNotes = try runtime.recover()
         logger.notice(
