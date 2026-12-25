@@ -20,6 +20,23 @@ public enum Digests {
         Data(SHA256.hash(data: data))
     }
 
+    /// SHA-256 over bytes given in parts, for input too large to hold in memory at once, such as a database file.
+    public struct Stream: Sendable {
+        private var hasher = SHA256()
+
+        public init() {}
+
+        /// Adds the next part of the input.
+        public mutating func update(_ data: Data) {
+            hasher.update(data: data)
+        }
+
+        /// The raw 32-byte digest of everything added so far.
+        public func finalize() -> Data {
+            Data(hasher.finalize())
+        }
+    }
+
     /// Compares two byte strings in time that depends only on their lengths.
     public static func constantTimeEquals(_ lhs: Data, _ rhs: Data) -> Bool {
         guard lhs.count == rhs.count else { return false }
