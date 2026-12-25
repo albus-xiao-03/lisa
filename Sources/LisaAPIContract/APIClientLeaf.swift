@@ -10,10 +10,17 @@ public struct APIClientLeaf: Hashable, Sendable {
     public var notValidBefore: Int64
     /// The end of the certificate's validity, in seconds since 1970-01-01T00:00:00Z.
     public var notValidAfter: Int64
+    /// The certificate's DER, which a handler that binds the exact certificate hashes. The network server always
+    /// reports it; nil only from a caller that did not capture it, and a handler that needs it then refuses as if no
+    /// certificate was presented.
+    public var certificateDER: [UInt8]?
 
-    public init(subjectPublicKeyInfo: [UInt8], notValidBefore: Int64, notValidAfter: Int64) {
+    public init(
+        subjectPublicKeyInfo: [UInt8], notValidBefore: Int64, notValidAfter: Int64, certificateDER: [UInt8]? = nil
+    ) {
         self.subjectPublicKeyInfo = subjectPublicKeyInfo
         self.notValidBefore = notValidBefore
         self.notValidAfter = notValidAfter
+        self.certificateDER = certificateDER
     }
 }
