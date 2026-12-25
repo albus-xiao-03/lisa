@@ -1,7 +1,9 @@
-// `lisa backup`: a consistent copy of the database with its manifest (DATA-05, CFG-03).
+// `lisa backup`: a consistent copy of the database with its manifest (DATA-05, CFG-03). In Core mode it refuses, and
+// points to `lisa core backup` (R2 plan §6).
 
 import ArgumentParser
 import Foundation
+import LisaHost
 import LisaPorts
 
 struct BackupCommand: AsyncParsableCommand {
@@ -13,6 +15,11 @@ struct BackupCommand: AsyncParsableCommand {
     var output: String
 
     func run() async throws {
+        // Checked before the host opens: opening it in Core mode would start Core, which a backup must not change.
+        guard try HostSession.settings(try HostSession.configuration(host), host).core == nil else {
+            Output.error(LisaHost.coreBackupGuidance)
+            throw LisaExit.failure
+        }
         let lisa = try HostSession.open(host)
         defer { lisa.close() }
         let manifest = try lisa.backup(to: URL(fileURLWithPath: (output as NSString).expandingTildeInPath))
