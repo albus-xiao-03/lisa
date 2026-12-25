@@ -774,10 +774,10 @@ R2-DEC-18 records why each rule below was chosen.
 
 ### First-bootstrap enrollment at Core (M3d1)
 
-`LedgerEnrollment.swift` admits a device that holds the owner's single-use invitation (plan §4.2, §4.4). The routes
-arrive in M3d2, the owner's commands in M3d3. Introductions (M3d5), X.509 policy and the `ca` mode (P-08) are not
-here: Core binds the key and the exact certificate digest of the TLS client certificate that the candidate's
-connection presented. R2-DEC-19 records why each rule below was chosen.
+`LedgerEnrollment.swift` admits a device that holds the owner's single-use invitation (plan §4.2, §4.4). The next
+section gives its routes (M3d2); the owner's commands arrive in M3d3. Introductions (M3d5), X.509 policy and the `ca`
+mode (P-08) are not here: Core binds the key and the exact certificate digest of the TLS client certificate that the
+candidate's connection presented. R2-DEC-19 records why each rule below was chosen.
 
 - **Invitations.** The owner creates one per device.
   - It names Core's origin, its first published TLS pin (mode `pin`), Core's current signing key and the dataset. It
@@ -861,6 +861,39 @@ connection presented. R2-DEC-19 records why each rule below was chosen.
   - A cancellation racing the consumption leaves either an enrolled device with a committed invitation, or a
     cancelled invitation and no device.
 
+### Enrollment routes (M3d2)
+
+`EnrollmentRequests.swift` serves the enrollment of the previous section on Core's TLS listener for devices (plan
+§4.2, §4.4, §5.1). A candidate is not a member yet, so these routes are answered without member authentication, and
+each request carries its own proof. R2-DEC-20 records why each rule below was chosen.
+
+| Route | Method | Body | Answer |
+|---|---|---|---|
+| `/v2/challenges` | POST | 1 KiB: `challenge_request` | `challenge_answer`: the signed `bootstrap_challenge` |
+| `/v2/enrollment` | POST | 64 KiB: the signed `enrollment_request` | `enrollment_answer`: the signed `enrollment_result` |
+| `/v2/enrollment/status` | POST | 4 KiB: a signed `enrollment_query` of kind `status` | `enrollment_status` |
+| `/v2/enrollment/cancel` | POST | 4 KiB: a signed `enrollment_query` of kind `cancel` | `enrollment_status` |
+
+- **Order of checks.** Route, method (`invalid_value`), the body's bound (`limit_exceeded`), no query parameters
+  (`unknown_field`); for an enrollment, the connection's certificate; then the route's document and the ledger's
+  checks. A credential is neither needed nor read.
+- **The certificate.** `POST /v2/enrollment` binds the client certificate that its connection presented.
+  - Without one the answer is `unauthenticated` (401), and nothing is recorded.
+  - The certificate's start may be up to `certificateClockSkewSeconds` (default 300) ahead of Core's clock. A later
+    start is `not_yet_valid` at `enrollment_request.certificate`. An end that does not fit in milliseconds is
+    `invalid_value`. Neither counts as a failure.
+  - The ledger receives the certificate's key, the SHA-256 of its DER and the end of its validity. It counts an
+    expired certificate, or one valid for longer than 181 days, as a failure.
+  - The network server reports the DER as the TLS library holds it: the signed part as received, the rest encoded as
+    DER. A certificate sent as DER is therefore unchanged. One encoded otherwise has another digest and is refused as
+    `binding_mismatch`.
+- **Queries.** A query of the other kind than its route is `invalid_value` at `enrollment_query.query`, and its
+  challenge is not spent.
+- **Listeners.** Only the TLS listener for devices serves them. On the owner listener they are refused like member
+  routes: `426`, `unsupported_feature`, and nothing of the request reflected.
+- **Refusals.** As for members. The ledger's refusals of the previous section keep their codes; closed admission is
+  `temporarily_unavailable` (503, `Retry-After: 5`). Core logs each refusal by route and code.
+
 ## Verification
 
 - **M2.**
@@ -887,6 +920,10 @@ connection presented. R2-DEC-19 records why each rule below was chosen.
   - 29 tests of first-bootstrap enrollment in the ledger (M3d1): invitations, challenges, every proof check and its
     counting, admission and its uncounted refusals, identical retry and the purge, queries, the transport documents'
     codecs, and ten rounds each of concurrent requests and of a cancellation racing the consumption;
+  - 14 tests (15 cases) of the enrollment routes (M3d2). In process: every route, its order of checks and refusals,
+    the certificate's presence, start, end and digest, and the routes' names in logs. Over real TLS on the host,
+    with certificates made by OpenSSL and curl as the client: an enrollment followed by the new member's trust fetch,
+    the refusals, and certificates dated ahead of Core's clock;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
