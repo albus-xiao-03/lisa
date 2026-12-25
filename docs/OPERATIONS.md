@@ -82,19 +82,45 @@ When the host opens, it reconciles before doing anything else:
 - **Listeners.**
   - The device listener is at `api.bindAddress` and `api.port`, by default `127.0.0.1:8765`.
   - The owner listener is on `127.0.0.1` with a free port. `lisa serve` writes that port and a credential issued for this run to `<data directory>/run/owner-endpoint.json` (mode 0600), and removes the file when it stops.
-- **Client mode.** A command run while `lisa serve` owns the data directory reads that file and connects over loopback as the local owner. It refuses the file if other users can read it, or if it names a process other than the lock's owner. The credential is revoked when the host stops, so a leftover file is useless.
+- **Client mode.** A command run while `lisa serve` owns the data directory reads that file and connects over loopback as the local owner. It refuses the file if other users can read it, or if it names a process other than the lock's owner. The credential is revoked when the host stops, so a leftover file is useless. Reading the file changes nothing; `lisa serve` removes the leftovers of an interrupted write when it writes the file.
 - **Reaching the host from devices (NOTIFY-07).**
   - Loopback serves only this machine. For iPhone and iPad, bind to the address of the private route the device uses, such as the host's VPN or local-network address.
   - Off loopback, Lisa requires TLS: either `api.tls.mode: "native"` with `certificateSecret` and `privateKeySecret` (PEM files with mode 0600, unencrypted key), or `api.tls.mode: "reverseProxy"` with a proxy that terminates TLS and reaches Lisa on a loopback or private address.
   - The certificate must name the address or host name the devices use. Apple devices also need to trust its issuer (`docs/SETUP-APPLE.md`, Phase 8).
   - There is no relay, public endpoint or cloud service. Push notifications do not need this route; current data and notification actions do.
-- **Core mode (R2).** With `core.enabled`, the device listener serves Core's member API under `/v2` and closes the v1 API to devices; the owner listener keeps v1 (`docs/API.md`). Setup is in `docs/SETUP-LINUX.md` §9.
+- **Core mode (R2).** With `core.enabled`, the device listener serves Core's member API under `/v2` and closes the v1 API to devices; the owner listener keeps v1 (`docs/API.md`). Setup is in `docs/SETUP-LINUX.md` §9, and `lisa core` is described under "Lisa Core administration" below.
 - **Troubleshooting.**
   - Exit code 6 with "the network API could not be started": the address is in use (another process, or an earlier host still stopping), it is not an IP address, or the TLS identity is unusable. The message names which.
   - Exit code 6 with "Lisa Core could not be opened": the reason follows. Core mode starts only in a new data directory; its keys must be readable, unencrypted P-256 PEM files with mode 0600; and the signing key must be the one Core signs with. A host without Core mode refuses a Core data directory with the same exit code.
   - A device gets 401: its credential was revoked or the host's data was restored from elsewhere; pair it again.
   - Connections that send nothing for 20 seconds, or stall a body for 30 seconds, are closed by design.
 - **Stopping.** SIGINT or SIGTERM stops accepting connections, lets requests in progress finish for up to 5 seconds, completes the current cycle, then releases the lock. While the host is stopped, devices show cached data and queue their actions.
+
+## Lisa Core administration (R2)
+
+- **Commands.** In Core mode, `lisa core` inspects Core and revokes its devices. Each subcommand accepts `--config`, `--data-dir` and `--json`.
+  - `lisa core status`, the default, reports Core's dataset, epoch and history positions, the roster version and signer, the origin devices use, and the published TLS pins. It also gives the device and operation counts.
+  - `lisa core devices` lists every installation of the roster, active or revoked. For each one it shows how far the device reported installing Core's history, and how many positions it is behind.
+  - `lisa core revoke <installation>` revokes an installation for good. It can never act again, and its device must enroll anew. Revoking it again changes nothing and says so.
+  - An installation ID is 22 base64url characters, as `lisa core devices` prints it, and may begin with `-`. `lisa core revoke` reads such an ID as written, and its only help option is `--help`, so `-h` is never read as help. After `--`, any ID is read: `lisa core revoke --config <file> -- <installation>`. Only an ID that begins with three dashes needs this; without `--` the parser refuses it (exit 64) and nothing is revoked.
+- **While no host runs.**
+  - `status` and `devices` take the data directory's lock and read the database through a connection that cannot write. Nothing is migrated, no writer starts and no roster is published; the database is left byte for byte as it was.
+  - `revoke` opens the host to sign the new roster, as every changing command does. It applies the agenda work that the revocation released before it exits.
+  - A data directory without a Core dataset is refused, and nothing is created there.
+- **While `lisa serve` runs.** Each subcommand asks the running host over its owner listener, with the credential of its run.
+  - First it checks the owner endpoint file against the host. The file must name:
+    - the process that holds the lock;
+    - this data directory on the same volume, by device and inode, so a path through a symbolic link is the same directory;
+    - the dataset the data directory holds.
+  - Every answer must then carry the listener generation the file names, and be about that dataset.
+  - A revocation is sent only after a status request has passed these checks. A mismatch exits 4, and nothing is used or sent.
+- **Exit codes.**
+  - 0: done.
+  - 1: refused. Core is off, there is no Core dataset, `revoke` was given no installation ID or more than one, the ID is malformed or not enrolled, or the running host refused the credential.
+  - 3: the configuration is invalid.
+  - 4: the data directory cannot be used (its lock file cannot be opened), or it belongs to a host that `lisa core` cannot verify, or that serves no Core administration (no Core mode, or an earlier Lisa).
+  - 6: the host refused to open.
+  - 64: the command line could not be parsed.
 
 ## Reading captured links (NEWS-01)
 
