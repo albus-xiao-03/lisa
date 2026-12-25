@@ -2056,3 +2056,124 @@ Requirement IDs are R2 requirements unless marked R1.
       `ledger-engine-tests-03/` (33).
 - **Requirements:** API-02, API-04, CORE-05, TRUST-03, TRUST-05 (each in part). The R1 fix concerns R1's ARCH-03
   (D-44).
+
+## R2-DEC-19 — M3d1: first-bootstrap enrollment in the Core ledger
+
+- **Origin.**
+  - Plan §4.2 has the owner give each new device a single-use invitation. Its owner text names Core's origin, the TLS
+    pin or CA, Core's key, the dataset, the enrollment ID, the intended name and class, an expiry and a token. Core
+    keeps only the token's hash. §4.2 also proposes client certificates valid for 180 days.
+  - §4.4 ("Core admits a request") serializes by enrollment ID, refuses unknown IDs and checks the proof before it
+    reserves a new identity, and the invitation is consumed once.
+    - "Lost/corrupt/wrong result": the device sends the byte-identical request again within the original window.
+      Core keeps the signed, public-only result for seven days after consumption, then a compact record for the
+      enrollment's lifetime, and answers `enrollment_response_purged` after the purge.
+    - "Cancel or terminal expiry": status and cancellation use direct proofs challenged by a nonce and bound to
+      purpose, attempt, request digest and candidate key.
+  - §10 S-04/05 list the enrollment acceptance cases. P-08, the certificate dependency, is undecided, so this step
+    parses no X.509. R2-DEC-18 left enrollment's commands to M3d.
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency.
+  - `docs/SYNC-PROTOCOL.md` ("First-bootstrap enrollment at Core (M3d1)") states them as rules.
+- **Decided.**
+  - **M3d in five steps.**
+    - M3d1, this record: enrollment in the ledger.
+    - M3d2: the `/v2` routes, with the digest of the connection's client certificate.
+    - M3d3: the owner's administration and commands, and the host's periodic sweep.
+    - M3d4: the portable client, and enrollment end to end over TLS.
+    - M3d5: introductions and pending owner decisions.
+  - **Two tables, migration 8.**
+    - `ledger_enrollments` keeps each invitation for its lifetime. Checks tie its columns to its state: the token
+      hash exists exactly while it is open; the closing time exactly once it is closed; the request digest and the
+      consumption time exactly once it is consumed; a result only then.
+    - `ledger_enrollment_challenges` keeps Core's challenges, each nonce unique.
+  - **Invitations.**
+    - Mode `pin` only, with Core's first published pin and its current signing key.
+    - Ten minutes of life and 32 random bytes of token.
+    - At most ten open at once, and none while admission is closed.
+  - **Challenges.**
+    - A bootstrap challenge lives until its invitation expires, because the candidate sends its one request again,
+      byte for byte, within that window.
+    - A query challenge lives two minutes.
+    - Four unused, live ones per attempt and purpose.
+  - **Only proof failures count.** A wrong token, challenge, binding or certificate can come from someone guessing,
+    so each counts and the fifth invalidates the invitation.
+    - A failure binds its challenge to the failed request, so that no other request can use it. It records
+      `enrollment_attempt_failed` with only the request digest, and commits before the refusal is answered.
+    - Closed admission, a full roster or an identity in use is Core's own state. The refusal counts nothing, the
+      invitation stays open, and the same bytes succeed once the owner has resolved it.
+  - **The client certificate, without X.509 parsing.** The TLS handshake proved that the candidate holds the
+    certificate's key.
+    - Core binds that key: the certificate's SubjectPublicKeyInfo must be the request's transport key.
+    - Core binds the exact certificate: the SHA-256 of its DER must be the request's `certificate_sha256`.
+    - Core refuses an expired certificate, and one valid for more than 181 days from now: the plan's 180 days, and a
+      day for a device clock ahead of Core's.
+    - The roster binds the key's digest and the end of validity, as M3c1 authenticates.
+  - **No capabilities.** The plan calls the scope of ordinary capabilities a proposed detail and allows no implicit
+    administrative grant (§13). Enrolled devices receive none; M3d5 decides the delegation of introductions.
+  - **The incarnation is evidence only.** The device still sends its first writer link with its first work.
+  - **Identities are unique across Core and the roster.**
+    - The installation and the credential verifier must not be registered.
+    - No key of the request may be one of Core's signing keys or its export key, a signing or export key of a
+      member, active or revoked, or the key of a client certificate that the roster binds.
+  - **A full roster is `forbidden`.** `limit_exceeded` (413) describes the size of a request, and a full roster
+    needs the owner to revoke a device.
+  - **Results are kept seven days, then purged.** The record of the enrollment stays. The new code
+    `enrollment_response_purged` answers HTTP 410: Core knows the request, its answer is gone for good, and no retry
+    changes that.
+  - **Time is recorded in its own transaction.**
+    - `CoreLedger.expireEnrollments(nowMilliseconds:)` commits before each enrollment operation, so that no refusal
+      afterwards undoes it. Each operation still applies it inside its own transaction too.
+    - Once recorded, an expiry stands even if the clock later reads earlier.
+    - A query challenge is forgotten one lifetime after it expires, so a late query learns `expired`.
+  - **Queries before consumption bind no candidate key.** Core holds none before consumption. Status then reveals
+    only the state, and cancellation only removes access. The enrollment ID travels only in the owner text and over
+    TLS.
+  - **An unknown attempt is `forbidden`.**
+- **Rejected.**
+  - Applying time's decisions only inside each operation's transaction, as the first version did. A refusal after
+    the sweep rolled it back. In scratch run 539 the refused retry at seven days left the purged result stored, and
+    an expired query challenge was answered `binding_mismatch`.
+  - Counting refusals for closed admission, a full roster or an identity in use. They are no evidence of guessing,
+    and Core's own state would invalidate the owner's invitation.
+  - Granting ordinary capabilities at enrollment before their scope is decided.
+  - Parsing the client certificate now. It needs P-08's dependency or a hand-written DER parser.
+- **Recorded limitations.**
+  - Two checks are defence in depth that no test reaches, and their mutations (q05, x07) survive:
+    - a bootstrap challenge's own expiry, which equals its invitation's, checked first;
+    - the sweep inside each operation's transaction, after the same sweep committed just before.
+  - Nothing runs the sweep without a request until M3d3 adds it to the host.
+  - The ledger is reached only in process until M3d2's routes.
+- **Obligations on later milestones.**
+  - **M3d2.** The routes, and the certificate's DER digest in `APIClientLeaf`.
+  - **M3d3.** The host runs `expireEnrollments` periodically. The owner's commands create, list and cancel
+    invitations, and show the owner text once.
+  - **M3d5.** `EnrollmentProof.introduction` lacks the pairing transcript that `MemberAuthorization.introduction`
+    needs: a change to the contract, to be decided there.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, in process, with synthetic keys and
+  data. No TLS connection, Apple platform or physical device took part.
+  - Builds without warnings (logs 536, 540, 603). Lint found four long lines (log 601), then was clean (log 602).
+    The R1 suite passed 376 tests in 66 suites (log 604), and the owner harness 28 cases (logs 605, 607; log 606 is
+    a report command with a wrong option).
+  - The enrollment tests: a scratch package on real Core databases, copied anew for each change.
+    - `enrollment-tests-01/` (log 537) did not compile: a `try` inside `&&`, a test error.
+    - `enrollment-tests-02/` (logs 538–539): 3 of 22 tests failed. Two failures were the product defect above,
+      fixed. The third was a test error: a helper expected a bound challenge after the failure that invalidates its
+      invitation, which deletes it.
+    - `enrollment-tests-03/`: a build reusing the copied build folder failed (log 541), because the module cache
+      names its folder; a fresh build passed (log 543). Two of 23 tests failed (log 544), both assuming the old
+      behaviour of time.
+    - `enrollment-tests-04/` (logs 545–546): 23 of 23.
+    - `enrollment-tests-05/` (logs 595–596): 29 of 29. It adds the transport documents' codecs and the tests for
+      the mutations below.
+  - Mutations. Each ran against a whole scratch suite, and every file was restored byte for byte.
+    - `mutations-16/` (logs 547–594), 48 against `enrollment-tests-04/`. 42 failed a test; q05 and x07 survive as
+      described. Four survivors showed gaps: a request naming another key of Core's history (q07), an installation
+      that only the roster names (a03), a member's certificate key (a05), and the start of the new signing key's
+      validity (a08).
+    - `mutations-17/` (logs 597–600): those four against `enrollment-tests-05/`, all failing a test.
+  - Rebuilt on the final source and passing (logs 608–625): `enrollment-tests-05/` (29 tests), `ledger-tests-03/`
+    (41), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33), `router-tests-02/` (18), `tls-tests-02/` (6),
+    `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-07/` (35). They open their Core
+    databases through migration 8.
+- **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: first bootstrap at Core, without routes, a client,
+  introductions or local approval).
