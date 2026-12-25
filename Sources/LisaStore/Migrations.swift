@@ -19,6 +19,7 @@ public struct Migration: Hashable, Sendable {
 public enum Migrations {
     public static let all: [Migration] = [
         version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
+        version11,
     ]
 
     /// The newest schema version this build understands.
@@ -451,5 +452,41 @@ public enum Migrations {
             ) STRICT
             """,
             "CREATE INDEX ledger_introductions_session ON ledger_introductions (session)",
+        ])
+
+    /// Core restores held for review (R2 plan §6): one row per restore with the backup's cut it installed, the
+    /// manifest it verified and the fresh epoch it reserved, and per restore the coverage of three scopes, each held
+    /// until a later step records why it may be released. A restore retires every member credential it carried over.
+    static let version11 = Migration(
+        version: 11, summary: "R2 Core restores and coverage",
+        statements: [
+            """
+            CREATE TABLE ledger_restores (
+                restore_id BLOB PRIMARY KEY CHECK (length(restore_id) = 16),
+                manifest_digest BLOB NOT NULL CHECK (length(manifest_digest) = 32),
+                source_epoch BLOB NOT NULL CHECK (length(source_epoch) = 16),
+                source_confirmation INTEGER NOT NULL CHECK (source_confirmation >= 0),
+                source_position INTEGER NOT NULL CHECK (source_position >= 0),
+                source_roster_version INTEGER NOT NULL CHECK (source_roster_version >= 1),
+                source_roster_digest BLOB NOT NULL CHECK (length(source_roster_digest) = 32),
+                source_created_ms INTEGER NOT NULL,
+                signer_key_id TEXT NOT NULL,
+                anchor_key_id TEXT NOT NULL,
+                reserved_epoch BLOB NOT NULL UNIQUE CHECK (length(reserved_epoch) = 16),
+                restored_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_coverage (
+                restore_id BLOB NOT NULL,
+                scope TEXT NOT NULL CHECK (scope IN ('identity', 'content', 'submission')),
+                verified_through INTEGER NOT NULL CHECK (verified_through >= 0),
+                released_ms INTEGER,
+                basis TEXT,
+                PRIMARY KEY (restore_id, scope),
+                CHECK ((released_ms IS NULL) = (basis IS NULL))
+            ) STRICT
+            """,
+            "ALTER TABLE ledger_member_credentials ADD COLUMN retired_ms INTEGER",
         ])
 }
