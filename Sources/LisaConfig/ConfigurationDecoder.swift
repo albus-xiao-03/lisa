@@ -49,6 +49,7 @@ struct ConfigurationDecoder {
             model: ModelConfiguration.decode(top.section("model")),
             sources: SourceConfiguration.decodeList(top.list("sources", maxCount: 100), defaultZone: zone),
             api: APIConfiguration.decode(top.section("api")),
+            core: CoreConfiguration.decode(top.section("core")),
             retention: RetentionConfiguration.decode(top.section("retention")),
             limits: ResourceLimits.decode(top.section("limits")))
         top.finish()
