@@ -2603,3 +2603,213 @@ Requirement IDs are R2 requirements unless marked R1.
     - `Package.resolved` had the same digest before and after.
 - **Requirements:** TRUST-01, ADD1-05, ADD1-06 (each in part: the device's client for first bootstrap, without
   introductions, local approval or the Apple adapters).
+
+## R2-DEC-23 — M3d5a: introductions and pending owner decisions at Core
+
+- **Origin.**
+  - Plan §4.3 lets the owner delegate introduction to a member under a policy version. Plan §4.4 asks that:
+    - Core consume an introduction from a delegated presenter at once, and keep any other "waiting for owner
+      approval" as protected public evidence;
+    - the identical request recover its state, and different bytes conflict;
+    - every check run again when the owner approves;
+    - revoking the presenter invalidate its open introductions;
+    - cancellation be possible before consumption.
+
+    §5.1 has the matching messages and states. §10 F-02 tests pending decisions.
+  - R2-DEC-22 left this step to decide how Core obtains the pairing transcript, which its check of an introduction
+    takes along with the signed introduction and both confirmations.
+  - M3d5 has three parts:
+    - M3d5a: the contract and Core's ledger;
+    - M3d5b: the routes, the owner's administration, the `lisa core` commands and the presenter's withdrawal route;
+    - M3d5c: the candidate's and the presenter's clients, end to end over TLS.
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency. The contract
+    gains:
+    - the transcript in the introduction proof;
+    - the answer kind `pending`, whose signed body the catalogue already had;
+    - the states `waiting_for_owner_approval` and `rejected`.
+
+    Schema 10 adds one table.
+  - `docs/SYNC-PROTOCOL.md` ("Introductions at Core (M3d5a)") states them as rules.
+- **Decided.**
+  - **The proof carries the transcript.**
+    - Core takes part in no pairing, so the candidate sends the pairing transcript in its request's proof.
+    - The transcript holds only public values: the parties' keys and commitments, and Core's descriptor as both
+      screens showed it.
+    - Core computes its digest, which the introduction and both confirmations sign.
+  - **Delegation is a roster capability under a policy version.**
+    - Owner administration grants or withdraws the capability `introduce` for an active member.
+    - Each change advances the dataset's policy version and publishes a roster.
+    - Core consumes an introduction at once only when it names the current policy version and its presenter holds
+      `introduce` at that moment. Any other authentic introduction waits for the owner; it is never refused for its
+      delegation claim.
+  - **The identical request recovers first.**
+    - A request whose digest is the one the attempt holds receives the attempt's state before any check of time or
+      trust. It recovers after the deadline, after a rotation of Core's key, after a restart, and from another client
+      certificate, as for first bootstrap (R2-DEC-19).
+    - For any other request, authenticity runs before the attempt's state is consulted. A request that is not authentic
+      learns nothing about the attempt, creates nothing and counts nowhere. Core records only the security event
+      `introduction_refused` with its digest.
+  - **Core bounds the confirmation time.**
+    - `confirmed_ms` may be at most five minutes (`TrustPolicy.standard.futureSkewMilliseconds`) ahead of Core's
+      clock. A later one is an authenticity failure, `invalid_value`, and not counted.
+    - An introduction lives at most ten minutes from its confirmation, so every deadline is at most fifteen minutes
+      after Core receives it.
+  - **Failures count per attempt.**
+    - An attempt is its presenter and pairing session. After authenticity, each failed binding counts against it, and
+      the fifth invalidates it.
+    - Each failure keeps the earliest deadline of the attempt's introductions, so that another introduction for the
+      same session cannot extend it. The deadline of a pending attempt is that minimum too.
+  - **Each presenter has a quota.** At most eight new attempts per presenter are created within ten minutes,
+    including withdrawals recorded before their introduction arrives (`throttled`, recorded nowhere). This bounds the
+    rows that one member's introductions add.
+  - **Rows stay.**
+    - An attempt's row is never deleted, because a withdrawal must outlast any introduction that could still arrive.
+    - Results are purged seven days after consumption, as for first bootstrap.
+    - Every closed state drops the stored request, the pending answer and the certificate's end.
+  - **A pending attempt keeps the exact request.**
+    - It holds public keys, the transcript, signatures and the credential verifier, and no bearer secret.
+    - It also holds Core's signed pending answer and the end of the submitting connection's certificate.
+    - An approval rebuilds the evidence from these bytes.
+  - **Identities are checked twice.** They must be unused when the attempt starts waiting, without counting, and
+    again at approval.
+  - **A decision names what it decides.**
+    - The owner's approval or rejection names the presenter, the session, the pending version and the request's
+      digest. A decision made on stale information is a `conflict`.
+    - The pending version is always 1, because Core never rewrites a pending record.
+  - **Approval runs every check again.**
+    - Every check runs against Core's state at that moment, in the transaction that consumes: authenticity, with the
+      epoch and the presenter's current key; every binding; the certificate; and the identities.
+    - A check that can no longer pass closes the attempt as `invalidated`, recorded before the refusal.
+    - Expiry is applied first, so an approval at or after the deadline finds the attempt expired.
+    - A full roster or closed admission leaves the attempt waiting, because the owner can resolve either.
+  - **Revocation invalidates the presenter's open and waiting attempts** in the revocation's transaction.
+  - **The presenter may withdraw** its introduction.
+    - An open or waiting attempt becomes `cancelled`.
+    - When Core holds none yet, it records the attempt as `cancelled`, so the introduction is refused if it arrives
+      later.
+    - A consumed attempt stays committed.
+  - **The candidate's queries are bound to its request.**
+    - Core issues query challenges for a session only once it holds a request for it.
+    - A query must name the digest of that request and verify with its signing key.
+    - `cancel` cancels an attempt that waits for the owner.
+  - **First-bootstrap code treats the new answers as unusable.**
+    - The enrollment link refuses a `pending` answer to a first-bootstrap request as invalid.
+    - The device's client waits on a status naming `waiting_for_owner_approval` or `rejected`.
+    - Owner administration reads them as `invalidated` for an invitation, which never holds them.
+  - **Tagged transport documents check their fields in sorted order.**
+    - Before this step, a document that both lacked its kind's field and carried another kind's field was refused
+      with `missing_field` or `unknown_field`, depending on the process's randomized `Set` order.
+    - The enrollment test that found this now expects `missing_field` every time.
+- **Rejected.**
+  - Core fetching the transcript from the presenter. Core takes part in no pairing, and the presenter may be offline
+    when the candidate submits.
+  - Keeping only the transcript's digest. An approval must check the evidence again, not a summary of it.
+  - Counting a request that is not authentic against the attempt it names. Anyone could then invalidate another
+    device's introduction by sending bytes that name its presenter and session.
+  - Refusing an introduction whose delegation Core cannot confirm. The plan has it wait for the owner.
+  - Deleting closed attempts after a retention time. A withdrawal could be forgotten before its introduction arrives.
+  - A candidate's cancellation before Core holds its request. Core would hold no key to verify the query, so anyone
+    who knew the session could cancel it.
+- **Recorded limitations.**
+  - Until Core holds its request, the candidate cannot cancel; the presenter's withdrawal covers that time. A
+    consumption that wins the race against a withdrawal or a cancellation reads `committed`, and the owner reviews or
+    revokes the device. The plan allows this outcome.
+  - A waiting introduction outlives a change of epoch until its deadline or a decision. An approval refuses it as
+    `epoch_mismatch` and invalidates it.
+  - The `/v2/enrollment` route already carries a `pending` answer, with HTTP 200. M3d5b decides its status.
+  - Core parses no X.509, as for first bootstrap (P-08).
+- **Obligations on later milestones.**
+  - **M3d5b.**
+    - The owner's routes and `lisa core` commands to list, approve and reject introductions and to delegate.
+    - The presenter's withdrawal route.
+    - The status of a `pending` answer.
+    - `docs/API.md` and `docs/OPERATIONS.md`.
+  - **M3d5c.** The candidate's and the presenter's clients, end to end over TLS.
+  - **M3e.** Restoring a backup invalidates every open and waiting introduction attempt.
+  - **M3h.** Harness cases, matrix rows and register entries for introductions.
+  - **P-08.** An owner CA (`ca` mode) and full certificate checks.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, with synthetic keys, certificates
+  and data, against real Core databases. No Apple platform, physical device, TLS connection or external network took
+  part: the ledger receives the candidate's certificate as its key, digest and end of validity.
+  - The ledger and its consumers built without warnings (log 912). Lint found one long line in the new file (log
+    913), then was clean (logs 914, 922). The debug build with tests then had no warnings (log 923).
+  - The introduction tests: a scratch package, copied anew for each change. Pairings are built from the production
+    pairing types: a transcript, both parties' confirmations over it and the presenter's signed introduction.
+    - `introduction-tests-01/` (log 915) did not compile: three calls awaited inside synchronous closures, a test
+      error.
+    - `introduction-tests-02/` (logs 916–917): 47 of 48. A query naming another key expected `invalid_signature`,
+      where `SignedMessage.verify` refuses it first as `unknown_key`, as the first-bootstrap tests expect; a test
+      error.
+    - `introduction-tests-03/` (logs 918–919): 48 of 48 in 7 suites. It adds a forged signature in the candidate's
+      name.
+    - `introduction-tests-04/` (logs 994–995): 51 of 51 in 7 suites, after the sorted field check. It adds what the
+      mutations found untested (below).
+  - `enrollment-tests-06/` (logs 920–921): 29 of 29 in 6 suites. It changes three tests of `-05` for the new
+    contract:
+    - an introduction whose presenter is not a member is now refused as `not_a_member`, and only a security event is
+      recorded, where `-05` expected `unsupported_feature`;
+    - the answer decodes `pending`;
+    - the status dates `waiting_for_owner_approval`.
+  - A defect found while `enrollment-tests-06/` was written, and fixed before its build: `TransportStatements.exactly`
+    walked a `Set`, so a document that both lacked its kind's field and carried another kind's field received
+    `missing_field` or `unknown_field` at random. It now checks the fields in sorted order, and the test expects
+    `missing_field`.
+  - Mutations. Each ran against a whole scratch suite, and every file was restored byte for byte
+    (`notes/m3d5a-pre-mutations-23.sha256`).
+    - `mutations-23/` (logs 925–993, driver log 924): 69 mutations, 68 against `introduction-tests-03/` and one
+      against `enrollment-tests-06/`. 61 failed a test.
+    - They cover:
+      - recovery and its order;
+      - authenticity, the confirmation's bound and its boundary;
+      - every binding;
+      - the failure limit and the deadline;
+      - admission, delegation and its claim;
+      - the identities at the pending stage;
+      - the pending answer's version and deadline;
+      - the quota and its window;
+      - a consumed row's request;
+      - conflicts;
+      - every recheck at approval;
+      - the decision's state, version and digest;
+      - rejection;
+      - the policy version, revoked members and unchanged delegations;
+      - withdrawal by members and its quota;
+      - the queries' digest, key, deadline and challenges;
+      - expiry, its boundary and the listing;
+      - the purge and its boundary;
+      - revocation;
+      - first bootstrap's capacity;
+      - two schema checks;
+      - the sorted field check.
+    - Eight survived. Seven lacked a test:
+      - i11, the request's issuer bound to the transcript's Core key while Core's history holds both;
+      - i15, a transcript in `ca` mode with a request in `pin` mode;
+      - i24, a second failure extending the deadline;
+      - i34, the quota's window, whose last check in `-03` passed on an expired introduction;
+      - i37, an approval without authenticity;
+      - i56, the owner's listing of a waiting attempt past its deadline;
+      - e03, a query for a session without a request.
+
+      `introduction-tests-04/` adds a test for each. The eighth, i51, removes the state filter of
+      `closeIntroduction`; every caller checks the state in the same transaction first, so it cannot change an
+      outcome.
+    - `mutations-24/` (logs 997–1003, driver log 996): the seven against `introduction-tests-04/`. All failed a test.
+  - Regression before the M3d5a commits (`regression-m3d5a/run.sh`, logs 1004–1034, driver log 1035), on the sources
+    whose digests `notes/m3d5a-committed-sources.sha256` records, the same the mutations ran on:
+    - lint, clean;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS with the expected case-list digest (`harness-16/`);
+    - rebuilt on the final source, each without warnings, and passing: `introduction-tests-04/` (51 tests),
+      `enrollment-tests-06/` (29), `enrollment-client-tests-07/` (40), `enrollment-routes-tests-02/` (14),
+      `ledger-tests-04/` (41), `router-tests-03/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33),
+      `tls-tests-02/` (6), `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-07/` (35);
+    - `core-invitations-tests-06/` failed one test (log 1016). Its schema 9 backfill test revoked a member in a
+      database it had left at schema 8, and a revocation now also invalidates the member's introductions, which only
+      schema 10 records. The test also expected schema 9 to be the newest. Production opens the ledger only after
+      every migration. `core-invitations-tests-07/` revokes after the migration and expects schema 10. It passes its
+      20 tests (logs 1036–1037);
+    - `Package.resolved` had the same digest before and after.
+- **Requirements:** TRUST-01, TRUST-05, ADD1-05, ADD1-06 (each in part: introductions and the owner's pending
+  decisions in Core's ledger, without their routes, the owner's commands, the clients, local approval or the Apple
+  adapters). Scenario F-02 in part, at the ledger.
