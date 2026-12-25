@@ -109,10 +109,12 @@ extension CoreLedger {
 
     /// Expires incremental history older than the retention period: decision records and every record an item's
     /// later record (also expired) supersedes. Each item's latest record stays, so cuts from the horizon on remain
-    /// complete; cursors before it recover from a snapshot. Returns the records removed.
+    /// complete; cursors before it recover from a snapshot. Returns the records removed. While a restore holds the
+    /// ledger, its history is evidence for the review and nothing expires: it throws ``CoreLedgerError/recoveryHeld``.
     @discardableResult
     public func compact(nowMilliseconds now: Int64) throws -> Int {
         try storage.ledgerWrite { session, _ in
+            try requireNotHeld(session)
             let identity = try identity(session)
             guard
                 let horizon = try session.query(
