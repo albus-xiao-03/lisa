@@ -1,12 +1,13 @@
 // `lisa core`: Lisa Core's status, its enrolled devices and their revocation, and the single-use invitations devices
-// enroll with (R2 plan §5.1, §4.5, §4.2). Core mode only.
+// enroll with (R2 plan §5.1, §4.5, §4.2). The introductions that members make, the owner's decisions on them and the
+// delegation to introduce are in CoreIntroductionCommand.swift (§4.3, §4.4). Core mode only.
 //
-// Privilege paths. While no host runs, `status`, `devices` and `invitations` hold the data directory's lock and read
-// the database through a connection that cannot write, and `revoke`, `invite` and `cancel-invitation` open the host as
-// every changing command does. While `lisa serve` runs, every subcommand asks that host over its loopback owner
-// listener with the credential of its run, and first verifies the serving process, the data directory's volume, the
-// listener's generation and the dataset. An invitation's owner text is printed once, to standard output, and nowhere
-// else.
+// Privilege paths. While no host runs, `status`, `devices`, `invitations` and `introductions` hold the data
+// directory's lock and read the database through a connection that cannot write, and the other subcommands open the
+// host as every changing command does. While `lisa serve` runs, every subcommand asks that host over its loopback
+// owner listener with the credential of its run, and first verifies the serving process, the data directory's volume,
+// the listener's generation and the dataset. An invitation's owner text is printed once, to standard output, and
+// nowhere else.
 
 import ArgumentParser
 import Foundation
@@ -20,6 +21,7 @@ struct CoreCommand: AsyncParsableCommand {
         commandName: "core", abstract: "Inspect Lisa Core, invite devices and revoke them (Core mode only).",
         subcommands: [
             Status.self, Devices.self, Revoke.self, Invite.self, Invitations.self, CancelInvitation.self,
+            Introductions.self, ApproveIntroduction.self, RejectIntroduction.self, Delegate.self,
         ], defaultSubcommand: Status.self)
 
     struct Status: AsyncParsableCommand {
@@ -407,7 +409,7 @@ struct CoreAdminClient {
         return cancellation
     }
 
-    private func call<Document: Decodable>(
+    func call<Document: Decodable>(
         _ method: HTTPMethod, _ path: String, body: Data? = nil, returning type: Document.Type
     ) async throws -> Document {
         var headers: [String: String] = [:]
@@ -441,7 +443,7 @@ struct CoreAdminClient {
         }
     }
 
-    private func check(dataset: String) throws {
+    func check(dataset: String) throws {
         if let expected, dataset != expected.dataset {
             Output.error("the running host answered about another Core dataset, so the answer was not used")
             throw LisaExit.dataDirectoryInUse
@@ -466,6 +468,12 @@ enum CoreText {
                     : "never seen since enrolling: \(count) active device\(count == 1 ? "" : "s"); "
                         + "review with `lisa core devices`, and revoke any that is not yours"
             },
+            status.waitingIntroductions.flatMap { count in
+                count == 0
+                    ? nil
+                    : "waiting for your approval: \(count) introduced device\(count == 1 ? "" : "s"); "
+                        + "review with `lisa core introductions`"
+            },
             "operations: \(status.decidedOperations) decided, \(status.waitingOperations) waiting; "
                 + "security events: \(status.securityEvents)",
             "admission: \(status.admissionOpen ? "open" : "closed"); coverage: "
@@ -480,12 +488,15 @@ enum CoreText {
             if let revokedAt = device.revokedAt { return head + "revoked from position \(revokedAt))" }
             let enrolled = device.enrolledAt.map { " at \(APIDates.string(from: $0))" } ?? ""
             let unseen = device.firstSeenAt != nil ? "" : "; never seen since it enrolled" + enrolled
+            let delegated =
+                device.capabilities.contains(CoreDelegationDTO.capability)
+                ? "; introduces devices without your approval" : ""
             guard let checkpoint = device.checkpoint else {
-                return head + "active), no checkpoint reported yet" + unseen
+                return head + "active), no checkpoint reported yet" + unseen + delegated
             }
             let reported = device.checkpointReportedAt.map { ", reported \(APIDates.string(from: $0))" } ?? ""
             return head + "active), installed through \(checkpoint) of \(list.position) "
-                + "(\(max(0, list.position - checkpoint)) behind)\(reported)" + unseen
+                + "(\(max(0, list.position - checkpoint)) behind)\(reported)" + unseen + delegated
         }.joined(separator: "\n")
     }
 
