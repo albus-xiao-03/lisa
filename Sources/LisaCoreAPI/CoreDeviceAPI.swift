@@ -81,10 +81,12 @@ public struct CoreDeviceAPI: Sendable {
     }
 
     /// Answers one request. `clientLeaf` is the TLS client certificate its connection presented, if any. Every
-    /// failure is a typed error response.
+    /// failure is a typed error response. While a restore holds Core for review, every route is refused as
+    /// temporarily unavailable before anything of the request is read.
     public func handle(_ request: APIRequest, clientLeaf: APIClientLeaf?) -> APIResponse {
         let now = clock()
         do {
+            if try ledger.isHeld() { throw CoreLedgerError.recoveryHeld }
             // A candidate is not a member yet: its routes are answered without member authentication.
             if let route = EnrollmentRoute(request.path) {
                 return try answer(route, request, clientLeaf: clientLeaf, now: now)
