@@ -44,11 +44,12 @@ enum TransportStatements {
         return (try reader.string("kind", maximumBytes: 64), reader)
     }
 
-    /// Requires that a tagged document has exactly `fields` besides `kind`.
+    /// Requires that a tagged document has exactly `fields` besides `kind`. The fields are checked in sorted order, so
+    /// a document that both lacks a field and carries a foreign one is always refused with the same code.
     static func exactly(_ fields: Set<String>, _ reader: FieldReader, among optional: Set<String>, at message: String)
         throws
     {
-        for field in optional where reader.has(field) != fields.contains(field) {
+        for field in optional.sorted() where reader.has(field) != fields.contains(field) {
             throw ProtocolError(
                 fields.contains(field) ? .missingField : .unknownField, at: "\(message).\(field)",
                 "not a field of this kind")
