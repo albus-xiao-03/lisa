@@ -1318,7 +1318,7 @@ A Core database that a restore installs from a verified backup comes back held f
     an interrupted restore can resume. Another source or epoch under the same identifier is refused.
   - The hold needs no signing key and signs nothing.
 - **Held.** Core is held while any scope of any restore is unreleased; the status shows the newest restore that
-  still holds one. While Core is held:
+  still holds one, the one the database recorded last (since M3e3a). While Core is held:
   - Nothing takes a position or is published. Each of these refuses with `CoreLedgerError.recoveryHeld`, checked in
     its own transaction:
     - reserving a position: a revocation, a signer rotation, a new epoch, or deciding an operation that the release
@@ -1345,7 +1345,8 @@ A Core database that a restore installs from a verified backup comes back held f
   released. It answers `unauthenticated` (401) with "a restore of Core retired this device credential". How a device
   is reauthorized is for the review and the recovery routes (M3e3, M3e5).
 - **Not yet.**
-  - M3e3: confirming the reserved epoch, and the review that releases scopes.
+  - M3e3: the review that releases scopes and confirms the reserved epoch, in the ledger (M3e3a, below) and in the
+    owner's commands (M3e3b).
   - M3e4: the evidence journal.
   - M3e5: devices' recovery routes.
   - M3e6: re-anchoring.
@@ -1435,9 +1436,162 @@ rule below was chosen.
   - The hold is read once, when the host opens. A host stays in evidence-only mode even once a review releases the
     hold, and the next start opens normally.
 - **Not yet.**
-  - M3e3: the review that releases scopes, confirms the reserved epoch and reopens admission. A host must then start
-    again to leave evidence-only mode.
+  - M3e3: the review that releases scopes, confirms the reserved epoch and reopens admission, in the ledger (M3e3a,
+    below) and in the owner's commands (M3e3b). A host must then start again to leave evidence-only mode.
   - M3e4–M3e6: as above.
+
+### The review that releases a restore (M3e3a)
+
+The restored Core's review keeps an inventory of the dataset's other copies, fences each copy in its own ledger,
+imports the copies' tails, and releases the restore once the chain of fences is complete (plan §6 and §8 item 5).
+`LedgerReview.swift`, `CoreFence.swift` and `CoreTailImport.swift` in `LisaCoreLedger` implement it in the ledger; the
+owner's commands come in M3e3b. R2-DEC-29 records why each rule below was chosen.
+
+- **Records.** Schema 12 adds two tables and four columns:
+  - `ledger_restore_copies`, one row per copy in a restore's inventory. It holds:
+    - the copy's 16-byte identifier, its restore and the owner's name for it;
+    - the fresh 32-byte challenge that its statement must answer, and when the copy was added;
+    - its state: `open`, `attested` or `fenced`;
+    - the owner's attestation and when it was made;
+    - for a fenced copy: its statement's digest, its tail's head, the tail's relation to the restored history
+      (`extends` or `prefix`) and when it settled.
+  - `ledger_fences`, one row per fence recorded in this copy's own ledger. It holds:
+    - the restore and copy entry it answers, and the challenge;
+    - the position and the time of the fence;
+    - once a restore of this database consumed it, when and which restore.
+  - On `ledger_restores`: `inventory_confirmed_ms`, `delivery_settled_ms` and `delivery_settlement` (`cancel_open` or
+    `resume_open`).
+  - On `ledger_identity`: `installed_restore`, the restore that installed this database. A restore records itself
+    there. A database restored before schema 12 names the restore it recorded last.
+- **Order.** Restores run on machines whose clocks need not agree, so the ledger orders them as the database recorded
+  them, never by their times. A restore records itself after every restore its backup carried, and an installed tail
+  records the restored database's restores after its own. The newest restore is the one recorded last: the status
+  shows it, the review's listing starts with it, and an owner's step that names no restore acts on the newest that
+  still holds the ledger.
+- **The inventory** belongs to a restore that still holds the ledger. Its steps record no security event, and each
+  refuses once the restore is released, saying that its review is closed.
+  - **Adding a copy** gives it a fresh identifier and challenge, and returns its request.
+    - A name is 1–64 bytes of UTF-8 without control characters or line breaks.
+    - A name is unique within the inventory under Unicode canonical equivalence.
+    - An inventory names at most 16 copies.
+    - Adding a copy withdraws the owner's confirmation of the inventory and the settlement of its deliveries; both
+      are given again with the copy in view.
+  - **Redrawing.** The request of a copy not yet settled can be drawn again, and it is the same request.
+  - **An attestation** is 1–1024 bytes on one line. It records the owner's word that the copy is stopped and cannot
+    start, replaces an earlier one, and settles nothing.
+  - **Confirming** the inventory complete needs at least one copy. Confirming again keeps the first time.
+  - **Settling** the deliveries and reminders records `cancel_open` or `resume_open`, and runs what the settlement
+    does in the same transaction. M3e3b applies it to R1's outbox and reminders.
+- **The request** is owner text `lisa-fence:1:<object>:<checksum>`, formed as the other owner texts are ("Owner
+  texts and pairing"). Its object has exactly these fields:
+  - `v`, which is 1;
+  - `dataset`, `restore`, `copy` and `name`;
+  - `challenge`: 32 bytes in base64url;
+  - `source_epoch`, `source_position` and `manifest_digest`: the restore's cut;
+  - `anchor_key_id`: the first signing key of the restored history, which every copy of the history holds.
+- **The fence** is recorded at the copy, while no host runs it, in one transaction of the copy's ledger.
+  - It refuses:
+    - a request for another dataset;
+    - the copy that the request's restore installed, which is the copy under review;
+    - a copy whose ledger does not hold the anchor key, since it does not share the history;
+    - a signing key that is not the copy's current one, with `signerUnavailable`.
+  - It records the fence at the copy's head, with the copy's epoch and roster version there, and the security event
+    `copy_fenced`.
+  - The same request again returns the fence. The same copy entry with another challenge is refused.
+  - A request of another restore fences the copy again, at the same head.
+  - A fence whose copy's head moved is corruption.
+- **Fenced.** A database that records a fence no restore consumed never writes again.
+  - `CoreLedger.open` refuses it with `CoreLedgerError.fenced`, naming the position and the restore.
+  - So does every step that would take a position or publish a roster or a recovery head, also in a ledger opened
+    before the fence, and every step of a review.
+  - It can still be read, backed up, and fenced for another restore.
+  - A restore of a fenced database consumes its fences, naming the restore: the restored copy is the one under
+    review, not the fenced one.
+- **The statement.** The fenced copy writes its tail, a Core backup of the fenced database signed with the copy's
+  current key, and the statement beside it.
+  - The file is `<tail database>.fence.json`, owner-only and written once.
+  - It holds a signed `core_fence_statement` of format `lisa-core-fence-1`, under the purpose
+    `lisa-core-fence-statement-v1`.
+  - The statement echoes the request without the name. It adds the copy's `epoch`, `position` and `roster_version`
+    at the fence, `fenced_ms`, `tail_digest` (the digest of the tail's manifest body) and `key_id`, its signer.
+  - The restored Core records its digest: SHA-256 over the domain-separated canonical body, with the purpose label
+    `lisa-core-fence-statement-digest-v1`.
+  - A statement file is read only if it is a regular file of at most 16 KiB, named after a valid name of a tail
+    database.
+- **Verifying a tail** is done against the restored database, which must not be fenced.
+  - The statement must settle a copy. It must name the restored ledger's dataset; a restore that holds the ledger and
+    whose inventory names the copy; a copy not yet settled; the copy's challenge; the restore's cut; and the first key
+    of the restored history as its anchor.
+  - The tail must verify as a backup from that anchor. The statement must be signed by the tail's signer and describe
+    the tail: its manifest's digest, dataset, epoch, position and roster version.
+  - The tail must record the statement's fence, not consumed, at its head.
+  - The two histories are compared. They must share the dataset, and the shorter history's epochs and signing keys
+    must begin the longer one's, each key closed where the shorter history closed it. The decisions and rosters
+    through the shorter history's head and roster version must be identical. Then:
+    - a tail that holds the restored history, also exactly, extends it;
+    - a tail that the restored history holds strictly is a prefix;
+    - any other tail competes with the restored history. The import is refused, the security event
+      `recovery_tail_forked` is recorded, and the restore keeps holding.
+  - Verifying writes nothing else to the restored database.
+- **Installing an extending tail.** The tail's database is copied as a restore copies a backup. The copy is held in
+  one transaction of its own, which checks the statement, the fence and the relation again against the restored
+  database.
+  - It carries over the restored database's restores, coverage, inventories and fences:
+    - a released scope stays released;
+    - the later of two verified positions stands;
+    - of two entries for one copy, the more settled stands, and the restored database's when both are equally
+      settled;
+    - a consumed fence stays consumed;
+    - an inventory that both databases record keeps the owner's confirmation only if it names exactly the copies that
+      the confirming side named.
+  - It carries over the restored database's security events, from the earliest event, in the log's order, of a
+    restore that the tail does not record. When the tail records them all, it starts at the installing restore's
+    event. The log is kept at 10,000 events.
+  - It then:
+    - records the restored database's installing restore as its own;
+    - closes the copy for review as a restore does, which consumes the tail's fences;
+    - extends the held scopes of the statement's restore to the tail's head;
+    - withdraws the delivery settlement of every restore that still holds;
+    - settles the copy, and records `recovery_tail_installed` with the statement's and the tail's digests.
+  - Holding the same copy again returns its review. When the copy's connection closes, no log or shared memory may
+    remain beside it.
+  - The host then installs the held copy in place of the restored database (M3e3b).
+- **Settling a prefix.** A prefix tail settles its copy in the restored database, and nothing is installed.
+  - First the tail's file is checked against its manifest again, and the statement, the fence and the relation are
+    checked again.
+  - Coverage stays as it was, and the security event `recovery_tail_settled` is recorded.
+  - Settling again returns the review.
+- **Release.** A restore that still holds is released only on a complete fenced chain:
+  - the owner confirmed the inventory, and it names at least one copy;
+  - every copy is fenced, and its tail imported;
+  - the owner settled the restore's deliveries and reminders.
+
+  The refusal lists what is outstanding. A release records, on every scope the restore still holds, when and on what
+  basis: `complete fenced chain: all N copies of the confirmed inventory fenced and their tails imported, the history
+  holding them through position P; deliveries settled as S`. It also records the security event `recovery_released`
+  with the restore's manifest digest.
+- **Confirmation.** Once no restore holds the ledger, the same transaction confirms the epoch that the installing
+  restore reserved:
+  - coverage becomes complete;
+  - the epoch starts at a newly reserved position, and every earlier epoch not superseded before is its ancestor;
+  - the current roster is republished in it;
+  - a recovery head signed with Core's current key names the empty replay manifest: SHA-256 under
+    `lisa-replay-manifest-v1` over the canonical object
+    `{"dataset", "entries": [], "epoch", "format": "lisa-replay-manifest-1"}`;
+  - the security event `recovery_epoch_confirmed` is recorded.
+
+  A last release whose confirmation needs a key the caller does not hold refuses with `signerUnavailable` and changes
+  nothing. The other restores' reserved epochs are never confirmed.
+- **Admission** stays closed after the release. The owner opens it only once no restore holds the ledger and coverage
+  is complete, and may close it at any time. Each change records `admission_opened` or `admission_closed`.
+- **Not yet.**
+  - M3e3b:
+    - the owner's commands: `lisa core recovery`, `lisa core fence` and `lisa core admission`;
+    - the staged install with its record;
+    - the settlement applied to R1's outbox and reminders;
+    - the host's refusal of a fenced copy, with guidance.
+  - M3e5: identity review and devices' recovery routes. Credentials a restore retired stay retired.
+  - M3e4 and M3e6: as above.
 
 ## Verification
 
