@@ -17,7 +17,7 @@ struct APIConnection {
         inbound: NIOAsyncChannelInboundStream<HTTPServerRequestPart>,
         outbound: NIOAsyncChannelOutboundWriter<HTTPServerResponsePart>
     ) async throws {
-        var assembler = RequestAssembler(maxBodyBytes: limits.maxBodyBytes, maxDiscardBytes: limits.maxDiscardBytes)
+        var assembler = RequestAssembler(limits: limits)
         var parts = inbound.makeAsyncIterator()
         var peer = peer
         var clientLeaf = clientLeaf
