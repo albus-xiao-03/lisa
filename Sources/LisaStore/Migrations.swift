@@ -18,7 +18,7 @@ public struct Migration: Hashable, Sendable {
 /// Lisa's migrations, oldest first.
 public enum Migrations {
     public static let all: [Migration] = [
-        version1, version2, version3, version4, version5, version6, version7, version8, version9,
+        version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
     ]
 
     /// The newest schema version this build understands.
@@ -404,5 +404,52 @@ public enum Migrations {
                 SELECT MIN(reported_ms) FROM ledger_checkpoints
                 WHERE ledger_checkpoints.installation = ledger_member_credentials.installation)
             """,
+        ])
+
+    /// Introduction redemption (R2 plan §4.3, §4.4): one row per introduction attempt, named by its presenter and
+    /// pairing session. A row appears at the first submission of an authentic introduction, or at its presenter's
+    /// withdrawal. While the attempt waits for the owner it holds the exact request (public keys, signatures and the
+    /// pairing transcript, no bearer secret), Core's signed pending answer and the end of the submitting connection's
+    /// certificate, all dropped when the attempt ends; once consumed, the device's identities and the signed result,
+    /// which a purge later drops.
+    static let version10 = Migration(
+        version: 10, summary: "R2 introductions and pending owner decisions",
+        statements: [
+            """
+            CREATE TABLE ledger_introductions (
+                presenter BLOB NOT NULL CHECK (length(presenter) = 16),
+                session BLOB NOT NULL CHECK (length(session) = 16),
+                state TEXT NOT NULL CHECK (state IN ('open', 'pending', 'consumed', 'rejected', 'cancelled', 'expired',
+                    'invalidated')),
+                failures INTEGER NOT NULL CHECK (failures >= 0),
+                deadline_ms INTEGER NOT NULL,
+                delegated INTEGER NOT NULL CHECK (delegated IN (0, 1)),
+                created_ms INTEGER NOT NULL,
+                closed_ms INTEGER,
+                name TEXT,
+                class TEXT,
+                request_digest BLOB CHECK (request_digest IS NULL OR length(request_digest) = 32),
+                candidate_key BLOB,
+                request BLOB,
+                pending BLOB,
+                leaf_not_after_ms INTEGER,
+                installation BLOB,
+                device BLOB,
+                incarnation BLOB,
+                result BLOB,
+                consumed_ms INTEGER,
+                PRIMARY KEY (presenter, session),
+                CHECK ((state IN ('open', 'pending')) = (closed_ms IS NULL)),
+                CHECK ((state = 'pending') = (request IS NOT NULL)),
+                CHECK ((state = 'pending') = (pending IS NOT NULL)),
+                CHECK ((state = 'pending') = (leaf_not_after_ms IS NOT NULL)),
+                CHECK ((state = 'consumed') = (consumed_ms IS NOT NULL)),
+                CHECK (state NOT IN ('pending', 'consumed') OR request_digest IS NOT NULL),
+                CHECK (state <> 'open' OR request_digest IS NULL),
+                CHECK ((request_digest IS NULL) = (candidate_key IS NULL)),
+                CHECK (result IS NULL OR state = 'consumed')
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_introductions_session ON ledger_introductions (session)",
         ])
 }
