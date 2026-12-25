@@ -1,8 +1,9 @@
 // A device's link to Core over Core's `/v2` member API (R2 plan §3.3, §5.1, R2-DEC-15): the engine's `CoreLink` port
-// as authenticated requests through an `APITransport`. The transport provides TLS: it presents this device's client
-// certificate and accepts only a server key the roster pins. The link adds the bearer credential, encodes the
-// transport documents and checks each answer's status, type, size and shape. The engine then verifies the signed
-// statements an answer carries; the link never interprets or alters them.
+// as authenticated requests through an `APITransport`, and a member's withdrawal of an introduction it signed (§4.4,
+// R2-DEC-25). The transport provides TLS: it presents this device's client certificate and accepts only a server key
+// the roster pins. The link adds the bearer credential, encodes the transport documents and checks each answer's
+// status, type, size and shape. The engine then verifies the signed statements an answer carries; the link never
+// interprets or alters them.
 
 import Foundation
 import LisaAPIContract
@@ -131,6 +132,16 @@ public struct HTTPCoreLink: CoreLink {
         let report = try CheckpointReport(scope: scope, epoch: epoch, position: LogPosition(installed.cursor))
         _ = try await send(.post, "/v2/checkpoints", body: report.canonicalBytes, expecting: 204)
         return true
+    }
+
+    /// Withdraws the introduction this device signed for the pairing `session`, and returns the attempt's state
+    /// afterwards. An attempt that is open or waits for the owner is cancelled; one Core does not hold yet is recorded
+    /// as cancelled, so that Core refuses the introduction if it arrives later. A consumed attempt stays committed: the
+    /// device is enrolled, and only the owner's revocation removes it.
+    public func withdrawIntroduction(_ session: PairingSessionID) async throws -> EnrollmentStatusDocument {
+        let withdrawal = IntroductionWithdrawal(session: session)
+        let response = try await send(.post, "/v2/introductions/withdraw", body: withdrawal.canonicalBytes)
+        return try decode(EnrollmentStatusDocument.self, response, limits: limits.controlJSON)
     }
 
     // MARK: Requests and answers
