@@ -24,19 +24,25 @@ public final class SQLiteStoreMaintenance: StoreMaintenance {
         guard result == "ok" else { throw StoreError.corrupt(result ?? "no result") }
     }
 
+    /// The number of records in each collection, by collection name.
+    public func recordCounts() throws -> [String: Int] {
+        try database.perform { session in
+            var counts: [String: Int] = [:]
+            for name in CollectionRegistry.collectionNames.sorted() {
+                counts[name] = Int(try session.query("SELECT COUNT(*) FROM \(name)").first?.first?.integer ?? 0)
+            }
+            return counts
+        }
+    }
+
     public func backup(to directory: URL, now: Date, applicationVersion: String) throws -> BackupManifest {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let stamp = Int64((now.timeIntervalSince1970 * 1000).rounded())
         let file = directory.appendingPathComponent("lisa-backup-\(stamp).sqlite")
         try database.backup(to: file.path)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-        var counts: [String: Int] = [:]
+        let counts = try recordCounts()
         let version = try schemaVersion
-        try database.perform { session in
-            for name in CollectionRegistry.collectionNames.sorted() {
-                counts[name] = Int(try session.query("SELECT COUNT(*) FROM \(name)").first?.first?.integer ?? 0)
-            }
-        }
         let manifest = BackupManifest(
             format: SQLiteStoreMaintenance.backupFormat, schemaVersion: version, createdAt: now,
             applicationVersion: applicationVersion, recordCounts: counts)
