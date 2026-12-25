@@ -35,15 +35,18 @@ public struct CoreLedgerSettings: Hashable, Sendable {
     /// The latest a candidate's TLS leaf may expire, measured from Core's clock at enrollment: the plan's proposed
     /// 180-day leaf lifetime and one day for device clocks that run ahead.
     public var maximumLeafLifetimeMilliseconds: Int64
-    /// Failed attempts after which an invitation is invalidated (plan §4.4: five).
+    /// Failed attempts after which an invitation or an introduction is invalidated (plan §4.4: five).
     public var maximumEnrollmentFailures: Int
+    /// Introduction attempts Core records for one presenter within an introduction's ten-minute lifetime; more are
+    /// refused until earlier ones age (plan §4.4: rate-limit).
+    public var maximumIntroductionsPerPresenter: Int
 
     public init(
         limits: ProtocolLimits = .standard, retentionMilliseconds: Int64? = nil, maximumWaiting: Int = 10_000,
         releasePerTransaction: Int = 16, scope: String = "all", invitationLifetimeMilliseconds: Int64 = 600_000,
         enrollmentResultRetentionMilliseconds: Int64 = 7 * 86_400_000,
         queryChallengeLifetimeMilliseconds: Int64 = 120_000, maximumLeafLifetimeMilliseconds: Int64 = 181 * 86_400_000,
-        maximumEnrollmentFailures: Int = 5
+        maximumEnrollmentFailures: Int = 5, maximumIntroductionsPerPresenter: Int = 8
     ) {
         self.limits = limits
         self.retentionMilliseconds = retentionMilliseconds ?? Int64(limits.incrementalHistoryDays) * 86_400_000
@@ -55,6 +58,7 @@ public struct CoreLedgerSettings: Hashable, Sendable {
         self.queryChallengeLifetimeMilliseconds = queryChallengeLifetimeMilliseconds
         self.maximumLeafLifetimeMilliseconds = maximumLeafLifetimeMilliseconds
         self.maximumEnrollmentFailures = maximumEnrollmentFailures
+        self.maximumIntroductionsPerPresenter = maximumIntroductionsPerPresenter
     }
 }
 
