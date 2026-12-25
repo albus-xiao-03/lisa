@@ -1107,8 +1107,9 @@ parses no X.509 (P-08). R2-DEC-23 records why each rule below was chosen, R2-DEC
   introduction, exactly one is recorded; identical requests all receive the one answer. An approval racing a
   revocation, a cancellation or a rejection, and a delegated request racing a withdrawal or a revocation, leave one
   consistent outcome.
-- **Not yet.** The clients (M3d5c); invalidating open and waiting attempts when a backup is restored (M3e). An
-  approval already refuses an introduction from an earlier epoch.
+- **Restores.** Holding a restored backup closes the attempts that are open or wait for the owner as `invalidated`,
+  and drops their requests and pending answers (M3e2a; see "Restores held for review"). An approval already refuses
+  an introduction from an earlier epoch. The clients are M3d5c's (see "Introduction clients").
 
 ### Introduction routes and administration (M3d5b)
 
@@ -1151,8 +1152,8 @@ listener (plan §4.3, §4.4, §5.1). R2-DEC-24 records why each rule below was c
   and `lisa core status` names it when it is above zero. While no host runs, `lisa core status` and
   `lisa core introductions` read it through the read-only inspection, which writes nothing, so an attempt past its
   deadline reads as expired before a sweep records it.
-- **Not yet.** The candidate and presenter clients, and these routes over TLS end to end (M3d5c). Device names that
-  the legacy converter carries into the roster must keep to one line as well (M3f).
+- **Not yet.** Device names that the legacy converter carries into the roster must keep to one line as well (M3f).
+  The candidate and presenter clients, and these routes over TLS end to end, followed in M3d5c.
 
 ### Introduction clients (M3d5c)
 
@@ -1278,6 +1279,78 @@ A Core backup (plan §6) is one consistent copy of Core's database and a manifes
     must be the stated version and digest, in the stated epoch, signed by the manifest's signer.
 - **Not yet.** Restoring a Core backup, the off-volume evidence journal and the fence of a running copy (M3e2–M3e6).
 
+### Restores held for review (M3e2a)
+
+A Core database that a restore installs from a verified backup comes back held for review (plan §6).
+`CoreLedger.holdRestored` in `LisaCoreLedger` holds it. `lisa core restore`, which installs a backup offline and then
+holds it, follows in M3e2b. R2-DEC-27 records why each rule below was chosen.
+
+- **Records.** Schema 11 adds two tables and a column:
+  - `ledger_restores`, one row per restore. It holds:
+    - the restore's 16-byte identifier;
+    - the digest of the manifest it verified: SHA-256 over the manifest's canonical body, with the purpose label
+      `lisa-core-backup-manifest-digest-v1`;
+    - the backup's cut: its epoch, confirmed recovery head, position, roster version and roster digest, and when it
+      was taken;
+    - the key IDs of the manifest's signer and of the anchor that vouched for it;
+    - the fresh recovery epoch the restore reserved, which no other restore may name;
+    - when the restore held the ledger.
+  - `ledger_coverage`, three rows per restore, one for each scope of plan §6: `identity` (identity and revocation),
+    `content` (content and deletion) and `submission` (submission and assignment history). Each records the last
+    position verified for the scope, which is the cut's head at first. Once a review releases the scope, it also
+    records when and on what basis; it holds both or neither;
+  - `retired_ms` on member credentials: when a restore retired the credential.
+- **The hold** is one transaction. It refuses at the first difference below, and otherwise makes every change below:
+  - The database must hold exactly the backup's cut: its dataset, epoch, confirmed recovery head, position, roster
+    version and current roster's digest, with the manifest's signer as Core's current signing key. The refusal names
+    the first part that differs.
+  - The reserved epoch must be unknown to the ledger: neither an epoch of its history nor one another restore
+    reserved.
+  - It records the restore and holds its three scopes.
+  - It closes admission and marks coverage incomplete.
+  - It retires every member credential.
+  - It closes, as `invalidated`, the open invitations and the introductions that are open or wait for the owner. It
+    drops their token hashes, bootstrap challenges, requests and pending answers.
+  - It drops every stored enrollment and introduction result, which would answer a retry with a retired credential.
+  - It records the security event `backup_restored` with the manifest's digest.
+  - Holding the same restore again, with the same source and reserved epoch, changes nothing and returns the hold, so
+    an interrupted restore can resume. Another source or epoch under the same identifier is refused.
+  - The hold needs no signing key and signs nothing.
+- **Held.** Core is held while any scope of any restore is unreleased; the status shows the newest restore that
+  still holds one. While Core is held:
+  - Nothing takes a position or is published. Each of these refuses with `CoreLedgerError.recoveryHeld`, checked in
+    its own transaction:
+    - reserving a position: a revocation, a signer rotation, a new epoch, or deciding an operation that the release
+      pass takes up because its dependencies were decided;
+    - publishing a roster, which also refuses admitting a member and changing the descriptor or a delegation;
+    - storing a recovery head;
+    - compaction.
+
+    A member's submission, Core's own writes and the removal of a preference refuse earlier, because admission is
+    closed.
+  - No member authenticates.
+  - Every route of Core's `/v2` API answers `temporarily_unavailable` (503, `Retry-After: 5`) with the detail "Core
+    is held for review after a restore", before anything of the request is read. This covers the member and the
+    enrollment routes alike. These refusals are expected, so they are logged at debug level, not as warnings.
+  - The owner's administration still answers its reads:
+    - A revocation or a delegation answers 409 `conflict`, naming the hold. An invitation is refused because admission
+      is closed.
+    - `GET /admin/core/status` carries `recovery`, absent when nothing holds Core. Its fields are `restore`,
+      `manifestDigest`, `sourceEpoch`, `sourcePosition`, `sourceRosterVersion`, `sourceCreatedAt`, `signerKeyID`,
+      `anchorKeyID`, `reservedEpoch`, `restoredAt` and `heldScopes`, in scope order.
+    - `lisa core status` adds a line naming the restore, when the backup was taken, its position, the held scopes
+      and the reserved epoch.
+- **Retired credentials.** A credential that a restore retired never authenticates again, even once every scope is
+  released. It answers `unauthenticated` (401) with "a restore of Core retired this device credential". How a device
+  is reauthorized is for the review and the recovery routes (M3e3, M3e5).
+- **Not yet.**
+  - M3e2b: installing and holding a backup (`lisa core restore`), and the host's held mode. The host's held mode opens
+    a held ledger without publishing or ordinary cycle work. Until then nothing in production holds a ledger.
+  - M3e3: confirming the reserved epoch, and the review that releases scopes.
+  - M3e4: the evidence journal.
+  - M3e5: devices' recovery routes.
+  - M3e6: re-anchoring.
+
 ## Verification
 
 - **M2.**
@@ -1360,6 +1433,23 @@ A Core backup (plan §6) is one consistent copy of Core's database and a manifes
       refusals, the status line, and delegation, with a presenter whose installation ID begins with `-`; and,
       offline, introductions that waited past their expiry, which read as expired, with no review or commands, and
       which the status does not count;
+  - 34 tests of the candidate's and the presenter's introduction clients (M3d5c):
+    - in process, against Core's production device and owner APIs, through transports that inject faults and record
+      every request;
+    - over loopback TLS against a host in Core mode, with curl presenting device certificates made by OpenSSL;
+    - against `lisa serve` running as its own process, with the owner's `lisa core` commands;
+  - 45 tests of Core backups (M3e1):
+    - backups of real Core databases and their verification from an anchor;
+    - forgeries signed by Core's own key, one for each misstated field;
+    - table digests and lineages checked against values that a Python script computed from the documented encoding;
+    - output paths that reach the data directory through symbolic links or `..`;
+    - `lisa core backup` and `lisa core verify-backup` through the `lisa` executable;
+  - 19 tests of restores held for review (M3e2a):
+    - holds of copies of real signed backups, including one that the M3e1 build wrote at schema 10, with a tampered
+      copy for each part of the cut;
+    - every gate while held, and again after a release that the tests write in SQL in place of M3e3's review;
+    - Core's device API and the owner's administration over a held ledger;
+    - `lisa core status` through the `lisa` executable;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
