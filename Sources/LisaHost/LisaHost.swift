@@ -1,5 +1,7 @@
 // The composition root (plan §5.2): lock, logging, store, adapters, services, application, runtime and router. In
-// Core mode (R2 plan §3.3) the Core ledger opens right after the store, and the services write through it.
+// Core mode (R2 plan §3.3) the Core ledger opens right after the store, and the services write through it. A Core
+// ledger that a restore holds for review opens in evidence-only mode (R2 plan §6, R2-DEC-28): no source is registered
+// or synchronized, the runtime is paused, and the v1 API answers only its health check.
 
 import Foundation
 import LisaAPI
@@ -60,6 +62,9 @@ public final class LisaHost: Sendable {
     private init(settings: HostSettings, platform: HostPlatform, lock: DataDirectoryLock) throws {
         let clock = platform.clock
         let directory = settings.dataDirectory
+        // A restore that stopped before it finished leaves the data directory between two databases: only the restore
+        // itself may continue it.
+        try Self.refuseInterruptedCoreRestore(in: directory)
         var sinks: [any LogSink] = [
             try RotatingFileSink(
                 directory: directory.appendingPathComponent("logs"), maxBytes: settings.logMaxBytes,
@@ -141,13 +146,22 @@ public final class LisaHost: Sendable {
                 opening: opening, application: application, compactionInterval: settings.runtime.maintenanceInterval,
                 clock: clock, logger: logger)
         }
-        let (jobs, notes) = try Self.jobs(
-            for: settings, adapters: adapters, services: services, store: store, raw: raw, settings: effective)
-        unavailable += notes
+        // A held Core registers no source and builds no connector: its runtime is paused until the review releases
+        // the hold and the host starts again.
+        let held = core?.hold.map(HostCore.heldNote)
+        var jobs: [SourceJob] = []
+        if let held {
+            unavailable.append(held)
+        } else {
+            let (built, notes) = try Self.jobs(
+                for: settings, adapters: adapters, services: services, store: store, raw: raw, settings: effective)
+            jobs = built
+            unavailable += notes
+        }
         let runtime = HostRuntime(
             application: application, jobs: jobs, schedule: ScheduleStore(directory: directory),
             options: settings.runtime,
-            logger: logger, steps: core.map { core in [{ await core.cycle() }] } ?? [])
+            logger: logger, steps: core.map { core in [{ await core.cycle() }] } ?? [], paused: held)
         let ownerAccess = OwnerAccess()
         let router = APIRouter(
             application: application,
@@ -265,17 +279,21 @@ public final class LisaHost: Sendable {
     }
 
     /// A transport that acts as the local owner (the Mac app's embedded mode, the CLI, the demo). In Core mode it also
-    /// reaches Core's administration.
+    /// reaches Core's administration. While a restore holds Core for review, it answers only the v1 health check of
+    /// the v1 API, as the owner listener does.
     public var ownerTransport: InProcessTransport {
         guard let core else { return InProcessTransport(router: router, origin: .trustedLocalOwner) }
         return InProcessTransport(
             router: router, origin: .trustedLocalOwner,
-            administration: { request in await core.administer(request) })
+            administration: { request in await core.administer(request) },
+            heldRefusal: core.hold == nil ? nil : HostCore.heldLegacy)
     }
 
     /// A transport that authenticates each request by its device credential, as the network server does.
     public var deviceTransport: InProcessTransport {
-        InProcessTransport(router: router, origin: .authenticateHeaders(isLoopback: true))
+        InProcessTransport(
+            router: router, origin: .authenticateHeaders(isLoopback: true),
+            heldRefusal: core?.hold == nil ? nil : HostCore.heldLegacy)
     }
 
     /// Releases the data-directory lock. The store closes when the host is released.
