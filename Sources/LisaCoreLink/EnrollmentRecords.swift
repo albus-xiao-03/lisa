@@ -1,8 +1,8 @@
-// What a device holds while it enrolls and once it is enrolled (R2 plan §4.1, §4.4): its new identity, the retry record
-// of its one attempt and the completion marker of its membership, and the ports through which the platform keeps them
-// and reaches Core. The records hold secrets. They live only in the device's protected store (on Apple platforms,
-// device-only Keychain items), never in a replica, a log, diagnostics or an export, and their descriptions name no
-// secret.
+// What a device holds while it enrolls and once it is enrolled (R2 plan §4.1, §4.3, §4.4): its new identity, the retry
+// record of its one attempt, by an owner invitation or by an introduction, and the completion marker of its membership,
+// and the ports through which the platform keeps them and reaches Core. The records hold secrets. They live only in
+// the device's protected store (on Apple platforms, device-only Keychain items), never in a replica, a log,
+// diagnostics or an export, and their descriptions name no secret.
 
 import Foundation
 import LisaAPIContract
@@ -146,11 +146,13 @@ public enum EnrollmentClosure: Hashable, Sendable {
     case committedBeforeCancellation
     /// Core admitted the request, but the membership was revoked before this device completed pairing.
     case revoked
+    /// The owner rejected the introduction at Core.
+    case rejected
 
     static let names: [String: EnrollmentClosure] = [
         "cancelled": .cancelled, "expired": .expired, "invalidated": .invalidated,
         "used_by_another_request": .usedByAnotherRequest, "purged": .purged, "unresolved": .unresolved,
-        "committed_before_cancellation": .committedBeforeCancellation, "revoked": .revoked,
+        "committed_before_cancellation": .committedBeforeCancellation, "revoked": .revoked, "rejected": .rejected,
     ]
 
     var name: String {
@@ -164,6 +166,7 @@ public enum EnrollmentClosure: Hashable, Sendable {
         case .unresolved: "unresolved"
         case .committedBeforeCancellation: "committed_before_cancellation"
         case .revoked: "revoked"
+        case .rejected: "rejected"
         }
     }
 
@@ -191,14 +194,26 @@ public enum EnrollmentClosure: Hashable, Sendable {
 /// The retry record of a device's one enrollment attempt (plan §4.4 "Prepared → possibly submitted"): the exact
 /// signed request and the credential while the attempt is open, the expected bindings and the verified TLS material
 /// it was prepared for, and, once closed, only non-secret status.
+///
+/// An attempt by an introduction keeps the same fields: its enrollment ID holds the pairing session, which is the
+/// introduction's identity; its origin, pin and Core key come from the transcript both parties approved; and its
+/// invitation expiry is the introduction's.
 public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvertible, CustomDebugStringConvertible,
     CustomReflectable
 {
     public static let messageName = "enrollment_attempt"
-    /// How long after the invitation's expiry an attempt may still recover an existing outcome.
+    /// How long after the invitation's or the introduction's expiry an attempt may still recover an existing outcome.
     public static let recoveryWindowMilliseconds: Int64 = 86_400_000
     /// The largest signed request or result a record keeps, so that every record made can be read back.
     public static let maximumMessageBytes = 65_536
+
+    /// What the attempt proves its right to enroll with.
+    public enum Kind: String, Hashable, Sendable, CaseIterable {
+        /// The owner's invitation: its token and Core's challenge. A record without a kind is one.
+        case bootstrap
+        /// A member's introduction from a pairing that both devices approved.
+        case introduction
+    }
 
     public enum Phase: String, Hashable, Sendable, CaseIterable {
         /// Prepared and stored; never sent, so Core cannot have it.
@@ -214,13 +229,16 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
     }
 
     public let phase: Phase
+    public let kind: Kind
     public let enrollmentID: EnrollmentID
     public let dataset: DatasetID
     public let origin: String
-    /// The SHA-256 pin of Core's HTTPS key that the owner text names.
+    /// The SHA-256 pin of Core's HTTPS key that the owner text names, or the transcript's first pin.
     public let leafPin: Data
-    /// The Core signing key that the owner text names: the request's issuer and the anchor of first trust.
+    /// The Core signing key that the owner text or the transcript names: the request's issuer and the anchor of first
+    /// trust.
     public let coreKey: P256PublicKey
+    /// The expiry of the invitation or of the introduction: after it, Core admits no request it does not hold yet.
     public let invitationExpiresMilliseconds: Int64
     public let installation: InstallationID
     public let name: String
@@ -242,7 +260,7 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
     public let updatedMilliseconds: Int64
 
     init(
-        phase: Phase, enrollmentID: EnrollmentID, dataset: DatasetID, origin: String, leafPin: Data,
+        phase: Phase, kind: Kind, enrollmentID: EnrollmentID, dataset: DatasetID, origin: String, leafPin: Data,
         coreKey: P256PublicKey, invitationExpiresMilliseconds: Int64, installation: InstallationID, name: String,
         deviceClass: DeviceClass, signingKey: P256PublicKey, transportKey: P256PublicKey, exportKey: P256PublicKey,
         references: KeyReferences, requestDigest: Digest256, request: Data?, credential: Data?, result: Data?,
@@ -272,8 +290,22 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
             else {
                 throw ProtocolError(.bindingMismatch, at: Self.messageName, "the request does not match the record")
             }
+            switch (kind, body.proof) {
+            case (.bootstrap, .bootstrap):
+                break
+            case (.introduction, .introduction(let introduction, let transcript, _, _)):
+                guard transcript.session.bytes == enrollmentID.bytes,
+                    introduction.body.expiresMilliseconds == invitationExpiresMilliseconds
+                else {
+                    throw ProtocolError(
+                        .bindingMismatch, at: Self.messageName, "the introduction does not match the record")
+                }
+            default:
+                throw ProtocolError(.bindingMismatch, at: Self.messageName, "the request proves another kind")
+            }
         }
         self.phase = phase
+        self.kind = kind
         self.enrollmentID = enrollmentID
         self.dataset = dataset
         self.origin = origin
@@ -303,9 +335,13 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
                 "key_references", "leaf_pin", "name", "origin", "phase", "request_digest", "signing_key",
                 "transport_key", "updated_ms",
             ],
-            optional: ["closure", "credential", "request", "result"])
+            optional: ["closure", "credential", "kind", "request", "result"])
+        // Only an introduction names its kind, so that a first-bootstrap record keeps the form it always had.
+        if reader.has("kind"), try reader.string("kind", maximumBytes: 16) != Kind.introduction.rawValue {
+            throw ProtocolError(.invalidValue, at: "\(Self.messageName).kind", "unknown attempt kind")
+        }
         try self.init(
-            phase: reader.enumeration("phase", as: Phase.self),
+            phase: reader.enumeration("phase", as: Phase.self), kind: reader.has("kind") ? .introduction : .bootstrap,
             enrollmentID: reader.id("enrollment_id", as: EnrollmentID.self),
             dataset: reader.id("dataset", as: DatasetID.self), origin: reader.string("origin", maximumBytes: 256),
             leafPin: reader.bytes("leaf_pin", count: 32), coreKey: reader.publicKey("core_key"),
@@ -338,6 +374,7 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
         builder.set("installation", .id(installation))
         builder.set("invitation_expires_ms", .integer(invitationExpiresMilliseconds))
         builder.set("key_references", references.canonical)
+        builder.setIfPresent("kind", kind == .introduction ? .string(kind.rawValue) : nil)
         builder.set("leaf_pin", .bytes(leafPin))
         builder.set("name", .string(name))
         builder.set("origin", .string(origin))
@@ -351,15 +388,16 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
         return builder.object
     }
 
-    /// Until when the identical request may be sent to recover an existing outcome: a day after the invitation's
-    /// expiry.
+    /// Until when the identical request may be sent to recover an existing outcome: a day after the invitation's or
+    /// the introduction's expiry.
     public var recoveryDeadlineMilliseconds: Int64 {
         let (deadline, overflow) = invitationExpiresMilliseconds.addingReportingOverflow(
             Self.recoveryWindowMilliseconds)
         return overflow ? .max : deadline
     }
 
-    /// The endpoint the attempt was prepared for: the owner text's origin and its single pin.
+    /// The endpoint the attempt was prepared for: the owner text's or the transcript's origin, and the single pin the
+    /// request names.
     public var endpoint: CoreEndpoint {
         // Both were validated when the record was made.
         try! CoreEndpoint(origin: origin, pins: [leafPin])
@@ -377,7 +415,7 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
     /// The same attempt in `phase`, updated at `now`.
     func moved(to phase: Phase, result: Data? = nil, nowMilliseconds now: Int64) throws -> EnrollmentAttempt {
         try EnrollmentAttempt(
-            phase: phase, enrollmentID: enrollmentID, dataset: dataset, origin: origin, leafPin: leafPin,
+            phase: phase, kind: kind, enrollmentID: enrollmentID, dataset: dataset, origin: origin, leafPin: leafPin,
             coreKey: coreKey, invitationExpiresMilliseconds: invitationExpiresMilliseconds, installation: installation,
             name: name, deviceClass: deviceClass, signingKey: signingKey, transportKey: transportKey,
             exportKey: exportKey, references: references, requestDigest: requestDigest, request: request,
@@ -387,7 +425,7 @@ public struct EnrollmentAttempt: CanonicalMessage, Hashable, CustomStringConvert
     /// The same attempt closed for `closure`, without its request, credential or result.
     func closed(_ closure: EnrollmentClosure, nowMilliseconds now: Int64) throws -> EnrollmentAttempt {
         try EnrollmentAttempt(
-            phase: .closed, enrollmentID: enrollmentID, dataset: dataset, origin: origin, leafPin: leafPin,
+            phase: .closed, kind: kind, enrollmentID: enrollmentID, dataset: dataset, origin: origin, leafPin: leafPin,
             coreKey: coreKey, invitationExpiresMilliseconds: invitationExpiresMilliseconds, installation: installation,
             name: name, deviceClass: deviceClass, signingKey: signingKey, transportKey: transportKey,
             exportKey: exportKey, references: references, requestDigest: requestDigest, request: nil,
