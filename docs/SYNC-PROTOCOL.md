@@ -5,11 +5,11 @@
 > negotiation and the trust decisions. M2 adds the reducers, the durable replica and the sync engine ("Replica and
 > engine rules (M2)" below, and `docs/REPLICA.md`). All of it is implemented and verified on Linux (see
 > "Verification" below). The engine talks to Core and to peers only through ports, which M2 exercises over
-> simulated links. M3 adds the durable Core ledger (`LisaCoreLedger`, "Core ledger rules (M3)" below) and Core's
-> `/v2` member API (`LisaCoreAPI`, "Core's member API (M3c2, M3c3)" below). No host serves that API until later in
-> M3, and the nearby transport arrives in M6. Until then, a feature name in this document is vocabulary, not a
-> running service. The governing texts are `specs/R2.md`, `specs/R2-addendum-1.md` and
-> `plans/R2.md` §3–§4.
+> simulated links. M3 adds the durable Core ledger (`LisaCoreLedger`, "Core ledger rules (M3)" below), Core's `/v2`
+> member API (`LisaCoreAPI`, "Core's member API (M3c2, M3c3)" below) and devices' link to it (`LisaCoreLink`,
+> "Devices' link to Core (M3c4)" below). No host serves that API until later in M3, and the nearby transport arrives
+> in M6. Until then, a feature name in this document is vocabulary, not a running service. The governing texts
+> are `specs/R2.md`, `specs/R2-addendum-1.md` and `plans/R2.md` §3–§4.
 
 ## Modules
 
@@ -635,6 +635,40 @@ rule below was chosen.
 | `admissionClosed` | `temporarily_unavailable` | 503 |
 | `notInitialized`, `alreadyInitialized`, `signerUnavailable`, `corrupt`, `coreWriteRefused` | `temporarily_unavailable` | 503 |
 
+### Devices' link to Core (M3c4)
+
+`LisaCoreLink` gives the engine its `CoreLink` port over Core's member API. `HTTPCoreLink` serves one enrolled
+device over an `APITransport` the platform provides. It opens no socket, holds no key and imports no network
+library. R2-DEC-16 records why each rule below was chosen.
+
+- **Transport.** The transport supplies TLS to Core's origin. It presents the device's client certificate and
+  accepts only a server key whose SPKI SHA-256 digest the roster pins (`tls_pins`). The link adds the credential
+  and never sees a key or a certificate.
+- **Requests.** Every request carries `Authorization: Bearer <credential>` and `Accept: application/json`. A
+  request with a body declares `Content-Type: application/json`. A page asks for between one record and the batch
+  bound, whatever the engine asked for.
+
+| Call | Request | Answer used |
+|---|---|---|
+| `trust()`, `trust(since:)` | `GET /v2/trust`, with `since` for an anchor | The trust update's bytes, declared JSON and within the control bound. The engine verifies them |
+| `submit(links:operations:)` | `POST /v2/operations` | One reply per operation, in order |
+| `lookup(operation:digest:)` | `POST /v2/receipts/lookup`, `decision` | A statement reply |
+| `finalNonApplication(_:)` | `POST /v2/receipts/lookup`, `final_non_application` | A proof, a receipt or `unavailable` |
+| `changes(scope:epoch:after:maximumRecords:)` | `GET /v2/changes` | A signed batch or `snapshot_required` |
+| `snapshot(scope:cut:after:maximumRecords:)` | `GET /v2/snapshot/chunks` | A signed page or `cut_unavailable`. Every page after the first names its cut |
+| `capabilities()`, `health()` | `GET /v2/capabilities`, `GET /v2/health` | The document, within the control bound |
+| `reportCheckpoint(_:)` | `POST /v2/checkpoints` | `204`. Nothing is sent before the replica has installed an epoch |
+
+- **Answers.** An answer is used only when it has its route's status (`204` for a checkpoint, `200` otherwise),
+  declares a JSON media type (parameters such as `charset` are allowed) and decodes within its bound. Signed
+  statements pass to the engine as their exact bytes, and the engine verifies each one.
+- **Refusals.** Any other answer is a refusal only when it is a JSON error document whose code's status is the
+  response's status: `CoreLinkError.refused(document, retryAfterSeconds:)`. `Retry-After` counts only as one to
+  five ASCII digits, at most 86 400 seconds; any other form gives no delay. Every other answer is
+  `CoreLinkError.invalidAnswer`. Transport failures stay the transport's own `APITransportError`.
+- **No retries in the link.** The scheduler (M5) follows `retry` and the delay. Sending an operation again is safe,
+  since Core decides it once. After a lost answer, the next catch-up records the decision from Core's history.
+
 ## Verification
 
 - **M2.**
@@ -649,6 +683,8 @@ rule below was chosen.
   - six tests of client leaves on the TLS listener, with certificates made by OpenSSL and the OpenSSL and curl
     command-line clients (M3c2);
   - 18 tests of Core's `/v2` member API (M3c3);
+  - 19 tests of devices' link to Core: real engines and replicas through Core's API over loopback TLS, with curl as
+    the device's TLS client, and the link's own checks of answers in process (M3c4);
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
