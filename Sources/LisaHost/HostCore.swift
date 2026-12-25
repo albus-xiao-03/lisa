@@ -1,7 +1,9 @@
 // Core mode in the host (R2 plan §3.3, §5.1; R2-DEC-12, R2-DEC-15): the dataset's Core ledger, opened once per process
 // with the host's projection; Core's member API, served only on the TLS listener for devices, which asks every
 // connection for a client certificate; and the consumer that applies devices' decided changes to Core's agenda. A
-// Core dataset starts only in a new data directory, and an R1 host never opens one.
+// Core dataset starts only in a new data directory, and an R1 host never opens one. A ledger that a restore holds for
+// review opens in evidence-only mode (R2 plan §6, R2-DEC-28): nothing is published, no follow-up is applied, and the
+// v1 API answers only its health check until the review releases the hold and the host starts again.
 
 import Foundation
 import LisaAPIContract
@@ -26,10 +28,15 @@ public final class HostCore: Sendable {
         let ledger: CoreLedger
         /// The TLS identity of the listener for devices, which asks every connection for a client certificate.
         let identity: APIServerTLS
+        /// The restore that held the ledger for review when it opened, or nil.
+        let hold: CoreRecoveryHold?
     }
 
     /// The dataset's Core ledger, opened once for this process.
     public let ledger: CoreLedger
+    /// The restore that held the ledger for review when the host opened, or nil. A held host stays in evidence-only
+    /// mode until it stops, even once a review releases the hold.
+    public let hold: CoreRecoveryHold?
     let identity: APIServerTLS
     let api: CoreDeviceAPI
     /// The owner's administration of Core, served on the owner listener and in process.
@@ -47,6 +54,7 @@ public final class HostCore: Sendable {
     ) throws(HostError) {
         ledger = opening.ledger
         identity = opening.identity
+        hold = opening.hold
         do {
             api = try CoreDeviceAPI(
                 ledger: opening.ledger,
@@ -69,7 +77,8 @@ public final class HostCore: Sendable {
     // MARK: Opening
 
     /// Opens Core's ledger in `storage` with the host's projection, creating the dataset when the data directory is
-    /// new, and publishes a roster when the origin, the TLS pins or the export key changed.
+    /// new, and publishes a roster when the origin, the TLS pins or the export key changed. A ledger that a restore
+    /// holds for review publishes nothing: a changed descriptor waits for the review.
     static func open(
         _ settings: CoreHostSettings, api: APIServerSettings, configured: OwnerSettings, storage: LisaStorage,
         secrets: any SecretStore, clock: any WallClock, logger: Logger
@@ -130,12 +139,21 @@ public final class HostCore: Sendable {
                     effects: effects, nowMilliseconds: now)
                 logger.notice("Core dataset created", ["dataset": .public(try ledger.status().dataset.text)])
             }
+            if let hold = try ledger.recoveryHold() {
+                logger.notice(
+                    "Core is held for review after a restore",
+                    [
+                        "restore": .public(hold.restore.text),
+                        "held": .public(hold.heldScopes.map(\.rawValue).joined(separator: ",")),
+                    ])
+                return Opening(settings: settings, ledger: ledger, identity: identity, hold: hold)
+            }
             if try ledger.updateDescriptor(
                 origin: settings.origin, tlsPins: pins, exportKey: exportKey.publicKey, nowMilliseconds: now)
             {
                 logger.notice("Core published a roster with its current origin, TLS pins and export key", [:])
             }
-            return Opening(settings: settings, ledger: ledger, identity: identity)
+            return Opening(settings: settings, ledger: ledger, identity: identity, hold: nil)
         } catch let error as HostError {
             throw error
         } catch CoreLedgerError.signerUnavailable {
@@ -191,10 +209,44 @@ public final class HostCore: Sendable {
             body: (try? APIJSON.encoder().encode(body)) ?? Data())
     }()
 
-    /// Drains follow-ups whenever a submission wakes the consumer, until the task is cancelled.
+    /// Drains follow-ups whenever a submission wakes the consumer, until the task is cancelled. A held Core applies
+    /// none: its follow-ups wait for the review.
     func run() async {
+        guard hold == nil else { return }
         await followUps.run()
     }
+
+    // MARK: Held for review
+
+    /// Why a held host does no work, for its runtime, its health and its notes.
+    static func heldNote(_ hold: CoreRecoveryHold) -> String {
+        "Lisa Core is held for review after restore \(hold.restore.text): sources, deliveries, reminders, maintenance "
+            + "and Core's follow-ups wait until the review releases "
+            + hold.heldScopes.map(\.rawValue).joined(separator: ", ") + " and the host starts again"
+    }
+
+    /// Whether a held host refuses a v1 request: every one but the health check, since even the v1 reads of a
+    /// rundown or a brief may compute and store one.
+    static func closedWhileHeld(_ request: APIRequest) -> Bool {
+        APIRoute.match(method: request.method, path: request.path) != .health
+    }
+
+    /// The answer to a v1 request that a held host refuses.
+    static let heldLegacy: APIResponse = {
+        let body = APIErrorBody(
+            code: .unavailable,
+            message: "Lisa Core is held for review after a restore: until the review releases it and the host starts "
+                + "again, the v1 API answers only its health check; `lisa core status` shows the hold")
+        return APIResponse(
+            status: 503,
+            headers: ["Content-Type": "application/json", APIVersioning.versionHeader: APIVersioning.version],
+            body: (try? APIJSON.encoder().encode(body)) ?? Data())
+    }()
+
+    /// Why a held host refuses a command that would change its records directly.
+    static let heldGuidance =
+        "Lisa Core is held for review after a restore, and changes nothing until the review releases it; "
+        + "`lisa core status` shows the hold"
 
     // MARK: Administration
 
