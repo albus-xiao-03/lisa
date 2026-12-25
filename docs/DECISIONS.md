@@ -2813,3 +2813,161 @@ Requirement IDs are R2 requirements unless marked R1.
 - **Requirements:** TRUST-01, TRUST-05, ADD1-05, ADD1-06 (each in part: introductions and the owner's pending
   decisions in Core's ledger, without their routes, the owner's commands, the clients, local approval or the Apple
   adapters). Scenario F-02 in part, at the ledger.
+
+## R2-DEC-24 — M3d5b: introduction routes, the owner's decisions and delegation
+
+- **Origin.**
+  - R2-DEC-23 left four things to this step: the owner's routes and `lisa core` commands to list, approve and reject
+    introductions and to delegate; the presenter's withdrawal route; the HTTP status of a `pending` answer; and
+    `docs/API.md` and `docs/OPERATIONS.md`.
+  - Plan §4.4 asks that the owner's approval be separate and bound to the exact pending request, and that the
+    presenter can withdraw its introduction before consumption. §5.1 lists the routes' documents. §10 F-02 tests
+    pending decisions.
+  - While the owner's listing was written, a gap was found: Core recorded an introduced device's name as the
+    candidate chose it. An invitation's name must keep to one line (R2-DEC-21), so that a listing never shows a name
+    that breaks it. An introduced name had no such rule, so a name with a line break or a terminal control sequence
+    could reach `lisa core introductions`, `lisa core devices` and the roster.
+  - These choices were made on 25 December 2026. None changes the architecture or adds a dependency.
+    - The contract gains one document, `introduction_withdrawal`.
+    - The owner's API gains four routes and one status field.
+    - The ledger gains the name rule and a read of one attempt.
+  - `docs/SYNC-PROTOCOL.md` ("Introduction routes and administration (M3d5b)"), `docs/API.md` and
+    `docs/OPERATIONS.md` state them as rules.
+- **Decided.**
+  - **A pending answer is 202.**
+    - `POST /v2/enrollment` answers a result with 200 and a pending answer with 202. A client tells the outcomes apart
+      before reading the body, and nothing that looks only at the status takes a pending answer for an enrollment.
+    - The identical request answers 202 with the same bytes until the owner decides.
+    - The first-bootstrap client accepts only 200, so it still refuses a pending answer as unusable (R2-DEC-23). A
+      first-bootstrap request never waits.
+  - **The presenter's withdrawal is a member route,** `POST /v2/introductions/withdraw`.
+    - It authenticates the presenter with both proofs (R2-DEC-14) before it reads the body. The document carries no
+      signature of its own, since a withdrawal only removes access.
+    - Core names the attempt by the authenticated presenter and the session, so no member withdraws another's
+      introduction.
+    - It reads one canonical `introduction_withdrawal` of at most 1 KiB, with no query parameters.
+    - It answers the attempt's `enrollment_status`, as the candidate's status query reads it: `cancelled`, or
+      `committed` with the end of the result's retention when the device already enrolled.
+  - **A candidate's name keeps to one line.**
+    - Core refuses an introduction whose candidate name holds a control character or a line or paragraph separator
+      (Unicode categories Cc, Zl and Zp), as part of its authenticity: `invalid_value` at
+      `introduction.candidate_name`. Nothing is created or counted, and Core records `introduction_refused`.
+    - The approval's recheck applies the rule too.
+    - With invitations' rule (R2-DEC-21), no listing of the owner's ever shows a name that breaks a line, not even a
+      failed attempt's.
+  - **The owner's routes.**
+    - `GET /admin/core/introductions` lists every attempt with its state as of the request and its presenter's name in
+      the roster. While an attempt waits, it adds what the owner reviews: the pending version, the comparison code, the
+      installation ID and signing key ID the device would enroll with, the confirmation time and the delegation policy
+      the introduction names. It carries no request, credential verifier or signature.
+    - `POST /admin/core/introductions/{presenter}/{session}/approve` and `…/reject` take
+      `{pendingVersion, requestDigest}`, at most 1,024 bytes.
+    - `POST /admin/core/devices/{installation}/delegation` takes `{introduce}`, at most 1,024 bytes.
+    - `GET /admin/core/status` adds `waitingIntroductions`.
+  - **A decision binds the reviewed request.**
+    - The listing prints each waiting request's digest and the exact commands that decide it. The owner names the
+      digest (`--request=`).
+    - The command line lists the introductions first, checks that the attempt waits with that digest, and sends the
+      listed pending version with it. Core checks both again in the decision's transaction (R2-DEC-23).
+    - The owner therefore never decides on a request other than the one reviewed.
+  - **A refusal says what became of the attempt.**
+    - A decision Core does not carry out is `409`, with the reason and the attempt's state afterwards: still waiting
+      (a stale version or digest, a full roster), now invalidated (a recheck failed), or no longer waiting.
+    - Closed admission keeps the message invitations already use. An attempt Core does not hold is `404`.
+    - The owner can act on the answer without listing again.
+  - **Delegation reports what holds.**
+    - The answer says whether the installation holds `introduce` after the request, as the roster reads, whether this
+      request changed it, and the roster version.
+    - A grant to a revoked installation is `409`, also when a revocation races the grant. Withdrawing from one changes
+      nothing, since a revocation drops every capability.
+  - **Logs name no one.** The owner's decisions and delegation changes are logged as fixed notices, with no
+    installation, session, name or digest, as invitations are (R2-DEC-21).
+  - **The waiting count.**
+    - The status counts the attempts that wait as of the request. `lisa core status` names the count when it is above
+      zero, so the owner learns of a waiting device without listing.
+    - While no host runs, the count and the listing come from the read-only inspection, which writes nothing.
+  - **IDs that begin with `-`.** As for `revoke` (R2-DEC-18), the decision and delegation commands read every input
+    that is not an option as written, and take `--help` only.
+  - **One test's expectation changed.** `core-admin-tests-07/` compared whole status documents that lacked
+    `waitingIntroductions`. `core-admin-tests-08/` expects the new field, 0.
+- **Rejected.**
+  - 200 for both answers, with the kind only in the body. A client that checks only the status could take a pending
+    answer for an enrollment.
+  - A signed withdrawal document. The member route already authenticates the presenter with both proofs, and a
+    withdrawal only removes access.
+  - Escaping breaking characters where names are shown, instead of refusing them. Every consumer of the roster would
+    have to escape them. Refusing keeps names clean at the source, as for invitations.
+  - Deciding by presenter and session alone, or letting the command line take the digest from a fresh listing. The
+    owner would then approve whatever request Core holds when the command runs, not the one reviewed.
+  - Logging the decided installation or name. R2-DEC-21 keeps owner-visible names and IDs out of logs.
+- **Recorded limitations.**
+  - The routes ran in process, and the command line ran the `lisa` executable over the owner listener on loopback.
+    No candidate or presenter client uses the device routes over TLS yet (M3d5c).
+  - Closed admission refuses a decision with the message invitations use. That message does not add that the
+    attempt still waits, although it does.
+  - The delegation route's check of a revoked installation and its handling of a racing revocation each cover the
+    other. Removing either alone changes no outcome a test can observe, except in that race.
+- **Obligations on later milestones.**
+  - **M3d5c.** The candidate's and the presenter's clients; 202, the identical retry and the withdrawal end to end
+    over TLS.
+  - **M3e.** Restoring a backup invalidates every open and waiting introduction attempt (R2-DEC-23).
+  - **M3f.** Device names that the legacy converter carries into the roster keep to one line.
+  - **M3h.** Harness cases, matrix rows and register entries for introductions.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux, with synthetic keys, certificates
+  and data, against real Core databases. No Apple platform, physical device or external network took part. The
+  device routes ran in process; the command line ran the `lisa` executable, offline and against `lisa serve` as a
+  separate process over the owner listener on loopback.
+  - The sources built without warnings (log 1038). Lint found eight long lines (log 1039), then was clean (log 1040).
+    The build was then clean (log 1041).
+  - `introduction-tests-05/` (logs 1042–1043): 54 of 54 in 8 suites. It adds the name rule at admission and at
+    approval and the owner's read of one attempt, and checks the withdrawal's exact answers.
+  - `core-admin-tests-08/` (logs 1044–1045): 35 of 35 in 5 suites, with the status's new field.
+  - `introduction-routes-tests-01/`. Its first build (log 1046) compiled, then failed to link when the repository's
+    volume ran out of space. The `.build` output of superseded copies was removed (log 1047), as at logs 691 and 693.
+    It then built (log 1048), and its run (log 1049) passed 15 of 16. In the test against `lisa serve`, the helper put
+    `--config` and `--json` after `--`, which ends option parsing: a test error.
+  - `introduction-routes-tests-02/` (logs 1050–1051) puts every option before `--`: 16 of 16 in 3 suites. Copy 01's
+    `.build` output was then removed (log 1052).
+  - Mutations. Each ran against a whole scratch suite, and every file was restored byte for byte; the digests after
+    the last restoration are those of `notes/m3d5b-committed-sources.sha256`. A mutation of the host's inspection or
+    of the command line, which only the `lisa` executable reaches, built that executable first, and each run ended by
+    building it again from the restored sources.
+    - `mutations-25/` (logs 1053–1088, final build log 1089): 36 mutations, 35 against
+      `introduction-routes-tests-02/` and one against `introduction-tests-05/`. 34 failed a test that checks the path
+      they changed.
+    - They cover:
+      - the 202 of a pending answer;
+      - the withdrawal route's body bound and its parameters;
+      - the one-line name rule and each class of character it refuses;
+      - the withdrawal's answer and its quota;
+      - the owner's decision: its direction, its refusal texts, an unknown target, the path's shape, the body bound
+        and the log;
+      - delegation: the changed flag, the log, the body bound and a grant to a revoked installation;
+      - the waiting count, the status, the review and the presenter's name;
+      - the offline status and listing;
+      - the command line's checks of its inputs and of the reviewed digest, the pending version it sends, and its
+        texts.
+    - Two survived, each for lack of a test:
+      - p08, the approval and the rejection logging each other's notice: the tests read the log only after both;
+      - h02, the offline listing read at time zero: no test read an introduction offline after its deadline.
+
+      `introduction-routes-tests-03/` (logs 1090–1091) adds a check of the log after the approval alone, and a test
+      whose introductions were made eleven minutes before the real time, so that offline they read as expired, with
+      no review or commands, and the status counts none waiting: 17 of 17 in 3 suites.
+    - `mutations-26/` (logs 1092–1093, final build log 1094): p08 and h02 against `introduction-routes-tests-03/`.
+      Each failed the check added for it.
+  - Regression before the M3d5b commits (`regression-m3d5b/run.sh`, logs 1095–1127, driver log 1128), on the sources
+    whose digests `notes/m3d5b-committed-sources.sha256` records, the same the mutations ran on:
+    - lint, clean;
+    - the debug build with tests, without warnings;
+    - the R1 suite, 376 tests in 66 suites;
+    - the owner harness, 28 PASS with the expected case-list digest (`harness-17/`);
+    - rebuilt on the final source, each without warnings, and passing: `introduction-routes-tests-03/` (17 tests),
+      `introduction-tests-05/` (54), `enrollment-tests-06/` (29), `enrollment-client-tests-07/` (40),
+      `core-invitations-tests-07/` (20), `enrollment-routes-tests-02/` (14), `ledger-tests-04/` (41),
+      `router-tests-03/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33), `tls-tests-02/` (6),
+      `link-tests-10/` (19), `host-core-tests-03/` (35) and `core-admin-tests-08/` (35);
+    - `Package.resolved` had the same digest before and after.
+- **Requirements:** TRUST-01, TRUST-05, ADD1-05, ADD1-06 (each in part: the device routes, the owner's decisions and
+  delegation, and the presenter's withdrawal, without the clients, local approval or the Apple adapters). Scenario
+  F-02 in part, at Core's routes and the owner's commands.
