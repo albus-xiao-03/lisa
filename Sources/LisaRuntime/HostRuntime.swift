@@ -45,6 +45,10 @@ public struct RuntimeHealth: Hashable, Sendable {
     public var cycles: Int
 }
 
+/// Work a host adds to every cycle, before the application's own, such as Core mode's consumer of devices' decided
+/// changes (R2 plan §3.3). It returns a problem to report, or nil. It never throws, so the cycle goes on.
+public typealias RuntimeCycleStep = @Sendable () async -> String?
+
 /// What one cycle did.
 public struct CycleOutcome: Sendable {
     public var synchronized: [SyncReport]
@@ -62,13 +66,17 @@ public final class HostRuntime: Sendable {
     let options: RuntimeOptions
     let logger: Logger
     let random: @Sendable () -> Double
+    /// The host's own work in every cycle, in order.
+    let steps: [RuntimeCycleStep]
     private let healthState: Mutex<RuntimeHealth>
 
     public init(
         application: LisaApplication, jobs: [SourceJob], schedule: ScheduleStore, options: RuntimeOptions,
-        logger: Logger, random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) }
+        logger: Logger, random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) },
+        steps: [RuntimeCycleStep] = []
     ) {
         self.application = application
+        self.steps = steps
         self.runner = ConnectorRunner(
             store: application.services.store, clock: application.services.clock, logger: logger)
         self.jobs = jobs
@@ -95,7 +103,8 @@ public final class HostRuntime: Sendable {
         return notes
     }
 
-    /// One bounded cycle: due sources (isolated from each other), then application work, then maintenance when due.
+    /// One bounded cycle: due sources (isolated from each other), the host's own steps, then application work, then
+    /// maintenance when due.
     @discardableResult
     public func runOnce() async -> CycleOutcome {
         let clock = application.services.clock
@@ -122,12 +131,17 @@ public final class HostRuntime: Sendable {
             }
         }
         var outcome = CycleOutcome(synchronized: reports, cycle: nil, problem: nil, maintenance: nil)
+        var problems: [String] = []
+        for step in steps {
+            if let problem = await step() { problems.append(problem) }
+        }
         do {
             outcome.cycle = try await application.runCycle(deliveryLimit: options.deliveriesPerCycle)
         } catch {
-            outcome.problem = "the processing cycle failed: \(String(describing: error).prefix(200))"
+            problems.append("the processing cycle failed: \(String(describing: error).prefix(200))")
             logger.error("cycle failed", ["error": .private(String(describing: error))])
         }
+        outcome.problem = problems.isEmpty ? nil : problems.joined(separator: "; ")
         if (state.lastMaintenanceAt ?? .distantPast).addingTimeInterval(options.maintenanceInterval) <= clock.now() {
             do {
                 outcome.maintenance = try application.services.retention.prune(options.retention)
