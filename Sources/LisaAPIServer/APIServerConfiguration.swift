@@ -53,13 +53,50 @@ public struct APIListenerConfiguration: Sendable {
     }
 }
 
+/// A body bound of its own for the requests under one path, such as Core's `/v2` member API, whose submissions are
+/// larger than v1's requests (R2 plan §5.1, "request limits by route").
+public struct APIBodyBound: Hashable, Sendable {
+    /// A path of whole segments, such as `/v2`. It covers that path and every path under it.
+    public var pathPrefix: String
+    /// The largest body of a request under the prefix; larger requests get 413.
+    public var maxBodyBytes: Int
+
+    public init(pathPrefix: String, maxBodyBytes: Int) {
+        self.pathPrefix = pathPrefix
+        self.maxBodyBytes = maxBodyBytes
+    }
+
+    /// Whether the request target lies under the prefix as written. The comparison is on the undecoded target, so
+    /// a target that spells the prefix with percent-escapes is not covered and keeps the server's default bound.
+    func covers(_ target: String) -> Bool {
+        let path = target.prefix { $0 != "?" && $0 != "#" }
+        guard path.hasPrefix(pathPrefix) else { return false }
+        let rest = path.dropFirst(pathPrefix.count)
+        return rest.isEmpty || rest.hasPrefix("/")
+    }
+
+    /// The problem that makes this bound unusable, if any.
+    var problem: String? {
+        let segments = pathPrefix.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
+        let literal = { (segment: Substring) in
+            !segment.isEmpty && !segment.contains { character in "?#%".contains(character) }
+        }
+        guard pathPrefix.hasPrefix("/"), !segments.isEmpty, segments.allSatisfy(literal) else {
+            return "a body bound's path prefix must be whole path segments, such as /v2"
+        }
+        return maxBodyBytes < 0 ? "a body bound must not be negative" : nil
+    }
+}
+
 /// Limits for every connection. Defaults suit a personal host: a few clients, small JSON requests.
 public struct APIServerLimits: Hashable, Sendable {
     /// The request line and all header fields together.
     public var maxHeaderBytes: Int
     public var maxHeaderFields: Int
-    /// The request body; larger requests get 413.
+    /// The request body, unless a body bound covers the request's path; larger requests get 413.
     public var maxBodyBytes: Int
+    /// Body bounds by path. The first that covers a request's target applies instead of `maxBodyBytes`.
+    public var bodyBounds: [APIBodyBound]
     /// After a rejection, at most this many further body bytes are read and discarded so the client can still read
     /// the response; beyond that the connection is closed at once.
     public var maxDiscardBytes: Int
@@ -78,11 +115,12 @@ public struct APIServerLimits: Hashable, Sendable {
         maxHeaderBytes: Int = 16_384, maxHeaderFields: Int = 100, maxBodyBytes: Int = APIVersioning.maxRequestBytes,
         maxDiscardBytes: Int = 1_048_576, firstRequestTimeout: Duration = .seconds(20),
         keepAliveTimeout: Duration = .seconds(30), bodyTimeout: Duration = .seconds(30), maxConnections: Int = 64,
-        shutdownGracePeriod: Duration = .seconds(5)
+        shutdownGracePeriod: Duration = .seconds(5), bodyBounds: [APIBodyBound] = []
     ) {
         self.maxHeaderBytes = maxHeaderBytes
         self.maxHeaderFields = maxHeaderFields
         self.maxBodyBytes = maxBodyBytes
+        self.bodyBounds = bodyBounds
         self.maxDiscardBytes = maxDiscardBytes
         self.firstRequestTimeout = firstRequestTimeout
         self.keepAliveTimeout = keepAliveTimeout
@@ -106,6 +144,12 @@ public struct APIServerLimits: Hashable, Sendable {
             problems.append("\(name) must be positive")
         }
         if shutdownGracePeriod < .zero { problems.append("shutdownGracePeriod must not be negative") }
+        problems += bodyBounds.compactMap(\.problem)
         return problems
+    }
+
+    /// The body bound for a request target: the first body bound that covers it, else `maxBodyBytes`.
+    func maxBodyBytes(forTarget target: String) -> Int {
+        bodyBounds.first { $0.covers(target) }?.maxBodyBytes ?? maxBodyBytes
     }
 }
