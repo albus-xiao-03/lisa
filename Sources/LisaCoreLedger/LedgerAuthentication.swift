@@ -113,19 +113,21 @@ extension CoreLedger {
 
     /// Every installation's latest report, by installation.
     public func checkpoints() throws -> [LedgerCheckpoint] {
-        try storage.ledgerRead { session, _ in
-            try session.query(
-                "SELECT installation, scope, epoch, position, reported_ms FROM ledger_checkpoints "
-                    + "ORDER BY installation, scope"
-            ).map { row in
-                guard let installation = row[0].blob, let scope = row[1].text, let epoch = row[2].blob,
-                    let position = row[3].integer, let reported = row[4].integer
-                else { throw CoreLedgerError.corrupt("checkpoint row") }
-                return LedgerCheckpoint(
-                    installation: try InstallationID(bytes: installation), scope: scope,
-                    epoch: try RecoveryEpoch(bytes: epoch), position: try LogPosition(position),
-                    reportedMilliseconds: reported)
-            }
+        try storage.ledgerRead { session, _ in try checkpoints(session) }
+    }
+
+    func checkpoints(_ session: SQLiteSession) throws -> [LedgerCheckpoint] {
+        try session.query(
+            "SELECT installation, scope, epoch, position, reported_ms FROM ledger_checkpoints "
+                + "ORDER BY installation, scope"
+        ).map { row in
+            guard let installation = row[0].blob, let scope = row[1].text, let epoch = row[2].blob,
+                let position = row[3].integer, let reported = row[4].integer
+            else { throw CoreLedgerError.corrupt("checkpoint row") }
+            return LedgerCheckpoint(
+                installation: try InstallationID(bytes: installation), scope: scope,
+                epoch: try RecoveryEpoch(bytes: epoch), position: try LogPosition(position),
+                reportedMilliseconds: reported)
         }
     }
 }
