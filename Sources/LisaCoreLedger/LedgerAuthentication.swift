@@ -1,7 +1,8 @@
 // Member authentication and replication acknowledgements for Core's device listener (R2 plan §4.1, §5.1). A device
 // request authenticates with two independent proofs: the 256-bit device credential, which Core keeps only as its
 // SHA-256 verifier, and the TLS client leaf the connection proved possession of, whose SPKI digest the current roster
-// binds to the same active installation. Loopback, a VPN address or a reverse proxy confers nothing.
+// binds to the same active installation. Loopback, a VPN address or a reverse proxy confers nothing. Core records when
+// each installation first authenticated, so that the owner can review one that enrolled but was never seen (§4.2).
 
 import Foundation
 import LisaCrypto
@@ -17,6 +18,15 @@ public struct LedgerCheckpoint: Hashable, Sendable {
     public let reportedMilliseconds: Int64
 }
 
+/// When an installation with a device credential enrolled, and when Core first authenticated it.
+public struct LedgerSighting: Hashable, Sendable {
+    public let installation: InstallationID
+    /// When Core registered the installation's device credential: at its enrollment.
+    public let enrolledMilliseconds: Int64
+    /// When Core first authenticated the installation on its device listener, or nil when it never has.
+    public let firstSeenMilliseconds: Int64?
+}
+
 extension CoreLedger {
     // MARK: Authentication
 
@@ -26,6 +36,9 @@ extension CoreLedger {
     ///
     /// Throws ``CoreLedgerError/unauthenticated(_:)`` for a malformed or unknown credential and for a leaf the roster
     /// does not bind to that installation now, and ``CoreLedgerError/revoked`` for a revoked installation.
+    ///
+    /// The first time an installation authenticates, a short write records when, once: the owner reviews an
+    /// installation that enrolled but was never seen since. Every later authentication only reads.
     public func authenticate(credential: Data, transportLeaf spkiDigest: Data, nowMilliseconds now: Int64) throws
         -> InstallationID
     {
@@ -38,11 +51,12 @@ extension CoreLedger {
         // The verifier is SHA-256 of a uniformly random 256-bit secret, so looking it up by value reveals nothing
         // about other credentials.
         let verifier = Digests.sha256(credential)
-        return try storage.ledgerRead { session, _ in
+        let (installation, seen) = try storage.ledgerRead { session, _ -> (InstallationID, Bool) in
             guard
-                let bytes = try session.query(
-                    "SELECT installation FROM ledger_member_credentials WHERE verifier = ?", [.blob(verifier)]
-                ).first?[0].blob
+                let row = try session.query(
+                    "SELECT installation, first_seen_ms FROM ledger_member_credentials WHERE verifier = ?",
+                    [.blob(verifier)]
+                ).first, let bytes = row[0].blob
             else { throw CoreLedgerError.unauthenticated("unknown device credential") }
             let installation = try InstallationID(bytes: bytes)
             guard
@@ -58,8 +72,16 @@ extension CoreLedger {
             guard bound.contains(where: { $0.notAfterMilliseconds > now }) else {
                 throw CoreLedgerError.unauthenticated("the client certificate's binding has expired; renew it")
             }
-            return installation
+            return (installation, row[1].integer != nil)
         }
+        if !seen {
+            try storage.ledgerWrite { session, _ in
+                try session.query(
+                    "UPDATE ledger_member_credentials SET first_seen_ms = ? WHERE installation = ? "
+                        + "AND first_seen_ms IS NULL", [.integer(now), .blob(installation.bytes)])
+            }
+        }
+        return installation
     }
 
     /// Stores the credential verifier of a newly admitted installation. A verifier is unique to one installation.
@@ -114,6 +136,20 @@ extension CoreLedger {
     /// Every installation's latest report, by installation.
     public func checkpoints() throws -> [LedgerCheckpoint] {
         try storage.ledgerRead { session, _ in try checkpoints(session) }
+    }
+
+    /// When each installation with a device credential enrolled and first authenticated, by installation.
+    func sightings(_ session: SQLiteSession) throws -> [LedgerSighting] {
+        try session.query(
+            "SELECT installation, issued_ms, first_seen_ms FROM ledger_member_credentials ORDER BY installation"
+        ).map { row in
+            guard let installation = row[0].blob, let issued = row[1].integer else {
+                throw CoreLedgerError.corrupt("member credential row")
+            }
+            return LedgerSighting(
+                installation: try InstallationID(bytes: installation), enrolledMilliseconds: issued,
+                firstSeenMilliseconds: row[2].integer)
+        }
     }
 
     func checkpoints(_ session: SQLiteSession) throws -> [LedgerCheckpoint] {
