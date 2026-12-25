@@ -108,9 +108,12 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
 - **Members use `/v2` on the device listener.**
   - Core mode needs `api.tls.mode native`.
   - In Core mode the device listener asks every connection for a client certificate. A member request needs both the device's transport certificate and its credential.
+  - A member withdraws an introduction it signed with `POST /v2/introductions/withdraw`: the body is `{"session":"…"}`, the pairing session, at most 1 KiB. The answer is the attempt's `enrollment_status`. Core names the attempt by the authenticated member and the session, so a member withdraws only its own introductions. [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#introduction-routes-and-administration-m3d5b) gives the rules.
 - **Devices enroll through `/v2` on the device listener.**
   - A device that holds the owner's invitation uses four routes without a credential: `POST /v2/challenges`, `POST /v2/enrollment`, `POST /v2/enrollment/status` and `POST /v2/enrollment/cancel`. [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#enrollment-routes-m3d2) gives their documents and checks.
+  - A device that an enrolled member introduces through pairing uses the same routes: its request carries the member's signed introduction instead of an invitation's proof, and it takes no challenge to enroll.
   - `POST /v2/enrollment` binds the client certificate its connection presents: the request names that certificate's key and the SHA-256 of its DER. Without a certificate the answer is `401`.
+  - `POST /v2/enrollment` answers `200` with Core's signed result, or `202` with Core's signed pending answer while an introduced device waits for the owner's approval. Sending the identical request again answers the same way until the owner decides, then with the result or the refusal.
   - Each route takes POST only, no query parameters, and a body of at most 1 KiB (challenges), 64 KiB (enrollment) or 4 KiB (status and cancellation).
   - The owner creates each device's invitation with `POST /admin/core/invitations` (below).
 - **v1 is closed to devices.**
@@ -132,8 +135,8 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - The work is recorded with the decision, so work that a crash or a stop interrupts is done by the next run.
 - **Core's administration.** `lisa core` uses these routes (`docs/OPERATIONS.md`).
   - Only the owner listener serves them, to the owner with the credential of the run, as for v1. In Core mode the device listener answers them with `426`, as it answers v1.
-  - `GET /admin/core/status` reports Core's dataset, epoch, history positions, roster version and signer key ID. It also reports the origin devices use, the published TLS pins (base64 SHA-256 digests), the device, operation and security-event counts, and whether admission is open and coverage complete. `neverSeenDevices` counts the active installations Core has not authenticated since they enrolled. It carries no owner content.
-  - `GET /admin/core/devices` lists every installation of the current roster, active or revoked. Each entry has its device class, name, signing key IDs, transport leaf count and capabilities. It also has its latest checkpoint report of the current epoch, as a position and when Core recorded it. The list carries Core's head position, so a device's lag can be read.
+  - `GET /admin/core/status` reports Core's dataset, epoch, history positions, roster version and signer key ID. It also reports the origin devices use, the published TLS pins (base64 SHA-256 digests), the device, operation and security-event counts, and whether admission is open and coverage complete. `neverSeenDevices` counts the active installations Core has not authenticated since they enrolled. `waitingIntroductions` counts the introduced devices that wait for the owner's approval. It carries no owner content.
+  - `GET /admin/core/devices` lists every installation of the current roster, active or revoked. Each entry has its device class, name, signing key IDs, transport leaf count and capabilities. The capability `introduce` means the owner delegated introductions to it (below). It also has its latest checkpoint report of the current epoch, as a position and when Core recorded it. The list carries Core's head position, so a device's lag can be read.
     - `enrolledAt` is when Core registered the installation's credential, at its enrollment.
     - `firstSeenAt` is when Core first authenticated it on the listener for devices, or absent if it never has. An active installation without it is one for the owner to review: if it is not the owner's device, revoke it.
   - `POST /admin/core/devices/{installation}/revoke` takes no body. It revokes the installation for good. The answer gives the position from which its authority ends and the roster version that publishes the revocation.
@@ -147,14 +150,26 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
     - The state is read as of the request: `open`, `committed` (used, and Core still holds the device's signed result), `purged` (used, result gone after 7 days), `cancelled`, `expired` or `invalidated` (after 5 failed attempts).
   - `POST /admin/core/invitations/{enrollment}/cancel` takes no body. It cancels an open invitation, so no device can enroll with it, and answers the invitation as it now stands.
     - An invitation that is no longer open answers `alreadyClosed: true` and changes nothing. A used one keeps its device, which only a revocation removes. Of requests that cancel one invitation at once, exactly one answers `alreadyClosed: false`.
+  - `GET /admin/core/introductions` lists every introduction, newest first. An introduction is named by its presenter's installation ID (`presenter`) and its pairing session (`session`).
+    - Each entry has the presenter's name in the roster, the state, the introduced device's name and class, the creation and expiry times, failed submissions, the digest of the request Core holds (`requestDigest`), and whether Core enrolled it under its presenter's delegation (`delegated`). A used one also has the installation and device it enrolled and when; a closed one has when it closed.
+    - The state is read as of the request: `open`, `waitingForOwnerApproval`, `committed`, `purged`, `rejected`, `cancelled`, `expired` or `invalidated`. An introduction the presenter withdrew before the device's request arrived has no name or class.
+    - While it waits, `review` holds what the owner checks before deciding: the pending version, the eight-digit comparison code both pairing screens showed, the installation ID and signing key ID the device would enroll with, when the presenter confirmed it, and the delegation policy the introduction names, if any.
+  - `POST /admin/core/introductions/{presenter}/{session}/approve` and `…/reject` decide on an introduction that waits. The body is JSON of at most 1,024 bytes: `{"pendingVersion": 1, "requestDigest": "…"}`, as the listing gives them, so a decision binds the exact request the owner reviewed.
+    - An approval checks the introduction again against Core's state now, then enrolls the device and publishes a roster. The answer is the introduction as it now stands.
+    - A rejection closes it: the device cannot enroll with this introduction.
+  - `POST /admin/core/devices/{installation}/delegation` grants or withdraws an active installation's delegation to introduce devices that enroll without the owner's separate approval. The body is `{"introduce": true | false}`, at most 1,024 bytes.
+    - Each change advances the dataset's policy version and publishes a roster; an introduction signed under an earlier policy waits for the owner. The answer says whether the installation now holds it (`introduce`), whether this request changed it (`changed`), and the roster version.
+    - A request that changes nothing answers `changed: false`. A revoked installation never holds the delegation: withdrawing it changes nothing, and granting it is a `409`.
   - Every answer carries `Lisa-Listener-Generation`, a random value for this start of the server, which `lisa serve` also writes to its owner endpoint file. Every document names its dataset.
   - Errors are v1 error documents:
     - `401` without the credential of the run;
-    - `400` for a body on a route that takes none, a missing or malformed invitation request, or a name Core cannot use (field `name`);
-    - `400` for a malformed installation ID (field `installation`) or invitation ID (field `enrollment`);
-    - `413` for an invitation request over 1,024 bytes;
+    - `400` for a body on a route that takes none, a missing or malformed invitation, decision or delegation request, or a name Core cannot use (field `name`);
+    - `400` for a malformed installation ID (field `installation` or `presenter`), invitation ID (field `enrollment`), pairing session ID (field `session`) or request digest (field `requestDigest`);
+    - `413` for an invitation, decision or delegation request over 1,024 bytes;
     - `409` while 10 invitations are open, or while admission is closed;
-    - `404` for an installation that is not enrolled, an invitation Core does not hold, or any other route under `/admin/core`;
+    - `409` for a decision Core does not carry out, with what became of the introduction: one that no longer waits, a stale pending version or digest (it still waits), a full roster (it still waits), or a check that fails again at approval (it is now invalidated);
+    - `409` for a delegation granted to a revoked installation;
+    - `404` for an installation that is not enrolled, an invitation or introduction Core does not hold, or any other route under `/admin/core`;
     - `404` with "does not run Lisa Core" on a host without Core mode, after the credential is checked.
 
 ## Routes
