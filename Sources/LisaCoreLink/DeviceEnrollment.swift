@@ -364,6 +364,8 @@ public actor DeviceEnrollment {
                 return .waiting(.refusedWhileOpen(document.code))
             case .committed:
                 return .waiting(.outcomeUnknown("Core reports the request admitted; the same request recovers it"))
+            case .waitingForOwnerApproval, .rejected:
+                return .waiting(.outcomeUnknown("Core reports a state that only an introduction has"))
             }
         default:
             if document.retry == .later { return .waiting(.coreBusy(retryAfterSeconds: delay)) }
@@ -504,6 +506,9 @@ public actor DeviceEnrollment {
         case .invalidated: return try close(attempt, .invalidated)
         case .purged: return try close(attempt, .purged)
         case .open: return .waiting(.cancellationPending)
+        // Only an introduction waits for the owner or is rejected: the cancellation stays pending until Core gives an
+        // answer that a first-bootstrap attempt can have.
+        case .waitingForOwnerApproval, .rejected: return .waiting(.cancellationPending)
         }
     }
 
