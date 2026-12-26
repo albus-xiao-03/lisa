@@ -37,6 +37,12 @@ public struct CoreBackupSummary: Codable, Hashable, Sendable {
     public var createdAt: Int64
     public var tables: Int
     public var decisions: Int64
+    /// The manifest's format.
+    public var format: String
+    /// The evidence journal the backup's ledger keeps, and the last entry it recorded publishing there: the journal
+    /// prefix the backup relates to. Nil when the ledger keeps no journal.
+    public var journal: String?
+    public var journalSequence: Int64?
 
     init(_ body: CoreBackupManifestBody, database: URL, manifest: URL) {
         self.database = database.path
@@ -53,6 +59,9 @@ public struct CoreBackupSummary: Codable, Hashable, Sendable {
         createdAt = body.createdMilliseconds
         tables = body.tables.count
         decisions = body.decisions.count
+        format = body.format
+        journal = body.journal?.journal.text
+        journalSequence = body.journal?.sequence
     }
 }
 
