@@ -99,20 +99,21 @@ public enum CoreRestore {
         }
     }
 
-    /// Holds the database at `database`, a copy of the backup that `verification` verified that no connection has
-    /// open, for review as the restore `identity` names, as
-    /// ``CoreLedger/holdRestored(storage:restore:reservedEpoch:source:nowMilliseconds:)`` describes. The copy is
-    /// migrated to the newest schema first, which keeps a copy of the backup's schema beside it. When its only
-    /// connection closes, SQLite checkpoints the write-ahead log into the file and removes the log and its shared
-    /// memory; they must be gone, so that the file alone holds the held ledger and can be renamed into place. Holding
-    /// the same copy again returns its hold.
+    /// Holds the database at `database`, a copy of the backup that `verification` verified that no connection has open,
+    /// for review as the restore `identity` names, with `witness`, what the restore read of the backup's evidence
+    /// journal, as ``CoreLedger/holdRestored(storage:restore:reservedEpoch:source:witness:nowMilliseconds:)``
+    /// describes. The copy is migrated to the newest schema first, which keeps a copy of the backup's schema beside it.
+    /// When its only connection closes, SQLite checkpoints the write-ahead log into the file and removes the log and
+    /// its shared memory; they must be gone, so that the file alone holds the held ledger and can be renamed into
+    /// place. Holding the same copy again returns its hold.
     ///
     /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` when the copy does not hold the backup's cut, a store error
     ///   when it cannot be opened or migrated, and ``CoreBackupError/file(_:)`` when its log stays after it closes.
     public static func hold(
-        database: URL, as identity: CoreRestoreIdentity, verification: CoreBackupVerification, now: Date
+        database: URL, as identity: CoreRestoreIdentity, verification: CoreBackupVerification,
+        witness: CoreRestoreWitnessReading? = nil, now: Date
     ) throws -> CoreRecoveryHold {
-        let hold = try openAndHold(database, identity, CoreRestoreSource(verification), now)
+        let hold = try openAndHold(database, identity, CoreRestoreSource(verification), witness, now)
         for suffix in ["-wal", "-shm"] where FileManager.default.fileExists(atPath: database.path + suffix) {
             throw CoreBackupError.file(
                 "\(database.path)\(suffix) stayed after the restored database closed: its log was not checkpointed")
@@ -122,12 +123,13 @@ public enum CoreRestore {
 
     /// Opens `database`, holds it and returns the hold; the connection closes when this returns.
     private static func openAndHold(
-        _ database: URL, _ identity: CoreRestoreIdentity, _ source: CoreRestoreSource, _ now: Date
+        _ database: URL, _ identity: CoreRestoreIdentity, _ source: CoreRestoreSource,
+        _ witness: CoreRestoreWitnessReading?, _ now: Date
     ) throws -> CoreRecoveryHold {
         let storage = try LisaStorage.open(path: database.path, now: now)
         return try CoreLedger.holdRestored(
             storage: storage, restore: identity.restore, reservedEpoch: identity.reservedEpoch, source: source,
-            nowMilliseconds: Int64((now.timeIntervalSince1970 * 1000).rounded(.down)))
+            witness: witness, nowMilliseconds: Int64((now.timeIntervalSince1970 * 1000).rounded(.down)))
     }
 
     /// The record of `restore` in the database at `database`, read through a connection that cannot write, or nil
