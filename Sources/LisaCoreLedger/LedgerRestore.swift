@@ -4,7 +4,8 @@
 // admission, retires every member credential the backup carried, and invalidates the bootstrap grants and the
 // introductions the backup left open. While a restore holds the ledger, nothing is published and no position is
 // reserved: every path that signs a roster or a recovery head, or takes a position, refuses with
-// ``CoreLedgerError/recoveryHeld``, and no member authenticates.
+// ``CoreLedgerError/recoveryHeld``, and no member authenticates. The same transaction records what the evidence journal
+// witnessed after the backup's cut (LedgerWitness.swift).
 
 import Foundation
 import LisaCrypto
@@ -117,8 +118,13 @@ extension CoreLedger {
     /// describes, for review (R2 plan §6). In one transaction it records the restore with the backup's cut and
     /// `reservedEpoch`, a fresh epoch that no epoch or restore of the ledger names, as the restore that installed the
     /// database; holds the identity, content and submission coverage, each verified through the cut's head; closes
-    /// the ledger for review (``closeForReview(_:restore:nowMilliseconds:)``); and records a security event naming
-    /// the manifest's digest.
+    /// the ledger for review (``closeForReview(_:restore:nowMilliseconds:)``); records a security event naming the
+    /// manifest's digest; and records `witness`, what the restore read of the backup's evidence journal
+    /// (``CoreRestore/readWitness(of:journal:nowMilliseconds:)``), whose prefix the ledger's journal record must be.
+    /// The record stays at the prefix while a restore holds the ledger; the last release adopts the journal the restore
+    /// read, or begins a new one when the owner restored without it. Without `witness`, no witness is recorded, as by a
+    /// restore before R2-DEC-32: the review then checks nothing against the journal, and Core starts with that journal
+    /// only if nothing follows the prefix.
     ///
     /// The ledger must hold exactly the cut: the source's dataset, epoch, confirmed head, position and current roster,
     /// with the backup's signer as Core's current signing key. Holding the same restore again with the same source and
@@ -126,11 +132,12 @@ extension CoreLedger {
     /// and signs nothing; `storage` must be migrated to the newest schema.
     ///
     /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` when the ledger does not hold the cut, when `reservedEpoch` is
-    ///   already known to the ledger, or when `restore` already holds another cut or epoch.
+    ///   already known to the ledger, when `restore` already holds another cut or epoch, or when the ledger's journal
+    ///   record is not the prefix `witness` names.
     @discardableResult
     public static func holdRestored(
         storage: LisaStorage, restore: RestoreID, reservedEpoch: RecoveryEpoch, source: CoreRestoreSource,
-        nowMilliseconds now: Int64
+        witness: CoreRestoreWitnessReading? = nil, nowMilliseconds now: Int64
     ) throws -> CoreRecoveryHold {
         let ledger = CoreLedger(readingFrom: storage, settings: CoreLedgerSettings())
         return try storage.ledgerWrite { session, _ -> CoreRecoveryHold in
@@ -171,6 +178,9 @@ extension CoreLedger {
             try ledger.closeForReview(session, restore: restore, nowMilliseconds: now)
             try ledger.securityEvent(
                 session, kind: "backup_restored", recorded: source.manifestDigest, nowMilliseconds: now)
+            if let witness {
+                try ledger.recordWitness(session, restore: restore, reading: witness, nowMilliseconds: now)
+            }
             guard let held = try ledger.hold(session, restore) else { throw CoreLedgerError.corrupt("restore row") }
             return held
         }
