@@ -764,10 +764,12 @@ public enum CoreJournal {
     /// Verifies every entry of the journal in `directory`: numbered from 1 without a gap, of one journal and of
     /// `dataset`, each naming the digest of the one before, the first beginning with the journal's start, and each
     /// signed by a key that `keys` holds or that a continuity statement in an entry up to it introduces from such a
-    /// key. Returns nil when the directory holds no entry. Nothing is written.
-    public static func verify(_ directory: CoreJournalDirectory, dataset: DatasetID, keys: [P256PublicKey]) throws
-        -> CoreJournalVerification?
-    {
+    /// key. `visit` sees each entry, in order, once it verified. Returns nil when the directory holds no entry. Nothing
+    /// is written.
+    public static func verify(
+        _ directory: CoreJournalDirectory, dataset: DatasetID, keys: [P256PublicKey],
+        visiting visit: (CoreJournalEntryBody) throws -> Void = { _ in }
+    ) throws -> CoreJournalVerification? {
         let last = try directory.lastSequence()
         guard last > 0 else { return nil }
         var known = [KeyID: P256PublicKey]()
@@ -814,6 +816,7 @@ public enum CoreJournal {
             } catch {
                 throw CoreJournalError.broken("the signature of entry \(sequence) does not verify")
             }
+            try visit(body)
             if !writers.contains(body.incarnation) { writers.append(body.incarnation) }
             if !signers.contains(body.signerKeyID) { signers.append(body.signerKeyID) }
             previous = body.digest
