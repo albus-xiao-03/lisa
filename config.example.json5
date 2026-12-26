@@ -417,6 +417,15 @@
     // How far the start of a client certificate's validity may lie ahead of this host's clock, in seconds. Default
     // 300 (0-3600).
     certificateClockSkewSeconds: 300,
+    // The directory of Core's evidence journal: an absolute path outside the data directory and on another volume,
+    // such as a second disk, that only the owner can write. Core appends signed entries there for every change of
+    // its keys, rosters and revocations, every deletion, fence and restore, and every live delivery before it is
+    // sent, so that losing or rewinding the data directory's volume does not lose them. Once a dataset keeps a
+    // journal, Core starts only with it; `lisa core journal verify` checks it. Default null: no journal.
+    journalDirectory: null,
+    // Whether to accept a journal directory on the data directory's own volume, which a loss of that volume takes
+    // with the data. Default false.
+    journalOnDataVolume: false,
   },
 
   // RETENTION, in days; 0 keeps a category indefinitely (0-3650).
