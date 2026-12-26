@@ -19,7 +19,7 @@ public struct Migration: Hashable, Sendable {
 public enum Migrations {
     public static let all: [Migration] = [
         version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
-        version11, version12, version13, version14,
+        version11, version12, version13, version14, version15,
     ]
 
     /// The newest schema version this build understands.
@@ -632,5 +632,101 @@ public enum Migrations {
             ) STRICT
             """,
             "ALTER TABLE ledger_journal ADD COLUMN adopted_ms INTEGER",
+        ])
+
+    /// Devices' recovery after a restore (R2 plan §6, §10 F-03): one-use recovery challenges bound to an
+    /// installation, a purpose, the restore that installed the database and its reserved epoch; each device's evidence
+    /// report, kept as the exact signed bytes with the facts Core verified in it, the revocations an authentic roster
+    /// in it shows, and the containment a report after the release forced; the owner's reauthorization of an
+    /// installation for a restore; and the credentials devices replaced after a release, with every replaced verifier
+    /// kept as retired.
+    static let version15 = Migration(
+        version: 15, summary: "R2 device recovery",
+        statements: [
+            """
+            CREATE TABLE ledger_recovery_challenges (
+                nonce BLOB PRIMARY KEY CHECK (length(nonce) = 32),
+                installation BLOB NOT NULL CHECK (length(installation) = 16),
+                purpose TEXT NOT NULL CHECK (purpose IN ('evidence', 'credential')),
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                epoch BLOB NOT NULL CHECK (length(epoch) = 16),
+                issued_ms INTEGER NOT NULL,
+                expires_ms INTEGER NOT NULL CHECK (expires_ms > issued_ms),
+                used_digest BLOB CHECK (used_digest IS NULL OR length(used_digest) = 32)
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_recovery_challenges_installation ON ledger_recovery_challenges (installation, purpose)",
+            """
+            CREATE TABLE ledger_device_evidence (
+                digest BLOB PRIMARY KEY CHECK (length(digest) = 32),
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                installation BLOB NOT NULL CHECK (length(installation) = 16),
+                evidence BLOB NOT NULL,
+                received_ms INTEGER NOT NULL,
+                after_release INTEGER NOT NULL CHECK (after_release IN (0, 1))
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_device_evidence_run ON ledger_device_evidence (restore_id, installation)",
+            """
+            CREATE TABLE ledger_device_facts (
+                evidence BLOB NOT NULL CHECK (length(evidence) = 32),
+                item INTEGER NOT NULL CHECK (item >= 0),
+                kind TEXT NOT NULL CHECK (kind IN ('roster', 'receipt', 'pending')),
+                verified INTEGER NOT NULL CHECK (verified IN (0, 1)),
+                version INTEGER CHECK (version IS NULL OR version >= 1),
+                digest BLOB CHECK (digest IS NULL OR length(digest) = 32),
+                operation_id BLOB CHECK (operation_id IS NULL OR length(operation_id) = 16),
+                statement BLOB,
+                PRIMARY KEY (evidence, item),
+                CHECK ((kind = 'roster') = (version IS NOT NULL)),
+                CHECK ((kind = 'roster') = (digest IS NOT NULL)),
+                CHECK ((kind = 'roster') = (operation_id IS NULL)),
+                CHECK ((kind = 'receipt') = (statement IS NOT NULL)),
+                CHECK (kind != 'pending' OR verified = 0)
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_evidence_revocations (
+                installation BLOB NOT NULL CHECK (length(installation) = 16),
+                evidence BLOB NOT NULL CHECK (length(evidence) = 32),
+                position INTEGER NOT NULL CHECK (position >= 0),
+                roster_version INTEGER NOT NULL CHECK (roster_version >= 1),
+                recorded_ms INTEGER NOT NULL,
+                PRIMARY KEY (installation, evidence)
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_containments (
+                evidence BLOB PRIMARY KEY CHECK (length(evidence) = 32),
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                installation BLOB NOT NULL CHECK (length(installation) = 16),
+                contained_ms INTEGER NOT NULL
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_reauthorizations (
+                installation BLOB NOT NULL CHECK (length(installation) = 16),
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                reauthorized_ms INTEGER NOT NULL,
+                PRIMARY KEY (installation, restore_id)
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_credential_replacements (
+                installation BLOB NOT NULL CHECK (length(installation) = 16),
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                verifier BLOB NOT NULL CHECK (length(verifier) = 32),
+                replaced_ms INTEGER NOT NULL,
+                PRIMARY KEY (installation, restore_id)
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_retired_credentials (
+                verifier BLOB PRIMARY KEY CHECK (length(verifier) = 32),
+                installation BLOB NOT NULL CHECK (length(installation) = 16),
+                retired_ms INTEGER NOT NULL,
+                replaced_ms INTEGER NOT NULL
+            ) STRICT
+            """,
         ])
 }
