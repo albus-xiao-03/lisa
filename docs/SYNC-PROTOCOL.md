@@ -1335,7 +1335,8 @@ A Core database that a restore installs from a verified backup comes back held f
   - No member authenticates.
   - Every route of Core's `/v2` API answers `temporarily_unavailable` (503, `Retry-After: 5`) with the detail "Core
     is held for review after a restore", before anything of the request is read. This covers the member and the
-    enrollment routes alike. These refusals are expected, so they are logged at debug level, not as warnings.
+    enrollment routes alike. These refusals are expected, so they are logged at debug level, not as warnings. A
+    device's recovery routes are the only exceptions (M3e5b, "Recovery routes and the owner's reauthorization").
   - The owner's administration still answers its reads:
     - A revocation or a delegation answers 409 `conflict`, naming the hold. An invitation is refused because admission
       is closed.
@@ -1914,7 +1915,7 @@ and Core keeps the report as evidence that restricts and never grants. Once the 
 reauthorizes each returning installation, and an installation that reported its evidence replaces the credential the
 restore retired. `RecoveryTransport.swift` in `LisaSyncProtocol` holds the documents, and `LedgerDeviceRecovery.swift`
 in `LisaCoreLedger` the ledger's side. R2-DEC-33 records why each rule was chosen. The `/v2` routes that carry the
-documents, the owner's command and the device's client come with M3e5b and M3e5c.
+documents and the owner's command come with M3e5b (below), and the device's client with M3e5c.
 
 - **Authentication.** A retired credential proves nothing. A recovery request authenticates with the TLS client leaf
   that Core's current roster binds, unexpired, to an active installation, as for a member (M3c1), and evidence and
@@ -1989,6 +1990,67 @@ documents, the owner's command and the device's client come with M3e5b and M3e5c
 - **The identity review** lists every installation of the current roster with its status, whether its credential is
   still retired, its reports, its reauthorization, its replacement and whether a reported roster revoked it, with the
   run's state and whether Core is contained.
+
+### Recovery routes and the owner's reauthorization (M3e5b)
+
+The routes carry M3e5a's documents between a returning device and Core, and the owner's offline command reauthorizes
+the device once the review released Core (plan §6, §10 F-03). `RecoveryRequests.swift` in `LisaCoreAPI` holds the
+routes, and `HostCoreRecovery.swift` in `LisaHost` the owner's side. R2-DEC-34 records why each rule was chosen.
+
+- **Routes.** Each takes POST only and no query parameters, and its body is one canonical document:
+  - `POST /v2/recovery/challenges`: a `recovery_challenge_request` of at most 1 KiB, answered with the
+    `recovery_challenge`;
+  - `POST /v2/recovery/evidence`: the exact signed `recovery_evidence`, of at most Core's control bound (524,288
+    bytes, the batch bound), answered with the `recovery_evidence_answer`;
+  - `POST /v2/recovery/credential`: the exact signed `recovery_credential`, of at most 4 KiB, answered with the
+    `recovery_credential_answer`.
+- **The held gate's only exceptions.** `CoreDeviceAPI.handle` answers the recovery routes before it applies the held
+  gate, and every other route keeps it: while a restore holds Core, a member's route, a candidate's and a path Core
+  does not serve, even one beside the recovery routes, answer `temporarily_unavailable` before anything of the request
+  is read. A held Core issues evidence challenges and records evidence. A `credential` challenge or a credential
+  request answers `temporarily_unavailable` with the hold's detail, logged at debug level as the gate's refusals are.
+- **Proofs.** No bearer credential is read: a restore retired it. The connection's TLS client leaf must be present,
+  within its validity, whose start may lie ahead of Core's clock by the allowed skew (300 seconds by default), and hold
+  a P-256 key, as a member's (M3c3). The check is shared (`transportLeafDigest`), and a member's request still
+  presents its credential first. The leaf's SPKI digest goes to the ledger, which requires Core's current roster to
+  bind it, unexpired, to the installation the body names, and verifies the document's signature (M3e5a).
+- **Order.** The method (400 `invalid_value`), the client leaf (401 `unauthenticated`), the body's bound (413
+  `limit_exceeded`) and the query parameters (400 `unknown_field`) are judged in that order; then the ledger reads the
+  body. A refused request spends no challenge.
+- **Refusals** map as for members (M3c3):
+  - no restore installed the database: 400 `invalid_value`, "no restore installed this Core: there is no recovery";
+  - a `credential` challenge or a credential request while held: 503 `temporarily_unavailable`;
+  - a leaf that Core's current roster does not bind to the installation, an installation it does not hold, an expired
+    binding, or a signature that does not verify: 401 `unauthenticated`;
+  - an installation revoked in Core's roster or in a roster a device reported: 403 `revoked`;
+  - a challenge Core never issued for the request: 409 `binding_mismatch`; a used one: 403 `replayed`; an expired
+    one: 403 `expired`;
+  - a fifth unused challenge per installation and purpose: 429 `throttled`; a fifth report per installation and run:
+    413 `limit_exceeded`;
+  - another dataset, run or epoch, a contained Core, no credential that a restore retired, or a verifier already
+    registered: 400 `invalid_value`;
+  - no reauthorization, or no evidence, for the run: 403 `forbidden`.
+- **Logging.** A refusal is logged at debug level with the route's name, `/recovery/challenges`, `/recovery/evidence`
+  or `/recovery/credential`, and its code. No nonce, credential, signature or certificate digest is logged.
+- **Bounds.** The listener's bound for `/v2` stays the largest route's, an operations batch (715,436 bytes), above the
+  evidence route's.
+- **Status.** `GET /admin/core/status` carries `contained`, true while Core is contained (M3e5a); a host that does not
+  report it leaves it out. While it stands, `lisa core status` adds a line saying that admission stays closed and no
+  device credential is replaced, and that `lisa core recovery` lists the evidence.
+- **Reauthorization.** `lisa core recovery reauthorize <installation>` runs offline, while no host runs, under the data
+  directory's lock, around `CoreLedger.reauthorize` (M3e5a). It reads the installation's ID as written, as `lisa core
+  revoke` reads it. It prints the reauthorization, or that the installation was already reauthorized and when. It is
+  refused while a restore holds Core, pointing to `lisa core recovery` for what is outstanding, and for an installation
+  revoked in Core's roster or in a roster a device reported, whose device must enroll again as a new device.
+- **The listing.** `lisa core recovery` adds the devices of the restore that installed the database: the run's state
+  and whether Core is contained; each installation of the current roster, in the roster's order, by installation ID,
+  with its status, whether its credential is retired or in use, its reports, its reauthorization, its replacement and
+  whether a reported roster revoked it; and each report with when it arrived, whether after the release and whether it
+  contained Core, and its facts by state: the roster's version and state, the receipts held, beyond the history, in
+  conflict with it or unverified, and the operations possibly submitted without a receipt, with how many the history
+  decided. `--json` gives them as `devices`.
+- **Checkpoints are carried.** A restore leaves the checkpoints devices reported (M3c1) as they were: each names its
+  epoch, a report in the new epoch replaces it, and `lisa core devices` reads only the current epoch's.
 
 ## Verification
 
