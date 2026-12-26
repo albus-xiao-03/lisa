@@ -1,5 +1,6 @@
 // How Core's `/v2` API reads a member request (R2 plan §5.1, R2-DEC-14): the two authentication proofs, strict query
-// parameters, and typed refusals with a retry direction that never reveal secrets or owner content.
+// parameters, and typed refusals with a retry direction that never reveal secrets or owner content. A device's
+// recovery after a restore presents the client certificate alone (RecoveryRequests.swift).
 
 import Foundation
 import LisaAPIContract
@@ -22,6 +23,14 @@ extension CoreDeviceAPI {
         guard parts.count == 2, parts[0].lowercased() == "bearer",
             let credential = try? CanonicalBase64URL.decode(String(parts[1]), byteCount: 32)
         else { throw CoreLedgerError.unauthenticated("the device credential is malformed") }
+        return try ledger.authenticate(
+            credential: credential, transportLeaf: try transportLeafDigest(leaf, now: now), nowMilliseconds: now)
+    }
+
+    /// The SHA-256 of the SPKI of the TLS client certificate that a request's connection presented, which the ledger
+    /// looks for in Core's roster. The certificate must hold a P-256 key and be within its validity, whose start may
+    /// lie ahead of Core's clock by the allowed skew.
+    func transportLeafDigest(_ leaf: APIClientLeaf?, now: Int64) throws -> Data {
         guard let leaf else {
             throw CoreLedgerError.unauthenticated("the connection presented no client certificate")
         }
@@ -32,8 +41,7 @@ extension CoreDeviceAPI {
         guard (try? P256PublicKey(spkiDER: spki)) != nil else {
             throw CoreLedgerError.unauthenticated("the client certificate's key is not a P-256 key")
         }
-        return try ledger.authenticate(
-            credential: credential, transportLeaf: Digests.sha256(spki), nowMilliseconds: now)
+        return Digests.sha256(spki)
     }
 
     // MARK: Refusals
@@ -78,7 +86,7 @@ extension CoreDeviceAPI {
 
     /// The route `path` names, safe to log: a path Core does not serve is logged as `unknown`.
     static func routeName(_ path: String) -> String {
-        Route(path)?.path ?? EnrollmentRoute(path)?.path ?? "unknown"
+        Route(path)?.path ?? EnrollmentRoute(path)?.path ?? RecoveryRoute(path)?.path ?? "unknown"
     }
 
     /// The kind of an error, safe to log.
