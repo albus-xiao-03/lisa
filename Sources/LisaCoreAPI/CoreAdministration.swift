@@ -17,7 +17,9 @@ import LisaSyncProtocol
 public enum CoreAdministration {
     /// Core's status. `waitingIntroductions` counts the introductions that wait for the owner, when the caller read
     /// them.
-    public static func status(_ overview: LedgerOverview, waitingIntroductions: Int? = nil) -> CoreStatusDTO {
+    public static func status(
+        _ overview: LedgerOverview, waitingIntroductions: Int? = nil, journal: CoreJournalDTO? = nil
+    ) -> CoreStatusDTO {
         let status = overview.status
         let seen = firstSeen(overview)
         return CoreStatusDTO(
@@ -30,7 +32,8 @@ public enum CoreAdministration {
             waitingOperations: status.waiting, securityEvents: status.securityEvents,
             admissionOpen: status.admissionOpen, coverageComplete: status.coverageComplete,
             neverSeenDevices: overview.members.filter { $0.status == .active && seen[$0.installation] == nil }.count,
-            waitingIntroductions: waitingIntroductions, recovery: status.recovery.map { Self.recovery($0) })
+            waitingIntroductions: waitingIntroductions, recovery: status.recovery.map { Self.recovery($0) },
+            journal: journal)
     }
 
     /// The restore that holds Core for review.
@@ -202,19 +205,23 @@ public struct CoreAdminAPI: Sendable {
     let logger: Logger
     let clock: @Sendable () -> Int64
     let released: @Sendable () async -> String?
+    let journal: @Sendable () -> CoreJournalDTO?
 
     /// - Parameters:
     ///   - clock: Core's current time, in milliseconds since 1970.
     ///   - released: applies to Core's agenda the decisions a revocation released, and returns why it could not, or
     ///     nil. The revocation stands either way.
+    ///   - journal: the state of Core's evidence journal for the status, or nil when Core keeps none.
     public init(
         ledger: CoreLedger, logger: Logger, clock: @escaping @Sendable () -> Int64,
-        released: @escaping @Sendable () async -> String?
+        released: @escaping @Sendable () async -> String?,
+        journal: @escaping @Sendable () -> CoreJournalDTO? = { nil }
     ) {
         self.ledger = ledger
         self.logger = logger
         self.clock = clock
         self.released = released
+        self.journal = journal
     }
 
     /// Answers one request. Every failure is an `APIErrorBody` response; nothing private is reflected.
@@ -223,7 +230,8 @@ public struct CoreAdminAPI: Sendable {
             if request.method == .get, request.path == CoreAdministrationRoutes.status {
                 try Self.requireNoBody(request)
                 let waiting = CoreAdministration.waiting(try ledger.introductions(nowMilliseconds: clock()))
-                return try Self.success(CoreAdministration.status(ledger.overview(), waitingIntroductions: waiting))
+                return try Self.success(
+                    CoreAdministration.status(ledger.overview(), waitingIntroductions: waiting, journal: journal()))
             }
             if request.method == .get, request.path == CoreAdministrationRoutes.devices {
                 try Self.requireNoBody(request)
