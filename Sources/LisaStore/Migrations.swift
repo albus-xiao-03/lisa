@@ -19,7 +19,7 @@ public struct Migration: Hashable, Sendable {
 public enum Migrations {
     public static let all: [Migration] = [
         version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
-        version11, version12,
+        version11, version12, version13,
     ]
 
     /// The newest schema version this build understands.
@@ -550,5 +550,39 @@ public enum Migrations {
             UPDATE ledger_identity SET installed_restore = (
                 SELECT restore_id FROM ledger_restores ORDER BY rowid DESC LIMIT 1)
             """,
+        ])
+
+    /// Core's evidence journal (R2 plan §6): the ledger's record of the journal it keeps on another volume. It names
+    /// the journal, the last entry this ledger published there with its digest, the cut that entry carried and the
+    /// writer incarnation that appended it, an entry the ledger began to publish and has not recorded since, which the
+    /// next append or start resolves, and the journal this one replaced when the owner started it in its place.
+    /// Tombstones are read by position, for the journal's deletion guards.
+    static let version13 = Migration(
+        version: 13, summary: "R2 Core evidence journal",
+        statements: [
+            """
+            CREATE TABLE ledger_journal (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                journal BLOB NOT NULL CHECK (length(journal) = 16),
+                sequence INTEGER NOT NULL CHECK (sequence >= 0),
+                digest BLOB CHECK (digest IS NULL OR length(digest) = 32),
+                cut BLOB,
+                incarnation BLOB CHECK (incarnation IS NULL OR length(incarnation) = 16),
+                pending_sequence INTEGER CHECK (pending_sequence IS NULL OR pending_sequence = sequence + 1),
+                pending_digest BLOB CHECK (pending_digest IS NULL OR length(pending_digest) = 32),
+                replaced_journal BLOB CHECK (replaced_journal IS NULL OR length(replaced_journal) = 16),
+                replaced_sequence INTEGER CHECK (replaced_sequence IS NULL OR replaced_sequence >= 0),
+                replaced_digest BLOB CHECK (replaced_digest IS NULL OR length(replaced_digest) = 32),
+                recorded_ms INTEGER NOT NULL,
+                CHECK ((sequence = 0) = (digest IS NULL)),
+                CHECK ((sequence = 0) = (cut IS NULL)),
+                CHECK ((sequence = 0) = (incarnation IS NULL)),
+                CHECK ((pending_sequence IS NULL) = (pending_digest IS NULL)),
+                CHECK ((replaced_journal IS NULL) = (replaced_sequence IS NULL)),
+                CHECK (replaced_journal IS NOT NULL OR replaced_digest IS NULL),
+                CHECK (replaced_journal IS NULL OR (replaced_sequence = 0) = (replaced_digest IS NULL))
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_entities_tombstones ON ledger_entities (position) WHERE tombstone_operation IS NOT NULL",
         ])
 }
