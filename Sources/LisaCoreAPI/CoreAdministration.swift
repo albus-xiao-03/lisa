@@ -33,7 +33,7 @@ public enum CoreAdministration {
             admissionOpen: status.admissionOpen, coverageComplete: status.coverageComplete,
             neverSeenDevices: overview.members.filter { $0.status == .active && seen[$0.installation] == nil }.count,
             waitingIntroductions: waitingIntroductions, recovery: status.recovery.map { Self.recovery($0) },
-            journal: journal)
+            journal: journal, contained: status.contained)
     }
 
     /// The restore that holds Core for review.
