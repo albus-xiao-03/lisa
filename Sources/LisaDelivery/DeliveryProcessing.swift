@@ -30,7 +30,9 @@ enum Resolution {
 
 extension DeliveryOutbox {
     /// Processes a delivery claimed by `claimDue`. Nothing is transmitted before the attempt is durably marked as
-    /// submitting, so a crash before that point leads to a retry and a crash after it to "outcome unknown".
+    /// submitting, so a crash before that point leads to a retry and a crash after it to "outcome unknown". With a
+    /// witness, a live attempt is witnessed before it is marked submitting, and one that cannot be witnessed is
+    /// deferred without counting the attempt.
     public func process(_ claimed: Delivery) async throws -> ProcessOutcome {
         let owner = try settings.currentSettings()
         let now = clock.now()
@@ -63,10 +65,29 @@ extension DeliveryOutbox {
                 return try finish(claimed, state: .cancelled, reason: "expired during quiet hours", audit: .skipped)
             }
         }
+        if claimed.mode == .live, let witness {
+            do {
+                try await witness.witness(
+                    WitnessedSubmission(
+                        delivery: claimed.id.rawValue, payloadKey: claimed.payloadKey,
+                        channel: claimed.channel.rawValue,
+                        attempt: claimed.attempts.last?.number ?? claimed.attempts.count))
+            } catch {
+                logger.warning(
+                    "a delivery was deferred: its submission could not be witnessed",
+                    ["delivery": .public(claimed.id.rawValue), "error": .private(String(describing: error))])
+                return try deferDelivery(
+                    claimed, until: clock.now().addingTimeInterval(Self.unwitnessedRetrySeconds),
+                    reason: "deferred: its submission could not be witnessed")
+            }
+        }
         guard let submitting = try markSubmitting(claimed) else { return .leaseLost }
         let result = await send(request, mode: claimed.mode)
         return try record(result, for: submitting, owner: owner)
     }
+
+    /// How long a delivery whose submission could not be witnessed waits before it is tried again.
+    static let unwitnessedRetrySeconds: TimeInterval = 60
 
     func resolve(_ delivery: Delivery, _ prepared: PreparedDelivery, owner: OwnerSettings, now: Date, zone: TimeZone)
         throws -> Resolution
@@ -259,11 +280,13 @@ extension DeliveryOutbox {
     }
 
     /// Puts a delivery back to pending without counting an attempt (nothing was transmitted).
-    func deferDelivery(_ claimed: Delivery, until date: Date) throws -> ProcessOutcome {
+    func deferDelivery(_ claimed: Delivery, until date: Date, reason: String = "deferred until quiet hours end") throws
+        -> ProcessOutcome
+    {
         let saved = try updateClaimed(claimed) { delivery in
             _ = delivery.attempts.popLast()
             delivery.state = .pending
-            delivery.stateReason = "deferred until quiet hours end"
+            delivery.stateReason = reason
             delivery.nextAttemptAt = date
             delivery.leaseExpiresAt = nil
             return nil
