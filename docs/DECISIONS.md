@@ -4325,3 +4325,237 @@ Requirement IDs are R2 requirements unless marked R1.
   - R2-L29 in part: the owner's settlement closes the deliveries and reminders that a replaced copy may have sent or
     fired, as outcome unknown where an attempt was submitting, or leaves them to R1's recovery on the owner's
     statement. A held host sends and fires nothing (R2-DEC-28), and the release requires the settlement.
+
+## R2-DEC-31 — M3e4a: Core's evidence journal, kept off the data volume
+
+- **Origin.**
+  - Plan §6 asks Core to "maintain non-rewinding off-volume evidence of trust transitions, revocations, deletion
+    guards, writer fences and submission history separately from ordinary backups", to "record its last verified cut
+    and unknown tail", and to back up "a consistent SQLite cut ... and a signed manifest of ... related journal
+    prefix". It also says that "a journal prefix or clean-shutdown marker cannot close a missing tail". R2-D12 asks
+    that a restore never replay uncertain emails, calls or notification submissions blindly.
+  - R2-DEC-26 left M3e4 the journal's last verified cut, "in a new manifest format where the manifest must carry it",
+    and recorded that a backup's verification "cannot tell whether Core's history went further after the cut. That is
+    the fence's and the journal's".
+  - `notes/m3e4-design.md` sets out the journal and splits it in two: M3e4a, the journal itself (this decision), and
+    M3e4b, the journal at restore (R2-DEC-32). Its last section records what changed while M3e4a was implemented and
+    tested.
+  - These choices were made on 25 and 26 December 2026. None changes the architecture or a dependency.
+    - Schema 13 adds `ledger_journal`, the ledger's record of its journal.
+    - `LisaCoreLedger` gains `CoreJournal.swift` (the format: `JournalID`, `CoreJournalCut`, `CoreJournalReference`,
+      `CoreJournalStart`, `CoreJournalSubmission`, `CoreJournalEvent`, `CoreJournalEntryBody`,
+      `SignedCoreJournalEntry`, `CoreJournalDirectory`, `CoreJournal.verify`, `CoreJournalError`) and
+      `LedgerJournal.swift` (the ledger's record, open, append, containment, the offline append and the replacement).
+      `CoreBackup` writes and reads format `lisa-core-backup-2`, which names the journal prefix.
+    - `LisaPorts` gains `SubmissionWitness`, which `DeliveryOutbox` asks before it marks a live attempt submitting.
+    - `LisaStorage.observeLedgerCommits` lets the host's keeper append after every commit of the ledger while the host
+      serves.
+    - `LisaConfig` reads `core.journalDirectory` and `core.journalOnDataVolume`.
+    - `LisaHost` gains `HostCoreJournal.swift`: the placement check, the keeper, the held ledger's check,
+      `verifyCoreJournal` and `startCoreJournal`. The fence and the last release append offline; backups, restores
+      and status name the journal.
+    - `LisaCLI` gains `lisa core journal verify` and `lisa core journal start --replacing`, and journal lines in
+      `lisa core status`, `lisa core backup` and `lisa core verify-backup`.
+  - `docs/OPERATIONS.md` ("Core's evidence journal") describes the configuration and commands.
+    `docs/SYNC-PROTOCOL.md` ("Core's evidence journal (M3e4a)") states the format and the rules.
+- **Decided.**
+  - **The journal is evidence, never authority.** It records Core's facts as Core commits them, and releases nothing.
+    The cut of its last entry is its last verified cut, and whatever Core committed after it is the journal's unknown
+    tail: no entry closes it. M3e4a uses the journal to refuse; M3e4b uses it at a restore.
+  - **It is kept apart from the data.**
+    - The directory must lie outside the data directory, which must not lie inside it.
+    - It must be a directory owned by the user Lisa runs as and writable by no other user.
+    - It must lie on another file system than the data directory (`st_dev`), unless the owner sets
+      `core.journalOnDataVolume`, and status says which.
+
+    It is checked at every start, and by every owner step that appends. Before every append while a host runs, it
+    must still be the directory Core started with, by device and inode, so the empty mount point of a volume no longer
+    mounted is never written.
+  - **It does not rewind.**
+    - An entry is published by a hard link from a synced staged file, which fails when the name exists, so no crash or
+      second writer replaces an entry.
+    - Entries are chained by digest, and each is signed by Core's current key.
+    - The ledger records the last entry it published, and Core does not start with a journal that does not end
+      exactly there. A journal that lost entries, holds another journal, or went on without this database is
+      refused, with what the owner can do.
+  - **The facts are derived from the ledger's own tables**, after the last entry's cut: signing keys and epochs by
+    count, recovery heads and fences by ordinal, roster versions by version, tombstones by position, and restores by
+    count. Facts committed while no append ran, by an owner's step, before a crash or while the journal could not be
+    written, are therefore appended later, and none can be missed by a writer of a fact that forgot to record it.
+    - Signer events come first, so an entry carries the statement of the key that signs it.
+    - An append that needs several entries gives all but the last the earlier cut, so one that stops halfway derives
+      the same facts again. A fact may then appear twice, which is harmless.
+    - Coverage is not journaled. Its rows change in place as scopes are verified and released, so no marker that
+      only grows can follow them. A release is journaled by what it commits: the epoch it confirms, a roster and the
+      recovery head.
+  - **An entry is recorded before it is published.** It is recorded as pending, with its digest, in the transaction
+    that signs it, while the record still ends where the append began and Core still signs with the key read. Before
+    every append and at a start, a pending entry is settled. It is adopted, once the directory is synced, when the
+    journal holds it. It is forgotten when the journal holds nothing under its sequence. It is another writer's when
+    the journal holds another entry there.
+  - **When Core appends.**
+    - At a start, after the checks, and before Core publishes anything.
+    - While the host runs: in every runtime cycle, at a clean stop and, while it serves its API, after every commit of
+      the ledger, one append at a time.
+    - An append without events publishes nothing, except at a clean stop, which appends the cut alone when it moved.
+      The journal does not grow with every commit.
+    - A failed append is reported in the cycle and in Core's status, and retried. A start refuses instead.
+  - **Another writer's entry closes Core.** When a publication finds its sequence taken, Core closes admission and
+    records the security event `journal_foreign_entry` in one transaction. It then appends and witnesses nothing more,
+    so no live delivery is submitted, and the next start refuses, naming the entry.
+  - **Every live delivery attempt is witnessed before it is submitted.** `DeliveryOutbox` asks the host's
+    `SubmissionWitness` before it marks an attempt submitting.
+    - One that cannot be witnessed waits 60 seconds, its attempt not counted, so nothing leaves unwitnessed.
+    - Dry-run deliveries are not witnessed.
+    - The event holds the delivery, the attempt, the channel and a digest of the payload key, never the content.
+  - **The journal is optional until it begins.** Without a directory and without a record, Core keeps none. A host
+    with a directory configured begins one at its first start, in a directory that holds no entry. From then on Core
+    does not start without its directory.
+  - **A held ledger writes nothing to its journal**, since how the journal goes on is for the review to settle.
+    - A host checks the journal without writing, and status shows what would keep Core from starting with it.
+    - `lisa core fence` appends the fence at the copy before its tail is written, so the tail's manifest names the
+      entry that records the fence: the copy's signed final journal position.
+    - The last `lisa core recovery release` appends what the review committed.
+    - Neither step fails for the journal. What it could not append is reported and appended by the next start.
+  - **The owner begins a new journal** with `lisa core journal start --replacing`, while no host runs, when the
+    journal was lost or holds entries this Core did not write.
+    - The configured directory must hold no entry.
+    - In one transaction the ledger records a new journal, naming the old one with the last sequence and digest it
+      published there, and the security event `journal_replaced`. The new journal's first entry, whose `start` names
+      the old journal, is then published with Core's current key.
+    - It is refused while a restore holds the ledger, at a fenced copy, and before Core keeps any journal.
+    - The old journal is neither read nor changed, and stays evidence.
+  - **Backups name the journal prefix** (R2-DEC-26's obligation). A ledger that keeps a journal writes manifest format
+    `lisa-core-backup-2`, whose `journal` names the journal, the last sequence the ledger recorded publishing there,
+    and above 0 that entry's digest and cut position. Without a record it writes format 1. Each format must have, or
+    must lack, `journal`, and verification compares it with the backup database's record. A backup stays read-only
+    and appends nothing.
+  - **Verification starts from Core's signing-key history**, which the data directory's ledger holds. A key that a
+    continuity statement in the journal introduces counts only when the statement verifies from a key already known.
+    `lisa core journal verify` also compares the journal with the ledger's record, and exits 1 when Core would not
+    start with it.
+- **Rejected.**
+  - An entry for every commit. The journal would grow with every task and operation; the cut alone is appended at a
+    clean stop.
+  - Recording each fact where the ledger commits it. An owner's offline step, a crash or a journal that could not be
+    written would lose facts; derivation from the tables is complete by construction.
+  - Renaming a staged entry into place, which replaces a name that exists. A link does not.
+  - Adopting an entry this ledger did not publish, or starting on a journal that does not end where the ledger
+    recorded.
+  - Accepting a directory on the data directory's volume without the owner's explicit setting.
+  - Writing to the journal while a restore holds Core.
+  - Failing a fence or a release because the journal could not be appended. Each is recorded before the append, so a
+    fence would stop before its tail is written, and a release that took effect would report a failure. The next
+    start appends what is missing.
+  - An actor for the keeper. The runtime cycle and the clean stop are synchronous and the witness is asynchronous; a
+    lock held for each append serializes all three without suspending inside a transaction of the ledger.
+  - Content in the journal: entries hold identifiers, positions and digests only.
+- **Recorded limitations.**
+  - Another writer's entry is found at Core's next publication, since an append without events publishes nothing.
+    A copy that writes the journal while this Core has nothing to append is found at this Core's next fact or witness,
+    or at its next start.
+  - Until M3e4b, a restore does not read the journal. A released Core whose journal went on after the backup starts
+    only when the review installed a tail that continues the journal; otherwise the owner begins a new journal, and
+    nothing checks what the old journal witnessed after the backup against the installed history. Witnessed
+    submissions do not change the settlement of a restore's deliveries yet.
+  - The journal is never pruned.
+  - Verification needs the data directory's key history; there is no verification from an independent anchor alone.
+  - The tests put every journal directory on the data directory's volume, as every folder of this machine's checkout
+    lies on one volume, and the hosts accept it in their configuration. A journal on another volume was not
+    exercised. A volume no longer mounted was simulated by moving the directory away and leaving an empty one.
+  - The durability of entries rests on syncing the staged file and the directory. No test stops a process or the
+    machine during a publication.
+  - The witness was exercised with live local notifications, through a recording notification center standing in for
+    the platform's. Email and calls take the same path, but no live provider took part.
+  - Everything ran on Linux, with synthetic data. No Apple platform built or ran the journal.
+- **Obligations on later milestones.**
+  - M3e4b (R2-DEC-32), the journal at restore:
+    - the restore reads and verifies the configured journal, finds the backup's prefix in it and records the
+      witnessed tail after the cut, then makes the restored ledger the journal's writer;
+    - the release requires the installed history to hold every fact witnessed after the cut;
+    - a witnessed submission settles as outcome unknown under either settlement;
+    - the review's listing shows the witness.
+  - M8: refusing regenerated deliveries whose payload a witness names (plan §8 item 5).
+  - M3h: harness cases and matrix rows for the journal and its commands.
+  - Later: pruning, and verification from an independent anchor.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, through
+  the production ledger and host and the `lisa` executable of the debug build. Every journal directory lay on the data
+  directory's volume, which the hosts accepted in their configuration. No Apple platform, physical device, live
+  provider or external network took part.
+  - The sources built (logs 2037–2042, 2045, 2047). The first build with the host's keeper warned of an `as` test that
+    always held, which was fixed (logs 2038, 2039). Lint was clean once eight long lines and two line breaks were
+    fixed (logs 2043, 2044). The R1 suite passed before the first scratch suite was built (log 2046).
+  - `journal-tests-01/` did not build: a test called the asynchronous `createTasks` without `await` (log 2048).
+  - `journal-tests-02/` (logs 2050–2051): 30 tests in 6 suites, built without warnings. 29 passed. One failed by a
+    fault of the test: it expected the local delivery's payload to name the task's reminder, but a reminder fires a
+    notification, and the delivery names that notification.
+  - `journal-tests-03/` (logs 2053–2054) expects the notification's key. Its 30 tests in 6 suites passed, built
+    without warnings.
+  - Mutation checks: `mutations-40/`, 58 mutations against `journal-tests-03/` (logs 2055–2112, driver output
+    `logs/2055-2112-mutations-40-driver.txt`). Each built the `lisa` executable and the suite with its change and ran
+    the whole suite. They cover:
+    - the entry's strict form, verification, and the directory's numbering and publication (10);
+    - the facts derived since a cut (7), and the writer, the cut alone and entries split at 128 events (5);
+    - the pending entry (2), the checks at a start and before an append (4), and the owner's new journal and
+      containment (4);
+    - the directory's placement and identity (6);
+    - the keeper: another writer's entry, containment, the clean stop, a closed keeper, the witness's event, a held
+      Core, an unconfigured directory, the cycle's append and the run loop (9);
+    - the witness of live deliveries (3), backup format 2 (4), the appends of a fence and of the last release (2),
+      and the command line's exits (2).
+
+    55 failed a test of the path they changed. Three survived:
+    - j07 admitted a continuity statement without checking the old key's signature (log 2061): no test forged a
+      statement inside an entry that the new key signed;
+    - j42 let a closed keeper append (log 2096): no test appended after a host closed;
+    - j47 no longer ran the appender while the host serves (log 2101): no test waited for an append without a runtime
+      cycle.
+
+    Each log records its file restored with the digest it had before the run, and none reports a full disk. After the
+    run, every source matched its digest from before it (`mutations-40/sources.txt`).
+  - `journal-tests-04/` adds a test for each survivor. It did not build: the two host tests read a `dataset` that
+    `CoreLedger` does not have (log 2114).
+  - `journal-tests-05/` reads the dataset from the ledger's status. It built without warnings (log 2116). With the
+    `lisa` executable rebuilt on the restored sources (log 2117), its 32 tests in 6 suites passed (log 2118).
+  - `mutations-42/` ran the three survivors again, against `journal-tests-05/` (logs 2119–2121, driver output
+    `logs/2119-2121-mutations-42-driver.txt`). Each failed the test added for it, and every source matched its digest
+    afterwards. `mutations-41/`, written for `journal-tests-04/`, never ran.
+  - To keep room, the build output of `journal-tests-01/` to `journal-tests-04/` was removed (logs 2049, 2052, 2113,
+    2115), and the regression and its follow-ups removed each suite's after its run (logs 2169, 2179). Sources, run
+    artifacts and logs stay.
+  - Rebuilt on the final source (`regression-m3e4a/run.sh`, logs 2122–2169, driver log 2170):
+    - lint was clean (log 2122), the build had no warnings (log 2123), and the R1 suite passed, 376 tests in 66
+      suites (log 2124);
+    - the harness gave 28 PASS, with its case list unchanged (logs 2125–2126, `harness-24/`);
+    - seventeen of the twenty-one M3 scratch suites built without warnings and passed, 513 tests in all:
+      `journal-tests-05/` (32 tests), `restore-tests-04/` (33), `host-core-tests-04/` (35),
+      `introduction-client-tests-06/` (34), `introduction-routes-tests-03/` (17), `introduction-tests-07/` (54),
+      `enrollment-tests-08/` (29), `enrollment-client-tests-08/` (40), `core-invitations-tests-08/` (20),
+      `enrollment-routes-tests-02/` (14), `ledger-tests-06/` (41), `router-tests-05/` (18), `authority-tests-08/`
+      (53), `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `link-tests-10/` (19) and `core-admin-tests-08/`
+      (35);
+    - four built without warnings and failed in their tests' expectations alone. Three failed where M3e4a's intended
+      changes, schema 13 and backup format 2, were expected to break them:
+      - `review-tests-06/` (log 2132) failed `installedBackfill`: its copy of a database, taken back to schema 11 with
+        only migration 12's additions dropped, still held migration 13's table, which migration 13 then could not
+        create;
+      - `held-tests-05/` (log 2136) failed its one expectation that schema 12 is the newest;
+      - `core-backup-tests-06/` (log 2140) failed its two tests of a format this version does not read, which named
+        `lisa-core-backup-2`.
+
+      The fourth, `recovery-tests-03/` (log 2130), failed one test by a fault of its tests that M3e4a did not cause.
+      The run's random restore ID began with `-` (`-lJWPioVBd6syeCJNLNQ7w`), and two tests pass the ID to
+      `--restore` as a separate argument, which the command line reads as an option without its value (exit 64). The
+      command's help says that such an ID is given as `--restore=-…`.
+    - The new copies change only those expectations, and built without warnings and passed on the same source
+      (`regression-m3e4a/followups.sh`, logs 2171–2178, removal log 2179, driver log 2180): `recovery-tests-04/` (26
+      tests) gives every restore ID as `--restore=<id>`, `review-tests-07/` (36) also drops migration 13's table and
+      index, `held-tests-06/` (19) expects schema 13, and `core-backup-tests-07/` (45) names `lisa-core-backup-3` and
+      expects the refusal's new text. With them, the latest copies of the twenty-one suites passed 639 tests;
+    - `Package.resolved` had the same digest before and after.
+- **Requirements:**
+  - CORE-06 in part: Core keeps non-rewinding evidence of its trust transitions, revocations, deletion guards, fences
+    and restores off the data volume, records its last verified cut and refuses a journal it did not write to the
+    end. Backups name the related journal prefix. Its use at a restore follows in M3e4b.
+  - R2-L29 in part: every live submission is witnessed before it is made, and nothing is sent unwitnessed while Core
+    keeps a journal. A restore's use of the witness follows in M3e4b.
