@@ -246,6 +246,8 @@ public struct CoreRecoveryReleaseSummary: Codable, Hashable, Sendable {
     public var epochStart: Int64?
     /// The restores that still hold the ledger, newest first.
     public var stillHeld: [String]
+    /// What the release appended to Core's evidence journal once no restore holds Core, or nil.
+    public var journal: CoreJournalStepSummary?
 }
 
 /// The fence of this copy for another restore's review, with the tail and statement written for it.
@@ -269,6 +271,8 @@ public struct CoreCopyFenceSummary: Codable, Hashable, Sendable {
     /// The statement beside the tail, and its digest, for the owner to carry with the tail to the restored Core.
     public var statement: String
     public var statementDigest: String
+    /// What the fence appended to this copy's evidence journal before the tail was written, or nil.
+    public var journal: CoreJournalStepSummary?
 }
 
 /// Whether ordinary admission is open, after the owner's change.
@@ -515,7 +519,8 @@ extension LisaHost {
     /// Releases every scope that `restore`, or the newest restore that holds Core, still holds, on a complete fenced
     /// chain, and once no restore holds Core confirms in the same transaction the epoch that the restore which
     /// installed the database reserved, signed with Core's signing key from `secrets`. Admission stays closed. The host
-    /// serves again from its next start.
+    /// serves again from its next start. Once no restore holds Core, what the release committed is appended to Core's
+    /// evidence journal, when it keeps one.
     public static func releaseCoreRestore(
         settings: HostSettings, secrets: any SecretStore, restore: String?, now: Date = Date()
     ) throws -> CoreRecoveryReleaseSummary {
@@ -525,10 +530,16 @@ extension LisaHost {
             let release = try CoreLedger.releaseRestore(
                 storage: storage, restore: restore, signingKeys: [signingKey], nowMilliseconds: milliseconds(now))
             let held = try CoreLedgerInspection(storage: storage).recoveryReviews().filter { !$0.isReleased }
+            // A held ledger writes nothing to its journal (R2-DEC-31): the last release appends what the review
+            // committed.
+            let journal =
+                held.isEmpty
+                ? appendJournalOffline(settings, storage: storage, signingKey: signingKey, now: now) : nil
             return CoreRecoveryReleaseSummary(
                 review: CoreRecoveryReviewSummary(release.review), basis: release.basis,
                 confirmedEpoch: release.confirmation?.epoch.text, confirmation: release.confirmation?.confirmation,
-                epochStart: release.confirmation?.startPosition, stillHeld: held.map(\.hold.restore.text))
+                epochStart: release.confirmation?.startPosition, stillHeld: held.map(\.hold.restore.text),
+                journal: journal)
         }
     }
 
@@ -552,7 +563,9 @@ extension LisaHost {
     /// restore made from another copy, then writes its tail into `directory`, which must lie outside the data
     /// directory: a Core backup of the fenced database signed with this copy's signing key from `secrets`, which must
     /// be its current key, and the fence statement beside it. From then on no host opens this copy. Fencing it again
-    /// for the same request writes a new tail and statement, so that a lost tail can be written again.
+    /// for the same request writes a new tail and statement, so that a lost tail can be written again. When the copy
+    /// keeps an evidence journal, the fence is appended to it before the tail is written, so that the tail's manifest
+    /// names the entry that records it: the copy's signed final journal position.
     public static func fenceCoreCopy(
         settings: HostSettings, secrets: any SecretStore, request text: String, to directory: URL, now: Date = Date()
     ) throws -> CoreCopyFenceSummary {
@@ -573,6 +586,8 @@ extension LisaHost {
         let database = try coreDatabase(settings)
         try requireCoreDataset(database)
         let fence = try reviewing { try fenceLedger(database, request, signingKey, now) }
+        let journal = appendJournalOffline(
+            settings, storage: try openForReview(database, now: now), signingKey: signingKey, now: now)
         let reading: LisaStorage
         do {
             reading = try LisaStorage.openForReading(path: database.path)
@@ -589,7 +604,7 @@ extension LisaHost {
             epoch: fence.epoch.text, position: fence.position, rosterVersion: fence.rosterVersion,
             fencedAt: fence.fencedMilliseconds, signerKeyID: fence.signerKeyID.hex, newFence: fence.isNew,
             tail: CoreBackupSummary(tail.body, database: tail.database, manifest: tail.manifest),
-            statement: statement.path, statementDigest: body.digest.text)
+            statement: statement.path, statementDigest: body.digest.text, journal: journal)
     }
 
     /// Records the fence in the database at `database`, opened for writing as a host opens it; the connection closes
