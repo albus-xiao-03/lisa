@@ -1,7 +1,7 @@
 // `lisa core recovery`, `lisa core fence` and `lisa core admission`: the owner's review of a Core restore, which releases
 // it once every other copy of the dataset is fenced and its tail imported (R2 plan §6, §8 item 5); the fence of such a
-// copy, run at that copy; and the owner's opening and closing of ordinary admission (R2-DEC-29, R2-DEC-30). Core mode
-// only.
+// copy, run at that copy; and the owner's opening and closing of ordinary admission (R2-DEC-29, R2-DEC-30). After the
+// release the owner reauthorizes each returning device, whose evidence the listing shows (R2-DEC-33). Core mode only.
 //
 // Privilege paths. Every subcommand runs while no host runs: it holds the data directory's lock, is refused with code 4
 // while `lisa serve` runs, and refuses while a restore or the install of a tail has not finished. A step that changes
@@ -28,11 +28,12 @@ extension CoreCommand {
                 copy for good and writes its tail and statement. Import each tail here, confirm the inventory, settle \
                 the deliveries and reminders the restore holds, then release it. The last release confirms Core's new \
                 recovery epoch, and the host serves again from its next start; admission stays closed until you open \
-                it with `lisa core admission open`.
+                it with `lisa core admission open`. The restore retired every device's credential: each device \
+                reports its evidence, and once you reauthorize it after the release it replaces its credential.
                 """,
             subcommands: [
                 List.self, AddCopy.self, Request.self, Attest.self, ConfirmInventory.self, SettleDeliveries.self,
-                ImportTail.self, Release.self,
+                ImportTail.self, Release.self, Reauthorize.self,
             ], defaultSubcommand: List.self)
     }
 
@@ -330,6 +331,42 @@ extension CoreCommand.Recovery {
     }
 }
 
+extension CoreCommand.Recovery {
+    struct Reauthorize: AsyncParsableCommand {
+        // An installation ID may begin with "-": see `CoreCommand.Revoke`.
+        static let configuration = CommandConfiguration(
+            commandName: "reauthorize",
+            abstract: "Reauthorize a returning device after the release, so that it can replace its credential.",
+            discussion: """
+                A restore retired every device's credential. Once the restore that installed this Core is released, \
+                reauthorize each device that is yours and that you still use: it then replaces its credential, once \
+                it has reported its evidence. A reauthorization grants nothing else. Revoke a device you do not \
+                recognize with `lisa core revoke` instead.
+                """, helpNames: [.long])
+
+        @OptionGroup var host: HostOptions
+
+        /// Every input that is not an option above, as written, so that an ID beginning with "-" or "--" is read too.
+        @Argument(
+            parsing: .allUnrecognized,
+            help: ArgumentHelp(
+                "The installation ID, as `lisa core recovery` prints it. An ID that begins with `-` is read as "
+                    + "written; after `--`, any ID is.", valueName: "installation"))
+        var installation: [String] = []
+
+        func run() async throws {
+            let installation = try CoreSession.identifier(
+                installation, command: "recovery reauthorize", noun: "installation", purpose: "reauthorize",
+                listing: "lisa core recovery")
+            let settings = try CoreSession.coreSettings(host)
+            let reauthorized = try CoreRecoverySession.attempt {
+                try LisaHost.reauthorizeCoreInstallation(settings: settings, installation: installation)
+            }
+            try host.output.emit(reauthorized) { CoreRecoveryText.reauthorization($0) }
+        }
+    }
+}
+
 /// How `lisa core recovery`, `fence` and `admission` reach Core: offline, through the data directory.
 enum CoreRecoverySession {
     static let restoreHelp = ArgumentHelp(
@@ -388,6 +425,7 @@ enum CoreRecoveryText {
         var lines = ["Lisa Core dataset \(listing.dataset)"]
         if listing.reviews.isEmpty { lines.append("no restore of this dataset is recorded") }
         for review in listing.reviews { lines += self.review(review) }
+        if let devices = listing.devices { lines += self.devices(devices) }
         if !listing.fences.isEmpty { lines.append("fences of this copy:") }
         for fence in listing.fences {
             let consumed = fence.consumedBy.map { restore in
@@ -427,6 +465,52 @@ enum CoreRecoveryText {
         }
         lines.append("  " + outstanding(review.outstanding))
         return lines
+    }
+
+    /// The devices' recovery after the restore that installed this Core: each installation, then each report.
+    static func devices(_ devices: CoreRecoveryDevicesSummary) -> [String] {
+        let note =
+            devices.contained
+            ? " Core is contained: a device's evidence after the release shows history it lacks, so admission stays "
+                + "closed and no credential is replaced"
+            : devices.installations.isEmpty ? " no device is in Core's roster" : ""
+        var lines = ["devices after restore \(devices.restore) (\(devices.state)):" + note]
+        for entry in devices.installations {
+            var parts = [entry.status]
+            if entry.revokedByEvidence { parts.append("revoked in a roster a device reported") }
+            if entry.status == "active", !entry.revokedByEvidence {
+                parts.append(entry.credentialRetired ? "credential retired by the restore" : "credential in use")
+            }
+            parts.append(entry.evidenceReports == 1 ? "1 evidence report" : "\(entry.evidenceReports) evidence reports")
+            if let at = entry.reauthorizedAt { parts.append("reauthorized at \(date(at))") }
+            if let at = entry.replacedAt { parts.append("credential replaced at \(date(at))") }
+            lines.append("  installation \(entry.installation) \"\(entry.name)\": " + parts.joined(separator: "; "))
+        }
+        for report in devices.evidence {
+            lines.append("  " + evidence(report))
+        }
+        return lines
+    }
+
+    /// One evidence report, by what its facts say of the history.
+    static func evidence(_ report: CoreDeviceEvidenceSummary) -> String {
+        var facts = [String]()
+        if let version = report.rosterVersion, let state = report.rosterState {
+            facts.append("roster version \(version) \(state)")
+        }
+        let receipts = [
+            ("held", report.receiptsHeld), ("beyond the history", report.receiptsBeyond),
+            ("in conflict with it", report.receiptsConflict), ("unverified", report.receiptsUnverified),
+        ].filter { $0.1 > 0 }.map { "\($0.1) \($0.0)" }
+        facts.append(receipts.isEmpty ? "no receipts" : "receipts: " + receipts.joined(separator: ", "))
+        if report.pending > 0 {
+            facts.append(
+                (report.pending == 1 ? "1 operation" : "\(report.pending) operations")
+                    + " possibly submitted without a receipt, \(report.pendingDecided) decided")
+        }
+        return "evidence from installation \(report.installation) at \(date(report.receivedAt))"
+            + (report.afterRelease ? ", after the release" : "") + (report.contained ? ", which contained Core" : "")
+            + ": " + facts.joined(separator: "; ")
     }
 
     /// A copy in the inventory, in words.
@@ -575,6 +659,14 @@ enum CoreRecoveryText {
             "Carry both, with the tail's database beside them, to the restored Core and run `lisa core recovery "
                 + "import-tail <statement>` there."
         ]).joined(separator: "\n")
+    }
+
+    static func reauthorization(_ reauthorized: CoreReauthorizationSummary) -> String {
+        reauthorized.changed
+            ? "reauthorized installation \(reauthorized.installation) after restore \(reauthorized.restore): once it "
+                + "has reported its evidence, its device replaces the credential the restore retired"
+            : "installation \(reauthorized.installation) was already reauthorized after restore "
+                + "\(reauthorized.restore) at \(date(reauthorized.reauthorizedAt)); nothing changed"
     }
 
     static func admission(_ admission: CoreAdmissionSummary) -> String {
