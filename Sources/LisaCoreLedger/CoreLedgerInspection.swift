@@ -66,4 +66,21 @@ public struct CoreLedgerInspection: CoreLedgerReading {
     public func fences() throws -> [CoreLedgerFence] {
         try ledger.fences()
     }
+
+    /// The ledger's record of its evidence journal, or nil when it keeps none.
+    public func journalRecord() throws -> CoreJournalRecord? {
+        try ledger.journalRecord()
+    }
+
+    /// Verifies every entry of the journal in `directory` for this ledger's dataset, from the keys of its signing-key
+    /// history. Returns nil when the directory holds no entry. Nothing is written.
+    public func verifyJournal(_ directory: CoreJournalDirectory) throws -> CoreJournalVerification? {
+        try ledger.verifyJournal(directory)
+    }
+
+    /// Checks, without writing, that the journal in `directory` ends where this ledger recorded, as Core checks it when
+    /// it starts. Throws why Core would not start with it.
+    public func inspectJournal(_ directory: CoreJournalDirectory) throws {
+        try ledger.inspectJournal(directory)
+    }
 }
