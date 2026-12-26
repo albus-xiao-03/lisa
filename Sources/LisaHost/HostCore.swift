@@ -4,7 +4,9 @@
 // Core dataset starts only in a new data directory, and an R1 host never opens one. A ledger that a restore holds for
 // review opens in evidence-only mode (R2 plan §6, R2-DEC-28): nothing is published, no follow-up is applied, and the
 // v1 API answers only its health check until the review releases the hold and the host starts again. A copy that the
-// review of a restore made elsewhere fenced never opens again (R2-DEC-30): its tail belongs in the restored copy.
+// review of a restore made elsewhere fenced never opens again (R2-DEC-30): its tail belongs in the restored copy. With
+// its directory configured, Core's evidence journal is checked before Core serves and kept while it runs (R2-DEC-31,
+// HostCoreJournal.swift).
 
 import Foundation
 import LisaAPIContract
@@ -31,6 +33,10 @@ public final class HostCore: Sendable {
         let identity: APIServerTLS
         /// The restore that held the ledger for review when it opened, or nil.
         let hold: CoreRecoveryHold?
+        /// The keeper of Core's evidence journal, when Core keeps one and is not held.
+        let journal: CoreJournalKeeper?
+        /// The state of a held ledger's journal, checked without writing, or nil.
+        let journalState: CoreJournalDTO?
     }
 
     /// The dataset's Core ledger, opened once for this process.
@@ -38,6 +44,8 @@ public final class HostCore: Sendable {
     /// The restore that held the ledger for review when the host opened, or nil. A held host stays in evidence-only
     /// mode until it stops, even once a review releases the hold.
     public let hold: CoreRecoveryHold?
+    /// The keeper of Core's evidence journal, or nil when Core keeps none or is held for review.
+    let journal: CoreJournalKeeper?
     let identity: APIServerTLS
     let api: CoreDeviceAPI
     /// The owner's administration of Core, served on the owner listener and in process.
@@ -56,6 +64,7 @@ public final class HostCore: Sendable {
         ledger = opening.ledger
         identity = opening.identity
         hold = opening.hold
+        journal = opening.journal
         do {
             api = try CoreDeviceAPI(
                 ledger: opening.ledger,
@@ -67,9 +76,11 @@ public final class HostCore: Sendable {
         }
         let followUps = CoreFollowUpConsumer(ledger: opening.ledger, application: application, logger: logger)
         self.followUps = followUps
+        let journal = opening.journal
+        let journalState = opening.journalState
         administration = CoreAdminAPI(
             ledger: opening.ledger, logger: logger, clock: { Self.milliseconds(clock.now()) },
-            released: { await Self.applyReleased(followUps) })
+            released: { await Self.applyReleased(followUps) }, journal: { journal?.status() ?? journalState })
         self.compactionInterval = compactionInterval
         self.clock = clock
         self.logger = logger
@@ -78,11 +89,12 @@ public final class HostCore: Sendable {
     // MARK: Opening
 
     /// Opens Core's ledger in `storage` with the host's projection, creating the dataset when the data directory is
-    /// new, and publishes a roster when the origin, the TLS pins or the export key changed. A ledger that a restore
-    /// holds for review publishes nothing: a changed descriptor waits for the review.
+    /// new, opens its evidence journal when one is configured, and publishes a roster when the origin, the TLS pins or
+    /// the export key changed. A ledger that a restore holds for review publishes nothing: a changed descriptor waits
+    /// for the review.
     static func open(
         _ settings: CoreHostSettings, api: APIServerSettings, configured: OwnerSettings, storage: LisaStorage,
-        secrets: any SecretStore, clock: any WallClock, logger: Logger
+        dataDirectory: URL, secrets: any SecretStore, clock: any WallClock, logger: Logger
     ) throws(HostError) -> Opening {
         guard case .native(let chainReference, let keyReference) = api.protection else {
             throw .coreUnavailable("Core mode needs native TLS on the listener for devices (api.tls.mode native)")
@@ -140,21 +152,31 @@ public final class HostCore: Sendable {
                     effects: effects, nowMilliseconds: now)
                 logger.notice("Core dataset created", ["dataset": .public(try ledger.status().dataset.text)])
             }
-            if let hold = try ledger.recoveryHold() {
+            let hold = try ledger.recoveryHold()
+            // The journal is checked before Core publishes anything: one that does not end where the ledger recorded
+            // may mean that another copy of the dataset runs.
+            let journal = try openJournal(
+                settings, ledger: ledger, storage: storage, dataDirectory: dataDirectory, held: hold != nil,
+                clock: clock, logger: logger)
+            if let hold {
                 logger.notice(
                     "Core is held for review after a restore",
                     [
                         "restore": .public(hold.restore.text),
                         "held": .public(hold.heldScopes.map(\.rawValue).joined(separator: ",")),
                     ])
-                return Opening(settings: settings, ledger: ledger, identity: identity, hold: hold)
+                return Opening(
+                    settings: settings, ledger: ledger, identity: identity, hold: hold, journal: journal.keeper,
+                    journalState: journal.state)
             }
             if try ledger.updateDescriptor(
                 origin: settings.origin, tlsPins: pins, exportKey: exportKey.publicKey, nowMilliseconds: now)
             {
                 logger.notice("Core published a roster with its current origin, TLS pins and export key", [:])
             }
-            return Opening(settings: settings, ledger: ledger, identity: identity, hold: nil)
+            return Opening(
+                settings: settings, ledger: ledger, identity: identity, hold: nil, journal: journal.keeper,
+                journalState: journal.state)
         } catch let error as HostError {
             throw error
         } catch CoreLedgerError.signerUnavailable {
@@ -212,11 +234,22 @@ public final class HostCore: Sendable {
             body: (try? APIJSON.encoder().encode(body)) ?? Data())
     }()
 
-    /// Drains follow-ups whenever a submission wakes the consumer, until the task is cancelled. A held Core applies
-    /// none: its follow-ups wait for the review.
+    /// Drains follow-ups whenever a submission wakes the consumer, and appends to Core's evidence journal whenever the
+    /// ledger commits, until the task is cancelled. A held Core applies no follow-up: they wait for the review.
     func run() async {
-        guard hold == nil else { return }
-        await followUps.run()
+        await withTaskGroup(of: Void.self) { group in
+            if let journal { group.addTask { await journal.run() } }
+            if hold == nil {
+                let followUps = followUps
+                group.addTask { await followUps.run() }
+            }
+        }
+    }
+
+    /// Stops Core's part of the host: its evidence journal records what the ledger committed and the cut it ends at,
+    /// as at a clean stop, and appends nothing afterwards.
+    func close() {
+        journal?.close()
     }
 
     // MARK: Held for review
@@ -280,8 +313,9 @@ public final class HostCore: Sendable {
 
     // MARK: Runtime cycle
 
-    /// Core's part of every runtime cycle: pending follow-ups, compaction of expired history when it is due, then the
-    /// enrollment deadlines. Returns the problems to report, or nil.
+    /// Core's part of every runtime cycle: pending follow-ups, compaction of expired history when it is due, the
+    /// enrollment deadlines, then what Core's evidence journal has yet to record. Returns the problems to report, or
+    /// nil.
     func cycle() async -> String? {
         var problems: [String] = []
         switch await followUps.drain() {
@@ -294,6 +328,7 @@ public final class HostCore: Sendable {
         }
         if let problem = compactIfDue() { problems.append(problem) }
         if let problem = expireEnrollments() { problems.append(problem) }
+        if let problem = journal?.catchUp() { problems.append(problem) }
         return problems.isEmpty ? nil : problems.joined(separator: "; ")
     }
 
