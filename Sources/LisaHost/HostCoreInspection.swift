@@ -38,7 +38,7 @@ extension LisaHost {
                 HostCore.checkJournal(
                     core.journalDirectory, onDataVolumeAccepted: core.journalOnDataVolume,
                     dataDirectory: settings.dataDirectory, record: try ledger.journalRecord(),
-                    inspect: ledger.inspectJournal)
+                    held: overview.status.recovery != nil, inspect: ledger.inspectJournal)
             }
             return CoreInspection(
                 status: CoreAdministration.status(overview, waitingIntroductions: waiting, journal: journal),
