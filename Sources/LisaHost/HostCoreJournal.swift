@@ -2,13 +2,14 @@
 // where the journal lies and that it ends exactly where the ledger recorded, before it serves: a directory inside the
 // data directory or around it, one that another user owns or may write, one on the data directory's volume unless the
 // owner accepted that, and a journal that ends anywhere else keep Core from starting. While the host runs, the keeper
-// appends what the ledger committed after every commit, in every runtime cycle and at a clean stop, and witnesses
-// every live delivery attempt before it is submitted. An append that fails is reported and tried again, and a delivery
-// it cannot witness waits. An entry that this ledger did not publish, under the sequence the keeper appends, means
-// that another copy of the dataset writes the journal, or that this database was rewound while Core ran: admission
-// closes, the keeper appends and witnesses nothing more, and Core reports it. A ledger held for review after a restore
-// writes nothing to its journal, since how the journal continues is the review's to settle: Core checks the journal
-// without writing, and reports why it would not start with it.
+// appends what the ledger committed in every runtime cycle and at a clean stop and, while the host serves its API,
+// after every commit; and it witnesses every live delivery attempt before it is submitted. An append that fails is
+// reported and tried again, and a delivery it cannot witness waits. An entry that this ledger did not publish, under
+// the sequence the keeper appends, means that another copy of the dataset writes the journal, or that this database
+// was rewound while Core ran: admission closes, the keeper appends and witnesses nothing more, and Core reports it. A
+// ledger held for review after a restore writes nothing to its journal, since how the journal continues is the
+// review's to settle: Core checks the journal without writing, against what the review read of it, and reports why it
+// would not start with it.
 
 import Foundation
 import LisaAPIContract
@@ -150,7 +151,8 @@ final class CoreJournalKeeper: SubmissionWitness, Sendable {
 
     /// Checks the journal's directory, then the journal in it against the ledger's record, and appends what the
     /// ledger committed since its last entry there: a ledger that keeps no journal yet begins one in the directory,
-    /// which must hold no entry. From then on, every commit of the ledger wakes the keeper.
+    /// which must hold no entry. From then on, every commit of the ledger signals the keeper, which appends when its
+    /// run loop (``run()``) runs, as it does while the host serves its API.
     static func open(
         ledger: CoreLedger, storage: LisaStorage, directory: URL, dataDirectory: URL, onDataVolumeAccepted: Bool,
         clock: any WallClock, logger: Logger
@@ -188,6 +190,19 @@ final class CoreJournalKeeper: SubmissionWitness, Sendable {
             "\(error). Core does not start with this journal: find out which copy of the dataset wrote it. To keep "
                 + "this database, configure an empty directory as core.journalDirectory and run `lisa core journal "
                 + "start --replacing`; the journal in \(directory.path) stays evidence"
+        case .directory, .taken, .write:
+            "\(error)"
+        }
+    }
+
+    /// What the owner can do about such a journal while a restore holds Core for review: a held Core writes nothing
+    /// to its journal, its review reads the journal, and a new journal begins only once the review releases it.
+    static func heldGuidance(_ error: CoreJournalError, directory: URL) -> String {
+        switch error {
+        case .mismatch, .broken, .entry:
+            "\(error). A restore holds this Core for review, and a held Core writes nothing to its evidence journal: "
+                + "`lisa core recovery` shows what the review still needs, and a new journal begins only once the "
+                + "review releases the restore; the journal in \(directory.path) stays evidence"
         case .directory, .taken, .write:
             "\(error)"
         }
@@ -387,7 +402,7 @@ extension HostCore {
         if held {
             let state = checkJournal(
                 settings.journalDirectory, onDataVolumeAccepted: settings.journalOnDataVolume,
-                dataDirectory: dataDirectory, record: record, inspect: ledger.inspectJournal)
+                dataDirectory: dataDirectory, record: record, held: true, inspect: ledger.inspectJournal)
             if let problem = state?.problem {
                 logger.warning(
                     "Core is held for review, and would not start with its evidence journal",
@@ -413,9 +428,10 @@ extension HostCore {
 
     /// The state of the journal configured in `directory` for a ledger whose record is `record`, as Core would find it
     /// when it starts, checked without writing by `inspect`; nil when no directory is configured and the ledger keeps
-    /// no journal.
+    /// no journal. A problem is reported with what the owner can do, which differs while a restore holds the ledger
+    /// (`held`).
     static func checkJournal(
-        _ directory: URL?, onDataVolumeAccepted: Bool, dataDirectory: URL, record: CoreJournalRecord?,
+        _ directory: URL?, onDataVolumeAccepted: Bool, dataDirectory: URL, record: CoreJournalRecord?, held: Bool,
         inspect: (CoreJournalDirectory) throws -> Void
     ) -> CoreJournalDTO? {
         guard let directory else {
@@ -435,7 +451,10 @@ extension HostCore {
         do {
             try inspect(CoreJournalDirectory(directory))
         } catch let error as CoreJournalError {
-            problem = CoreJournalKeeper.openingGuidance(error, directory: directory)
+            problem =
+                held
+                ? CoreJournalKeeper.heldGuidance(error, directory: directory)
+                : CoreJournalKeeper.openingGuidance(error, directory: directory)
         } catch {
             problem = "Core's evidence journal cannot be checked: \(error)"
         }
@@ -559,14 +578,14 @@ extension LisaHost {
         }
         return try readReview(settings, now: now) { storage in
             let ledger = try CoreLedgerInspection(storage: storage)
-            let dataset = try ledger.overview().status.dataset
+            let status = try ledger.overview().status
             let verification = try ledger.verifyJournal(CoreJournalDirectory(directory))
             let record = try ledger.journalRecord()
             let state = HostCore.checkJournal(
                 directory, onDataVolumeAccepted: core.journalOnDataVolume, dataDirectory: settings.dataDirectory,
-                record: record, inspect: ledger.inspectJournal)
+                record: record, held: status.recovery != nil, inspect: ledger.inspectJournal)
             return CoreJournalCheckSummary(
-                directory: directory.path, dataset: dataset.text, journal: verification?.journal.text,
+                directory: directory.path, dataset: status.dataset.text, journal: verification?.journal.text,
                 sequence: verification?.sequence ?? 0, digest: verification?.digest.text,
                 appendedAt: verification?.recordedMilliseconds, cutPosition: verification?.cut.position,
                 replaces: verification?.replaces?.journal.text, replacesSequence: verification?.replaces?.sequence,
