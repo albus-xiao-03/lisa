@@ -34,9 +34,10 @@ extension CoreLedger {
     /// lists it as active and binds `spkiDigest`, the SHA-256 of the SPKI of the TLS client leaf the connection
     /// presented, as one of its unexpired transport leaves.
     ///
-    /// Throws ``CoreLedgerError/unauthenticated(_:)`` for a malformed or unknown credential, for one a restore retired
-    /// and for a leaf the roster does not bind to that installation now, ``CoreLedgerError/revoked`` for a revoked
-    /// installation, and ``CoreLedgerError/recoveryHeld`` while a restore holds the ledger, before any credential is
+    /// Throws ``CoreLedgerError/unauthenticated(_:)`` for a malformed or unknown credential, for one a restore retired,
+    /// whether or not the device has replaced it since, and for a leaf the roster does not bind to that installation
+    /// now, ``CoreLedgerError/revoked`` for an installation the roster revokes or an authentic roster a device reported
+    /// shows revoked, and ``CoreLedgerError/recoveryHeld`` while a restore holds the ledger, before any credential is
     /// looked up.
     ///
     /// The first time an installation authenticates, a short write records when, once: the owner reviews an
@@ -60,7 +61,14 @@ extension CoreLedger {
                     "SELECT installation, first_seen_ms, retired_ms FROM ledger_member_credentials WHERE verifier = ?",
                     [.blob(verifier)]
                 ).first, let bytes = row[0].blob
-            else { throw CoreLedgerError.unauthenticated("unknown device credential") }
+            else {
+                if try !session.query(
+                    "SELECT 1 FROM ledger_retired_credentials WHERE verifier = ?", [.blob(verifier)]
+                ).isEmpty {
+                    throw CoreLedgerError.unauthenticated("a restore of Core retired this device credential")
+                }
+                throw CoreLedgerError.unauthenticated("unknown device credential")
+            }
             guard row[2].integer == nil else {
                 throw CoreLedgerError.unauthenticated("a restore of Core retired this device credential")
             }
@@ -70,7 +78,9 @@ extension CoreLedger {
                     $0.installation == installation
                 })
             else { throw CoreLedgerError.unauthenticated("unknown device credential") }
-            guard member.status == .active else { throw CoreLedgerError.revoked }
+            guard member.status == .active, try !evidenceRevoked(session, installation) else {
+                throw CoreLedgerError.revoked
+            }
             let bound = member.transportLeaves.filter { Digests.constantTimeEquals($0.spkiDigest, spkiDigest) }
             guard !bound.isEmpty else {
                 throw CoreLedgerError.unauthenticated("the client certificate is not bound to this installation")
@@ -99,8 +109,10 @@ extension CoreLedger {
         }
         guard
             try session.query(
-                "SELECT 1 FROM ledger_member_credentials WHERE verifier = ? OR installation = ?",
-                [.blob(verifier), .blob(installation.bytes)]
+                """
+                SELECT 1 FROM ledger_member_credentials WHERE verifier = ? OR installation = ?
+                UNION ALL SELECT 1 FROM ledger_retired_credentials WHERE verifier = ?
+                """, [.blob(verifier), .blob(installation.bytes), .blob(verifier)]
             ).isEmpty
         else { throw CoreLedgerError.invalidRequest("the credential verifier or installation is already registered") }
         try session.query(
