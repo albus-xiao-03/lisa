@@ -23,7 +23,8 @@ public struct CoreInspection: Hashable, Sendable {
 
 extension LisaHost {
     /// Reads Core's status and devices from the data directory of `settings` without opening a host. The status counts
-    /// the introductions that wait for the owner at `now`. The read holds the data directory's lock, so it fails with
+    /// the introductions that wait for the owner at `now`, and checks Core's evidence journal as Core would at its
+    /// start, without writing. The read holds the data directory's lock, so it fails with
     /// `RuntimeError.dataDirectoryInUse` while a host runs.
     public static func inspectCore(settings: HostSettings, now: Date = Date()) throws -> CoreInspection {
         let database = try coreDatabase(settings)
@@ -32,8 +33,15 @@ extension LisaHost {
         return try readCore(database) { ledger in
             let overview = try ledger.overview()
             let waiting = CoreAdministration.waiting(try ledger.introductions(nowMilliseconds: milliseconds(now)))
+            // Core's evidence journal, as Core would find it when it starts, checked without writing.
+            let journal = try settings.core.flatMap { core in
+                HostCore.checkJournal(
+                    core.journalDirectory, onDataVolumeAccepted: core.journalOnDataVolume,
+                    dataDirectory: settings.dataDirectory, record: try ledger.journalRecord(),
+                    inspect: ledger.inspectJournal)
+            }
             return CoreInspection(
-                status: CoreAdministration.status(overview, waitingIntroductions: waiting),
+                status: CoreAdministration.status(overview, waitingIntroductions: waiting, journal: journal),
                 devices: CoreAdministration.devices(overview))
         }
     }
