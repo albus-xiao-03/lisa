@@ -174,7 +174,13 @@ enum CoreBackupText {
             "database: \(summary.database) (\(summary.bytes) bytes, SHA-256 \(summary.digest))",
             "manifest: \(summary.manifest)",
             "signed by Core signing key \(summary.signerKeyID)",
-        ].joined(separator: "\n")
+        ].joined(separator: "\n") + journal(summary)
+    }
+
+    /// The line naming the journal prefix a backup relates to, when its ledger keeps an evidence journal.
+    static func journal(_ summary: CoreBackupSummary) -> String {
+        guard let journal = summary.journal, let sequence = summary.journalSequence else { return "" }
+        return "\nevidence journal: \(journal), through entry \(sequence) when the backup was taken"
     }
 
     static func check(_ check: CoreBackupCheck) -> String {
@@ -184,7 +190,7 @@ enum CoreBackupText {
             "database: \(check.backup.database) (\(check.backup.bytes) bytes, SHA-256 \(check.backup.digest))",
             "signed by \(check.backup.signerKeyID), vouched for by \(check.anchorKeyID)",
             "members: \(check.activeMembers) active, \(check.revokedMembers) revoked",
-        ].joined(separator: "\n")
+        ].joined(separator: "\n") + journal(check.backup)
     }
 
     static func restore(_ summary: CoreRestoreSummary) -> String {
