@@ -1348,10 +1348,9 @@ A Core database that a restore installs from a verified backup comes back held f
   released. It answers `unauthenticated` (401) with "a restore of Core retired this device credential". How a device
   is reauthorized is for the review and the recovery routes (M3e3, M3e5).
 - **Since then.** M3e3 added the review that releases scopes and confirms the reserved epoch, in the ledger (M3e3a)
-  and in the owner's commands (M3e3b), below.
+  and in the owner's commands (M3e3b), below. M3e4 added the evidence journal, which a held ledger never writes
+  (M3e4a), and its reading at a restore, which the review settles before a release (M3e4b), below.
 - **Not yet.**
-  - M3e4: the evidence journal. M3e4a added it, and a held ledger writes nothing to it (below); M3e4b adds the
-    journal at restore.
   - M3e5: devices' recovery routes.
   - M3e6: re-anchoring.
 
@@ -1783,8 +1782,8 @@ that appends while a host runs; `CoreJournalCommand.swift` in `LisaCLI` the owne
 - **Witnessing live deliveries.** A live delivery attempt is appended as a `submission` before it is marked
   submitting. One that cannot be witnessed waits 60 seconds, its attempt not counted, with the reason `deferred: its
   submission could not be witnessed`. Dry-run deliveries are not witnessed.
-- **A held ledger** writes nothing to its journal: a host checks the journal as at a start, without writing, and
-  Core's status shows what it found. The owner's review appends offline:
+- **A held ledger** writes nothing to its journal: a host checks the journal without writing, against what the
+  review read of it (M3e4b, below), and Core's status shows what it found. The owner's review appends offline:
   - a fence, at the fenced copy, before its tail is written, so that the tail's manifest names the entry that
     records the fence;
   - the last release, what the review committed.
@@ -1807,10 +1806,104 @@ that appends while a host runs; `CoreJournalCommand.swift` in `LisaCLI` the owne
   `digest` and `cut_position`. This is the journal prefix the backup relates to. A ledger without a record writes
   format `lisa-core-backup-1`. A manifest of format 2 without `journal`, or of format 1 with it, is refused, and
   verification compares `journal` with the record in the backup's database.
-- **Not yet.** M3e4b: the journal at restore, the release's check of what the journal witnessed after the backup's
-  cut, and the settlement of witnessed submissions. Until then, a restored ledger whose journal went on after the
-  backup does not start once released, unless the review installed a tail that continues the journal: the owner
-  begins a new journal. Pruning the journal is not provided.
+- **Not yet.** Pruning the journal is not provided.
+
+### The evidence journal at a restore (M3e4b)
+
+A restore of a backup whose manifest names an evidence journal reads that journal before it changes anything, to
+learn what the dataset committed and submitted after the backup was taken (plan §6, §8 item 5): the witnessed tail.
+The journal restricts and never releases. Every ledger fact it witnessed must be in the history the review installs
+before a release, and a delivery it witnessed being submitted is settled as outcome unknown, never sent again blindly.
+`LedgerWitness.swift` in `LisaCoreLedger` holds the witness, its reading and the release's checks;
+`HostCoreRestore.swift`, `HostCoreRecovery.swift` and `HostCoreJournal.swift` in `LisaHost` the restore's reading,
+the settlement and a held Core's journal; `DeliveryRecoverySettlement.swift` in `LisaDelivery` the witnessed closure.
+`docs/OPERATIONS.md` ("Restoring with the evidence journal (R2)") describes the commands, and R2-DEC-32 records why
+each rule was chosen.
+
+- **Reading at the restore.** A run that copies and holds a backup reads, before it records its progress in
+  `core-restore.json`, the journal in `core.journalDirectory`:
+  - the directory is checked where it lies, as at a start;
+  - every entry is verified from the backup's signing-key history, whose continuity statements in the journal
+    introduce later keys;
+  - every entry must belong to the journal the manifest names, and the journal must hold the manifest's prefix, the
+    entry with its `sequence` and `digest`. Prefix 0, a journal the backup's ledger had published nothing to, is read
+    from its first entry;
+  - every event of the entries after the prefix is read.
+
+  The run is refused, and nothing changes, when the directory is not configured or cannot be used, holds no entry,
+  ends before the prefix, holds another journal, or holds another entry under the prefix: another copy of the
+  journal's directory, or another writer, wrote it. Each refusal names `--unwitnessed`. A run that finishes a stopped
+  restore does not read it again: the hold recorded what was read.
+- **The witness.** Schema 14 adds `ledger_restore_witnesses`, one row per restore:
+  - its `mode`: `journal` when the restore read the journal, `unwitnessed` when the owner restored without it, and
+    `none` when the backup's ledger kept none, as for a backup of format 1, even with `--unwitnessed`;
+  - the journal, and the prefix's sequence and digest;
+  - the head, the journal's last entry when the review last read it, with its digest, cut, time and writer
+    incarnation, and when it was read.
+
+  `ledger_witnessed_events` holds every event of the entries after the prefix, by entry and place, with its kind and
+  canonical form. The hold records both in its own transaction, once the database's journal record is the prefix
+  that the manifest names, and with the security event `journal_witnessed` when the restore read the journal. While
+  a restore holds the ledger, the record stays at the prefix, so that a backup of the held ledger never names the
+  witnessed tail as its own. An installed tail carries the restored database's witnesses. Schema 14 also adds
+  `adopted_ms` to `ledger_journal` (below).
+- **What the history must hold.** Before a release, the history under review must hold every ledger fact the
+  journal witnessed after the prefix. Starts, writers and submissions are not ledger facts. The facts are found by
+  their fields:
+  - a roster version by its version, epoch, position and digest;
+  - a revocation as that roster version records the member revoked from that position;
+  - a signing key by its key ID, from its position;
+  - a recovery head by its ordinal, confirmation and digest;
+  - an epoch by its ordinal, identifier, confirmation and start position;
+  - a deletion by its entity and its tombstone's operation and digest;
+  - a fence by the fenced copy's own record of it, or by the restore's record of the copy, fenced with its tail at
+    that position;
+  - a restore by its identifier, manifest digest, source epoch and position, and reserved epoch.
+
+  Each kind of fact the history lacks gives one reason among what the review lists as outstanding, naming the first
+  and how many there are, and a release is refused until the history holds them.
+- **The settlement** reads the journal again first. It is verified from the ledger's signing-key history, and must
+  still be the journal the restore read and hold the head the review read last, with its digest. The events of the
+  entries after that head, which copies wrote until their fences, are recorded, and the head moves to the journal's
+  last entry, with `journal_witnessed` when it moved. Then, in the settlement's transaction and under either
+  settlement, before `cancel_open` closes anything, every delivery that the journal witnessed being submitted is
+  settled:
+  - one the database holds pending or in progress becomes outcome unknown and is never resent: the attempt it held
+    open is finished with the reason, its lease is cleared, and the change is audited as the local owner's;
+  - one already closed stays as it is;
+  - one the database does not hold, created after the backup was taken, is counted.
+
+  While a settlement stands, every copy in the inventory is fenced, so an entry after the head was written by a copy
+  that the inventory does not name. The settlement and the release refuse it until the owner adds that copy, which
+  withdraws the confirmation and the settlement, fences it and imports its tail.
+- **The release** reads the journal again in the same way. It must end at the head the review read last. When the
+  ledger's journal record keeps that journal with an entry at or before the head, the journal must hold that entry
+  with the record's digest: a history that published another entry there is refused. Its basis adds "the history
+  holding every fact the evidence journal witnessed after the cut, through entry N".
+- **Adoption at the last release.** The restore that installed the database may have read the journal, while the
+  ledger's record keeps that journal and ends before the head: the installed history published less than the review
+  read. The last release then makes the ledger the journal's writer at the head, in its own transaction:
+  - the record moves to the head, with its digest and writer;
+  - the record keeps its cut, through which the journal holds the ledger's own facts. A ledger that published
+    nothing there takes the cut of its genesis, so that its next append journals every fact its tables hold;
+  - `adopted_ms` notes the adoption, and the security event `journal_adopted` is recorded.
+
+  The next entry begins with a `writer` event, even when the ledger's writer is the incarnation that wrote the head,
+  and that append clears the note.
+- **Restoring without the journal.** With `--unwitnessed`, the hold records mode `unwitnessed`, and the record stays
+  as the restored history keeps it, or as an installed tail moves it. While held, the configured directory must hold
+  no entry. The last release begins a new journal in place of the one the record keeps, with `journal_replaced`. The
+  new journal names that one with the last sequence and digest the installed history published there, and the
+  release appends its first entry in the configured directory. A new journal that could not begin there begins at
+  the next start in a directory that holds no entry. `lisa core journal start --replacing` replaces it again with one
+  that names the journal the restore did not read.
+- **A held Core's journal.** While a restore holds the ledger, a host checks without writing:
+  - a journal its review read must hold the entry the record names, with its digest, and end at the head the review
+    read last. Entries after the head were written by a copy after the review read the journal, and the review
+    settles them with that copy in its inventory;
+  - after a restore made without the journal, the directory must hold no entry.
+
+  Each problem is reported with what the owner can do while the restore holds Core.
 
 ## Verification
 
@@ -1954,6 +2047,22 @@ that appends while a host runs; `CoreJournalCommand.swift` in `LisaCLI` the owne
     - a restore reviewed end to end with the original's journal, and a stale copy whose journal went on;
     - `lisa core journal`, `lisa core status`, `lisa core backup` and `lisa core verify-backup` through the `lisa`
       executable;
+  - 28 tests of the evidence journal at a restore (M3e4b), every journal directory on the data directory's volume:
+    - restores refused, changing nothing, by every journal they cannot read, including another journal of the
+      dataset and a copy of the directory that another copy went on writing; a backup without a journal; and the
+      owner's restore without it;
+    - the witness the hold records, and a held host's report of a journal that lost the head or the record's entry;
+    - the facts a history holds, through the ledger's own predicate: every event of a released restore's journal and
+      variants that differ in one field, revocations on a copy given a roster with an active and a revoked member, a
+      fence through either of its records alone, and the reason each kind of unheld fact gives;
+    - a deletion only the original holds, which keeps the restore held until the original's tail is imported;
+    - the settlement's second reading and its closure of witnessed deliveries: open, closed by an installed tail, in
+      progress, created after the backup, and before `cancel_open`, on hosts and on a new R1 store;
+    - entries a copy outside the inventory wrote after the settlement, refused until it is fenced, and a history whose
+      entry under its record is another;
+    - the last release's adoption: keeping the prefix's cut, after a copy made while Core ran, and from a cut that
+      holds nothing; and the new journal after an unwitnessed restore, also replaced again before it began;
+    - `lisa core restore`, `lisa core recovery`, `settle-deliveries` and `release` through the `lisa` executable;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
