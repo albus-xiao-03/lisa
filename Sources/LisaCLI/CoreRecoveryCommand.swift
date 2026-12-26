@@ -528,19 +528,32 @@ enum CoreRecoveryText {
                 "restores that still hold Core: " + release.stillHeld.joined(separator: ", ")
                     + "; the last release confirms the new epoch")
         }
-        return lines.joined(separator: "\n")
+        return (lines + journal(release.journal)).joined(separator: "\n")
+    }
+
+    /// What an owner's step appended to Core's evidence journal, when Core keeps one.
+    static func journal(_ journal: CoreJournalStepSummary?) -> [String] {
+        guard let journal else { return [] }
+        if let problem = journal.problem {
+            return ["evidence journal: nothing was appended: \(problem)"]
+        }
+        let entries = journal.entries == 1 ? "1 entry" : "\(journal.entries) entries"
+        return [
+            "evidence journal: appended \(entries); journal \(journal.journal ?? "?") ends at entry \(journal.sequence)"
+        ]
     }
 
     static func fence(_ fence: CoreCopyFenceSummary) -> String {
-        [
+        ([
             (fence.newFence ? "fenced" : "already fenced:") + " this copy of dataset \(fence.dataset) at position "
                 + "\(fence.position) (epoch \(fence.epoch), roster version \(fence.rosterVersion)) for restore "
                 + "\(fence.restore) as copy \(fence.copy) \"\(fence.name)\"; it never starts again",
             "tail: \(fence.tail.manifest), signed by \(fence.signerKeyID)",
             "statement: \(fence.statement)",
+        ] + journal(fence.journal) + [
             "Carry both, with the tail's database beside them, to the restored Core and run `lisa core recovery "
-                + "import-tail <statement>` there.",
-        ].joined(separator: "\n")
+                + "import-tail <statement>` there."
+        ]).joined(separator: "\n")
     }
 
     static func admission(_ admission: CoreAdmissionSummary) -> String {
