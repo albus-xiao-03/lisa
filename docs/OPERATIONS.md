@@ -183,7 +183,8 @@ When the host opens, it reconciles before doing anything else:
 
   Each prints what it appended, or why it could not, and stands either way: the next start appends what is missing.
   - When the review installed the tail of the copy that went on writing the journal, the restored Core continues that journal.
-  - Otherwise the journal went on after the backup, and Core will not start with it once released. Begin a new journal with `lisa core journal start --replacing` in an empty directory, and keep the old one as evidence. Reading the journal at the restore itself is planned (R2 M3e4b).
+  - When the restore read the journal and the history it installed published less of it than the review read, the last release adopts the journal at the last entry the review read, and the restored Core continues it from there.
+  - After a restore made with `--unwitnessed`, the last release begins a new journal in place of the backup's ("Restoring with the evidence journal (R2)" under "Backups and restore").
 - **Not provided.** The journal is never pruned, so plan for its growth: an entry is at most 64 KiB, and most are far smaller.
 
 ## Reading captured links (NEWS-01)
@@ -233,6 +234,7 @@ When the host opens, it reconciles before doing anything else:
   - It prints the members active and revoked in that roster, and the evidence journal the manifest names. Exit codes: 0 verified; 1 refused, with the reason; 3 the configuration is invalid.
 - **Restoring a Core backup (R2).** `lisa core restore <manifest>` restores a Core backup into the data directory, held for review, while no host runs. It holds the data directory's lock, so while `lisa serve` runs it exits 4 and changes nothing.
   - The backup must lie outside the data directory, once symbolic links and `..` are resolved. It is verified as `lisa core verify-backup` verifies it, with the configured signing key as the anchor. That key must also be the key that signed the backup, since the restored Core signs with it: to restore a backup signed by an earlier key, configure that key. There is no `--signer` option.
+  - A backup of format `lisa-core-backup-2` names Core's evidence journal. The restore reads that journal first, before it records anything, and is refused when it cannot; `--unwitnessed` restores without it ("Restoring with the evidence journal (R2)" below).
   - A new restore needs a data directory without a database, or with the database of the backup's dataset, which it replaces. It refuses, changing nothing:
     - a database it cannot read;
     - a database without a Core dataset, or with another dataset;
@@ -251,7 +253,8 @@ When the host opens, it reconciles before doing anything else:
     - the backup and the key that signed it;
     - the restore and its record;
     - where the replaced database went;
-    - the scopes held, and the recovery epoch reserved for the review.
+    - the scopes held, and the recovery epoch reserved for the review;
+    - what Core's evidence journal witnessed after the backup was taken, or that nothing did.
 
     `--json` prints the same as one object.
   - **A restore that stopped** leaves `core-restore.json`, for example after a crash, a full volume or a name in the way. The message says why it stopped and what to do next.
@@ -276,10 +279,10 @@ When the host opens, it reconciles before doing anything else:
     - 1: refused, or stopped, with the reason and what to do next;
     - 3: the configuration is invalid;
     - 4: the data directory is in use;
-    - 64: `--abandon` was given a manifest.
+    - 64: `--abandon` was given a manifest or `--unwitnessed`.
 - **Reviewing a Core restore (R2).** A restore holds Core until its review releases it. Any other copy of the dataset that could start may have written after the backup was taken, and could write again: the machine you restored from, a copy of its data directory, another restore of its backups. The review fences each such copy for good and imports its tail, so that the restored Core holds whatever any copy decided. It then settles the deliveries and reminders the restore holds, and releases it.
   - Every command below runs only while no host runs. It holds the data directory's lock, so while `lisa serve` runs it exits 4 and changes nothing. It is refused while a restore or the install of a tail has not finished there, with what to do next, and in a data directory without a Core dataset. Each accepts `--config`, `--data-dir` and `--json`.
-  - `lisa core recovery`, or `lisa core recovery list`, lists every restore of the dataset, newest first. For one that holds Core it shows the scopes held, the backup's cut, the reserved epoch, the inventory and each copy in it, the settlement, and what keeps the release from taking effect. A released restore takes one line, with the basis of its release. Then it lists the fences that this copy's own ledger records. A fence that a restore consumed names that restore: a restored Core lists, consumed, the fence of a copy whose tail it installed.
+  - `lisa core recovery`, or `lisa core recovery list`, lists every restore of the dataset, newest first. For one that holds Core it shows the scopes held, the backup's cut, the reserved epoch, the inventory and each copy in it, the settlement, what Core's evidence journal witnessed, and what keeps the release from taking effect. A released restore takes one line, with the basis of its release. Then it lists the fences that this copy's own ledger records. A fence that a restore consumed names that restore: a restored Core lists, consumed, the fence of a copy whose tail it installed.
   - **1. Name every copy.** `lisa core recovery add-copy --name <name>` adds a copy to the inventory of the newest restore that holds Core, or of `--restore <restore>`, and prints its fence request: owner text that begins `lisa-fence:1:`.
     - The name is 1–64 bytes without control characters or line breaks, and unique in the inventory. An inventory holds at most 16 copies.
     - `lisa core recovery request <copy>` prints the request again. It is the same request, so a fence already made from it stands.
@@ -296,11 +299,11 @@ When the host opens, it reconciles before doing anything else:
     - a tail that competes with the restored history, where neither holds the other, is refused and the fork recorded. Its copy stays outstanding, and the restore keeps holding Core.
   - **A copy that cannot be fenced**, because it was destroyed or lost: `lisa core recovery attest <copy> --attestation <text>` records your word that it is stopped and cannot start. An attestation settles nothing: the restore stays held while any copy in its inventory is not fenced.
   - **4. Confirm the inventory.** `lisa core recovery confirm-inventory` confirms that the inventory names every copy that could start.
-  - **5. Settle the deliveries and reminders.** `lisa core recovery settle-deliveries cancel-open|resume-open` is the last step before the release. It is refused until the inventory is confirmed and every copy in it is fenced and its tail imported, since a copy may send or fire until its fence. The settlement and its effect are recorded in one transaction, audited as yours.
+  - **5. Settle the deliveries and reminders.** `lisa core recovery settle-deliveries cancel-open|resume-open` is the last step before the release. It is refused until the inventory is confirmed and every copy in it is fenced and its tail imported, since a copy may send or fire until its fence. The settlement and its effect are recorded in one transaction, audited as yours. When the restore read Core's evidence journal, the settlement reads it again first, and settles every delivery the journal witnessed being submitted ("Restoring with the evidence journal (R2)" below).
     - `cancel-open` closes every delivery still open and suppresses every reminder already due, with a reason that names the restore. A delivery whose attempt was submitting becomes outcome unknown and is never resent, as after an interrupted submission; any other open delivery is cancelled. A reminder not yet due stays scheduled. Choose it when a copy that the restore replaced may have sent or fired them.
     - `resume-open` changes none of them, and the host handles them as after any downtime when it starts. Choose it only when no copy that the restore replaced could have sent them.
     - Settling again replaces the settlement.
-  - **6. Release.** `lisa core recovery release` releases the newest restore that holds Core, or `--restore <restore>`, once nothing is outstanding; otherwise it lists what is. The last release confirms Core's new recovery epoch with a recovery head signed by the configured signing key, which must be Core's current key. When Core keeps an evidence journal, the last release appends what the review committed, and prints what it appended, or why it could not. The host serves again from its next start.
+  - **6. Release.** `lisa core recovery release` releases the newest restore that holds Core, or `--restore <restore>`, once nothing is outstanding; otherwise it lists what is. The last release confirms Core's new recovery epoch with a recovery head signed by the configured signing key, which must be Core's current key. When Core keeps an evidence journal, the last release appends what the review committed, and prints what it appended, or why it could not. A release first reads again the journal its restore read; the last one adopts that journal, or begins a new one after a restore made with `--unwitnessed` (below). The host serves again from its next start.
   - **7. Open admission.** Admission stays closed after the release. `lisa core admission open` opens it once no restore holds Core and coverage is complete. `lisa core admission close` closes it at any time.
   - A copy or restore ID is 22 base64url characters, as `lisa core recovery` prints it, and may begin with `-`. `request` and `attest` read the copy's ID as written, as `lisa core revoke` reads an installation's, and their only help option is `--help`. A restore ID that begins with `-` is given as `--restore=-…`, and an attestation as `--attestation=-…`.
   - **An install that stopped** leaves `core-recovery-tail.json`, as a restore that stopped leaves `core-restore.json`. The message says why it stopped and what to do next.
@@ -316,6 +319,34 @@ When the host opens, it reconciles before doing anything else:
     - 3: the configuration is invalid;
     - 4: the data directory is in use;
     - 64: the command line could not be parsed, for example `--abandon` given a statement.
+- **Restoring with the evidence journal (R2).** The backup of a Core that keeps an evidence journal names the journal and the last entry its ledger published there, the backup's prefix. Whatever the journal holds after the prefix happened after the backup was taken. The restore reads it, and the review holds the restored Core to it: the journal can keep a restore from being released, and never releases one.
+  - **At the restore.** Before it records anything, `lisa core restore` reads the journal in the configured `core.journalDirectory`, checked where it lies as at a start.
+    - Every entry must verify from the backup's signing-key history, or from a key that a continuity statement in the journal introduces, and belong to the journal the manifest names. The journal must hold the prefix, with its digest. Prefix 0, a journal the backup's ledger had published nothing to, is read from its first entry.
+    - The restore is refused, and nothing changes, when the directory is not configured or cannot be used, holds no entry, ends before the prefix, holds another journal, or holds another entry under the prefix: another copy of the journal's directory, or another writer, wrote it. Each refusal names `--unwitnessed`.
+    - A run that finishes a stopped restore does not read the journal again: the hold recorded what was read.
+  - **What it prints.** The restore names the journal, the prefix and the last entry it read, and counts by kind the events witnessed after the prefix.
+    - When the journal witnessed delivery attempts after the prefix, a line counts them and their deliveries. The settlement makes those that the database holds open outcome unknown, never resent.
+    - Each ledger fact the journal witnessed that the restored history does not hold gives a line that begins `not held:`.
+    - `lisa core recovery` lists the same, without the `not held:` lines: it lists their reasons among what keeps the release from taking effect.
+  - **What the history must hold.** Before a release, the history under review must hold every ledger fact the journal witnessed after the prefix: every signing key, epoch, roster version, revocation, recovery head, deletion, fence and restore. Writers, starts and delivery attempts are not ledger facts.
+    - A missing fact usually comes from a copy that went on after the backup. Fence it and import its tail: the installed tail holds what it wrote.
+    - Each kind of fact still missing is listed, naming the first and how many there are. The release is refused until the history holds them.
+  - **Settling the deliveries.** `lisa core recovery settle-deliveries` reads the journal again first. It must still be the journal the restore read, and hold the last entry the review read, with its digest. Entries after that one, which copies wrote until their fences, are recorded, and the review reads through them. Then, under either settlement and before `cancel-open` closes anything, every delivery the journal witnessed being submitted is settled:
+    - one the database holds open becomes outcome unknown and is never resent. Its attempt is finished with a reason that names the restore, and the change is audited as yours;
+    - one already closed stays as it is;
+    - one the database does not hold, created after the backup was taken, is counted.
+
+    The command prints the three counts.
+  - **Entries after the settlement.** While a settlement stands, every copy in the inventory is fenced. An entry after the last one the review read was therefore written by a copy that the inventory does not name, and the settlement and the release refuse it. Add that copy with `lisa core recovery add-copy`, which withdraws the confirmation and the settlement; fence it, import its tail, and confirm and settle again.
+  - **The release** reads the journal again, which must end at the last entry the review read.
+    - When the database records publishing an entry of that journal, the journal must hold that entry with its digest: a history that published another entry there is refused.
+    - When the history installed published less of the journal than the review read, the last release adopts the journal at that entry, and prints "this Core continues the journal its restore read, from entry N". The restored Core continues the journal from there, and its next entry begins by naming its writer.
+  - **Restoring without the journal.** `lisa core restore --unwitnessed <manifest>` restores without reading the journal. Choose it only when the journal is lost or cannot be read, and you accept that nothing witnesses what the dataset committed and submitted after the backup was taken. The restore says so.
+    - While the restore holds Core, the configured directory must hold no entry: configure an empty one, and keep the old journal as evidence.
+    - The last release begins a new journal in place of the backup's, which names it with the last entry the installed history published there, and appends its first entry in the configured directory. When it cannot begin there, Core begins it at the next start in a directory that holds no entry. The release prints the new journal and the one it replaces.
+    - While that new journal has not begun, `lisa core journal start --replacing` replaces it again, once the review released the restore, with a journal that names the one the restore did not read.
+  - **A backup without a journal**, of format `lisa-core-backup-1`, has nothing to read, even with `--unwitnessed`, and the restore says so.
+  - **While the restore holds Core**, a host writes nothing to the journal and checks it without writing. The journal the review read must hold the entry the database recorded publishing, and end at the last entry the review read; after a restore made with `--unwitnessed`, the directory must hold no entry. Each problem is reported, as `lisa core status` shows it, with what you can do while the restore holds Core: `lisa core recovery` shows what the review still needs, and the journal stays evidence.
 - **Restore.** `lisa restore <backup file>` restores into a data directory that no host holds. The replaced database is kept beside it.
   - A backup from a newer schema is refused.
   - An older one is migrated forward after a pre-migration backup.
