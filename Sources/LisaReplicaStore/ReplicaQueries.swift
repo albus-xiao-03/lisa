@@ -265,6 +265,35 @@ extension ReplicaStore {
         }
     }
 
+    /// The exact Core receipts of the newest decisions held here, by position, newest first, at most `limit`: what a
+    /// device reports of Core's decisions after a restore of Core. Decisions learned from change records carry no
+    /// receipt and are not listed.
+    public func newestReceipts(limit: Int) throws -> [Data] {
+        try read { session in
+            try session.query(
+                """
+                SELECT receipt FROM decisions WHERE receipt IS NOT NULL
+                ORDER BY position DESC, operation_id LIMIT ?
+                """, [.integer(Int64(max(limit, 0)))]
+            ).compactMap { $0[0].blob }
+        }
+    }
+
+    /// Operations held here that were sent to Core and have no decision here, newest first, at most `limit`: what a
+    /// device may have submitted without holding a receipt, which it reports after a restore of Core.
+    public func possiblySubmitted(limit: Int) throws -> [OperationID] {
+        try read { session in
+            try session.query(
+                """
+                SELECT o.operation_id FROM operations o
+                WHERE o.progress IN ('submitted', 'waiting')
+                  AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.operation_id = o.operation_id)
+                ORDER BY o.local_order DESC LIMIT ?
+                """, [.integer(Int64(max(limit, 0)))]
+            ).compactMap { row in try row[0].blob.map { try OperationID(bytes: $0) } }
+        }
+    }
+
     /// Rechecks, right before sending to a peer, that an operation may still leave this device.
     public func mayTravel(_ operation: OperationID) throws -> Bool {
         try read { session in
