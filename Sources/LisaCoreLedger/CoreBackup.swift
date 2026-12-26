@@ -3,7 +3,9 @@
 // schema and configuration references) and binds the file and every table by digest, so a verifier recomputes all of
 // it from the file itself. Verification checks the file, its integrity, every digest and the signature, then
 // establishes the backup's own trust from an anchor the owner holds apart from the backup, exactly as a device
-// establishes first trust: a rehearsal of the restored ledger's trust that changes nothing.
+// establishes first trust: a rehearsal of the restored ledger's trust that changes nothing. The manifest of a ledger
+// that keeps an evidence journal (format 2) also names the journal prefix the backup relates to: the journal and the
+// last entry the ledger recorded publishing there. Facts the journal holds after it are the backup's unknown tail.
 
 import Foundation
 import LisaCrypto
@@ -81,12 +83,60 @@ public struct CoreBackupLineage: Hashable, Sendable {
     }
 }
 
+/// The evidence journal a backup's ledger keeps, and the last entry the ledger recorded publishing there: the journal
+/// prefix the backup relates to (R2 plan §6).
+public struct CoreBackupJournal: Hashable, Sendable {
+    public let journal: JournalID
+    /// The last entry the ledger recorded publishing there, 0 before its first.
+    public let sequence: Int64
+    /// That entry's digest, absent exactly when the sequence is 0.
+    public let digest: Digest256?
+    /// The change-log position of that entry's cut, absent exactly when the sequence is 0.
+    public let cutPosition: Int64?
+
+    public init(journal: JournalID, sequence: Int64, digest: Digest256?, cutPosition: Int64?) throws {
+        let maximum = CanonicalValue.maximumIntegerMagnitude
+        guard (0...maximum).contains(sequence), (sequence == 0) == (digest == nil),
+            (sequence == 0) == (cutPosition == nil), cutPosition.map({ (0...maximum).contains($0) }) ?? true
+        else {
+            throw ProtocolError(
+                .invalidValue, at: "\(CoreBackupManifestBody.messageName).journal",
+                "a sequence above 0 has a digest and a cut position, and only such a one")
+        }
+        self.journal = journal
+        self.sequence = sequence
+        self.digest = digest
+        self.cutPosition = cutPosition
+    }
+
+    init(canonical value: CanonicalValue, at path: String) throws {
+        let reader = try FieldReader(
+            value, at: path, required: ["journal", "sequence"], optional: ["cut_position", "digest"])
+        let maximum = CanonicalValue.maximumIntegerMagnitude
+        try self.init(
+            journal: reader.id("journal", as: JournalID.self), sequence: reader.integer("sequence", in: 0...maximum),
+            digest: reader.optionalDigest("digest"),
+            cutPosition: reader.optionalInteger("cut_position", in: 0...maximum))
+    }
+
+    var canonical: CanonicalValue {
+        var fields = FieldBuilder()
+        fields.set("journal", .id(journal))
+        fields.set("sequence", .integer(sequence))
+        fields.setIfPresent("digest", digest.map { .digest($0) })
+        fields.setIfPresent("cut_position", cutPosition.map { .integer($0) })
+        return fields.object
+    }
+}
+
 /// What Core signs about one backup.
 public struct CoreBackupManifestBody: SignedBody, Hashable {
     public static let messageName = "core_backup_manifest"
     public static let purpose = SigningPurpose(fixed: "lisa-core-backup-manifest-v1")
-    /// The one format this build writes and reads.
+    /// The format of a backup whose ledger keeps no evidence journal.
     public static let format = "lisa-core-backup-1"
+    /// The format of a backup whose ledger keeps an evidence journal, which its manifest names.
+    public static let journalFormat = "lisa-core-backup-2"
 
     public let format: String
     public let dataset: DatasetID
@@ -118,13 +168,17 @@ public struct CoreBackupManifestBody: SignedBody, Hashable {
     /// Every roster version's epoch, position and digest, in version order.
     public let rosters: CoreBackupLineage
     public let signerKeyID: KeyID
+    /// The evidence journal the ledger keeps, with the last entry it recorded publishing there, or nil when it keeps
+    /// none; the manifest's format says which.
+    public let journal: CoreBackupJournal?
 
     public init(
         dataset: DatasetID, epoch: RecoveryEpoch, headConfirmation: Int64, position: Int64, epochStart: Int64,
         compactedThrough: Int64, rosterVersion: Int64, rosterDigest: Digest256, signingKeys: [KeyValidity],
         origin: String, tlsPins: [Data], exportKey: P256PublicKey, schemaVersion: Int64, createdMilliseconds: Int64,
         applicationVersion: String, fileName: String, fileBytes: Int64, fileDigest: Digest256,
-        tables: [CoreBackupTable], decisions: CoreBackupLineage, rosters: CoreBackupLineage, signerKeyID: KeyID
+        tables: [CoreBackupTable], decisions: CoreBackupLineage, rosters: CoreBackupLineage, signerKeyID: KeyID,
+        journal: CoreBackupJournal? = nil
     ) throws {
         func refuse(_ detail: String) -> ProtocolError { ProtocolError(.invalidValue, at: Self.messageName, detail) }
         guard headConfirmation >= 0, position >= 0, epochStart >= 0, epochStart <= position, compactedThrough >= 0,
@@ -150,7 +204,7 @@ public struct CoreBackupManifestBody: SignedBody, Hashable {
             tables.allSatisfy({ CoreBackup.isPlainName($0.name) && $0.rows >= 0 }),
             zip(tables, tables.dropFirst()).allSatisfy({ $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) })
         else { throw refuse("the tables must be plain names, sorted bytewise without repeats") }
-        format = Self.format
+        format = journal == nil ? Self.format : Self.journalFormat
         self.dataset = dataset
         self.epoch = epoch
         self.headConfirmation = headConfirmation
@@ -173,6 +227,7 @@ public struct CoreBackupManifestBody: SignedBody, Hashable {
         self.decisions = decisions
         self.rosters = rosters
         self.signerKeyID = signerKeyID
+        self.journal = journal
     }
 
     /// A backup database's file name: one path segment of at most 255 bytes, not hidden, ending in `.sqlite`.
@@ -188,10 +243,21 @@ public struct CoreBackupManifestBody: SignedBody, Hashable {
                 "application_version", "compacted_through", "configuration", "created_ms", "dataset", "decisions",
                 "epoch", "epoch_start", "file", "format", "head_confirmation", "key_id", "keys", "position",
                 "roster_digest", "roster_version", "rosters", "schema_version", "tables",
-            ])
-        guard try reader.string("format", maximumBytes: 64) == Self.format else {
+            ], optional: ["journal"])
+        let format = try reader.string("format", maximumBytes: 64)
+        guard format == Self.format || format == Self.journalFormat else {
             throw ProtocolError(
-                .unsupportedSchema, at: "\(Self.messageName).format", "this version reads \(Self.format) only")
+                .unsupportedSchema, at: "\(Self.messageName).format",
+                "this version reads \(Self.format) and \(Self.journalFormat) only")
+        }
+        guard reader.has("journal") == (format == Self.journalFormat) else {
+            throw ProtocolError(
+                .invalidValue, at: "\(Self.messageName).journal",
+                "a \(Self.journalFormat) manifest names the evidence journal, and only such a one")
+        }
+        var journal: CoreBackupJournal?
+        if reader.has("journal") {
+            journal = try CoreBackupJournal(canonical: reader.object("journal"), at: "\(Self.messageName).journal")
         }
         let maximum = CanonicalValue.maximumIntegerMagnitude
         let configuration = try FieldReader(
@@ -239,11 +305,11 @@ public struct CoreBackupManifestBody: SignedBody, Hashable {
             applicationVersion: reader.string("application_version", maximumBytes: 128),
             fileName: file.string("name", maximumBytes: 255), fileBytes: file.integer("bytes", in: 1...maximum),
             fileDigest: file.digest("digest"), tables: tables, decisions: lineage("decisions"),
-            rosters: lineage("rosters"), signerKeyID: reader.keyID("key_id"))
+            rosters: lineage("rosters"), signerKeyID: reader.keyID("key_id"), journal: journal)
     }
 
     public var canonical: CanonicalValue {
-        .object([
+        var fields: [String: CanonicalValue] = [
             "application_version": .string(applicationVersion), "compacted_through": .integer(compactedThrough),
             "configuration": .object([
                 "export_key": .key(exportKey), "origin": .string(origin),
@@ -271,7 +337,9 @@ public struct CoreBackupManifestBody: SignedBody, Hashable {
                     .object(["digest": .digest($0.digest), "name": .string($0.name), "rows": .integer($0.rows)])
                 }
             ),
-        ])
+        ]
+        if let journal { fields["journal"] = journal.canonical }
+        return .object(fields)
     }
 }
 
@@ -297,6 +365,8 @@ public struct CoreBackupVerification: Hashable, Sendable {
 public enum CoreBackup {
     /// The schema of the first build that writes Core backups.
     public static let firstSchema = 10
+    /// The schema of the first build whose ledger keeps an evidence journal.
+    static let firstJournalSchema = 13
     /// The schema versions a Core backup can have: from the first that writes them to the newest this build knows.
     public static var supportedSchemas: ClosedRange<Int> { firstSchema...Migrations.latestVersion }
     /// The suffix of a manifest's file name after its database file's name.
@@ -384,7 +454,7 @@ public enum CoreBackup {
             exportKey: cut.exportKey, schemaVersion: Int64(cut.schemaVersion), createdMilliseconds: now,
             applicationVersion: applicationVersion, fileName: name, fileBytes: file.bytes, fileDigest: file.digest,
             tables: cut.tables, decisions: cut.decisions, rosters: cut.rosters,
-            signerKeyID: KeyID(signingKey.publicKey))
+            signerKeyID: KeyID(signingKey.publicKey), journal: cut.journal)
         let signed = SignedCoreBackupManifest(
             body: body,
             signature: try signingKey.signNow(
@@ -568,6 +638,7 @@ public enum CoreBackup {
         var tables: [CoreBackupTable]
         var decisions: CoreBackupLineage
         var rosters: CoreBackupLineage
+        var journal: CoreBackupJournal?
 
         var currentKeyID: KeyID? {
             guard let last = signingKeys.last, last.until == nil else { return nil }
@@ -609,6 +680,8 @@ public enum CoreBackup {
                 key: P256PublicKey(spkiDER: der), from: LogPosition(from),
                 until: key[2].integer.map { try LogPosition($0) })
         }
+        var journal: CoreBackupJournal?
+        if schema >= firstJournalSchema { journal = try Self.journal(session) }
         return Cut(
             schemaVersion: schema, dataset: try DatasetID(bytes: dataset), epoch: try RecoveryEpoch(bytes: epoch),
             headConfirmation: confirmation, position: position, epochStart: epochStart, compactedThrough: compacted,
@@ -618,7 +691,30 @@ public enum CoreBackup {
                 Data(pins[pins.startIndex + $0..<pins.startIndex + $0 + 32])
             },
             exportKey: try P256PublicKey(spkiDER: exportKey), tables: try tables(session),
-            decisions: try decisions(session, throughPosition: nil), rosters: try rosters(session, throughVersion: nil))
+            decisions: try decisions(session, throughPosition: nil), rosters: try rosters(session, throughVersion: nil),
+            journal: journal)
+    }
+
+    /// The evidence journal the ledger keeps, with the last entry it recorded publishing there, or nil.
+    static func journal(_ session: SQLiteSession) throws -> CoreBackupJournal? {
+        guard
+            let row = try session.query(
+                "SELECT journal, sequence, digest, cut FROM ledger_journal WHERE singleton = 1"
+            ).first
+        else { return nil }
+        do {
+            guard let journal = row[0].blob, let sequence = row[1].integer else {
+                throw CoreBackupError.mismatch("the ledger's journal record is malformed")
+            }
+            return try CoreBackupJournal(
+                journal: JournalID(bytes: journal), sequence: sequence,
+                digest: row[2].blob.map { try Digest256(bytes: $0) },
+                cutPosition: row[3].blob.map { try CoreJournalCut(recorded: $0).position })
+        } catch let error as CoreBackupError {
+            throw error
+        } catch {
+            throw CoreBackupError.mismatch("the ledger's journal record is malformed: \(error)")
+        }
     }
 
     /// Compares a cut read from a backup's file with what its manifest states.
@@ -634,7 +730,7 @@ public enum CoreBackup {
             (cut.signingKeys == body.signingKeys, "signing-key history"), (cut.origin == body.origin, "origin"),
             (cut.tlsPins == body.tlsPins, "TLS pins"), (cut.exportKey == body.exportKey, "export key"),
             (cut.tables == body.tables, "tables"), (cut.decisions == body.decisions, "decisions"),
-            (cut.rosters == body.rosters, "rosters"),
+            (cut.rosters == body.rosters, "rosters"), (cut.journal == body.journal, "evidence journal"),
         ]
         if let difference = differences.first(where: { !$0.0 }) {
             throw CoreBackupError.mismatch("the \(difference.1) differs")
