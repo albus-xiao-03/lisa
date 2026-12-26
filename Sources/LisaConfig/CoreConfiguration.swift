@@ -21,6 +21,12 @@ public struct CoreConfiguration: Hashable, Sendable {
     public let nextTLSKeyPins: [String]
     /// How far the start of a client certificate's validity may lie ahead of Core's clock, in seconds.
     public let certificateClockSkewSeconds: Int
+    /// The directory of Core's evidence journal (R2 plan §6), an absolute path outside the data directory and on
+    /// another volume, or nil: Core then keeps no journal.
+    public let journalDirectory: String?
+    /// Whether the owner accepts a journal directory on the data directory's own volume, which a loss of that volume
+    /// takes with the data.
+    public let journalOnDataVolume: Bool
 
     /// The pins of other TLS keys a roster may carry beside the current key's.
     public static let maximumNextTLSKeyPins = 3
@@ -28,7 +34,7 @@ public struct CoreConfiguration: Hashable, Sendable {
     /// Off.
     public static let defaultValue = CoreConfiguration(
         enabled: false, origin: nil, signingKeySecret: nil, exportKeySecret: nil, nextTLSKeyPins: [],
-        certificateClockSkewSeconds: 300)
+        certificateClockSkewSeconds: 300, journalDirectory: nil, journalOnDataVolume: false)
 
     static func decode(_ section: ConfigSection?) -> CoreConfiguration {
         let defaults = defaultValue
@@ -41,7 +47,11 @@ public struct CoreConfiguration: Hashable, Sendable {
             exportKeySecret: section.secret("exportKeySecret"),
             nextTLSKeyPins: pins(section.list("nextTLSKeyPins", maxCount: maximumNextTLSKeyPins)),
             certificateClockSkewSeconds: section.integer(
-                "certificateClockSkewSeconds", default: defaults.certificateClockSkewSeconds, in: 0...3600))
+                "certificateClockSkewSeconds", default: defaults.certificateClockSkewSeconds, in: 0...3600),
+            journalDirectory: section.validated("journalDirectory", maxLength: 1024) {
+                FilePathRules.absolutePath($0, homeDirectory: section.context.homeDirectory)
+            },
+            journalOnDataVolume: section.bool("journalOnDataVolume", default: defaults.journalOnDataVolume))
     }
 
     /// Distinct pins, each the base64 of 32 bytes. An invalid or repeated pin is reported and none is kept.
