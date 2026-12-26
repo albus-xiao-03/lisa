@@ -481,10 +481,15 @@ enum CoreText {
                 + "security events: \(status.securityEvents)",
             "admission: \(status.admissionOpen ? "open" : "closed"); coverage: "
                 + (status.coverageComplete ? "complete" : "incomplete"),
+            status.contained == true
+                ? "contained: a device's evidence after the release of a restore shows history this Core lacks; "
+                    + "admission stays closed and no device credential is replaced; `lisa core recovery` lists the "
+                    + "evidence"
+                : nil,
             status.recovery.map { recovery in
                 "held for review after restore \(recovery.restore) of the backup taken "
                     + "\(APIDates.string(from: recovery.sourceCreatedAt)) at position \(recovery.sourcePosition): "
-                    + "Core publishes nothing and serves no device until the review releases "
+                    + "Core publishes nothing and serves devices only to take their evidence until the review releases "
                     + recovery.heldScopes.joined(separator: ", ") + "; reserved epoch \(recovery.reservedEpoch)"
             },
             status.journal.map(journal),
