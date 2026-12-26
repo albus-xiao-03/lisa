@@ -3,7 +3,10 @@
 // the key that signed it, and records its progress in `core-restore.json` before it changes anything. It copies the
 // backup beside the database, holds the copy for review, moves the database it replaces aside and renames the copy
 // into its place; nothing is deleted. While that record exists, no host opens the data directory and no other restore
-// replaces its database: the owner finishes the restore, or abandons it before it installs anything.
+// replaces its database: the owner finishes the restore, or abandons it before it installs anything. A backup whose
+// ledger kept Core's evidence journal names it, and the restore reads it in the configured directory before it records
+// anything, to learn what the dataset committed and submitted after the backup was taken (R2-DEC-32); the owner may
+// restore without it, explicitly.
 
 import Foundation
 import LisaCoreLedger
@@ -41,6 +44,43 @@ public struct CoreRestoreSummary: Codable, Hashable, Sendable {
     public var record: String
     /// Whether this run finished a restore that an earlier run started.
     public var resumed: Bool
+    /// What Core's evidence journal witnessed of the backup, as the restore recorded it.
+    public var witness: CoreRestoreWitnessSummary?
+}
+
+/// What Core's evidence journal witnessed of a restore's backup, as the owner's commands report it (R2-DEC-32).
+public struct CoreRestoreWitnessSummary: Codable, Hashable, Sendable {
+    /// `journal`: the restore read the journal its backup names; `unwitnessed`: the owner restored without it, and the
+    /// restored Core begins a new journal once the review releases it; `none`: the backup's ledger kept no journal.
+    public var mode: String
+    /// The backup's journal and the last entry its ledger recorded publishing there.
+    public var journal: String?
+    public var prefixSequence: Int64?
+    /// The journal's last entry when the review last read it, its digest, and when the review read it, in
+    /// milliseconds since 1970.
+    public var headSequence: Int64?
+    public var headDigest: String?
+    public var readAt: Int64?
+    /// How many events of each kind the entries after the prefix hold.
+    public var events: [String: Int]
+    /// The delivery attempts witnessed after the prefix, and the distinct deliveries they name.
+    public var submissions: Int
+    public var deliveries: Int
+    /// The witnessed ledger facts that the history does not hold, as a release names them.
+    public var unheld: [String]
+
+    init(_ witness: CoreRestoreWitness) {
+        mode = witness.mode.rawValue
+        journal = witness.journal?.text
+        prefixSequence = witness.prefixSequence
+        headSequence = witness.head?.sequence
+        headDigest = witness.head?.digest?.text
+        readAt = witness.readMilliseconds
+        events = witness.events
+        submissions = witness.submissions.count
+        deliveries = witness.witnessedDeliveries.count
+        unheld = witness.outstanding
+    }
 }
 
 /// A Core restore that the owner abandoned before it installed anything.
@@ -321,10 +361,18 @@ extension LisaHost {
     /// backup it recorded. Once its held copy is whole, it finishes without the backup. No restore runs while the
     /// install of a fenced copy's tail has not finished (``importCoreTail(settings:statement:now:)``).
     ///
+    /// A backup whose ledger kept Core's evidence journal names it: before a run copies and holds the backup, it reads
+    /// that journal in `core.journalDirectory` (``CoreRestore/readWitness(of:journal:nowMilliseconds:)``), and the hold
+    /// records what the journal witnessed after the backup's cut. A journal that is not configured, cannot be read,
+    /// does not verify, is another journal or lacks the backup's prefix refuses the run. With `unwitnessed`, the owner
+    /// restores without reading it: the restore records that nothing witnessed the backup's tail, and the restored
+    /// Core begins a new journal, which names the backup's journal as replaced, once the review releases it.
+    ///
     /// - Throws: ``CoreRestoreStopped`` when it stops after it began to record its progress; otherwise the refusal or
     ///   the verification failure, with nothing changed.
     public static func restoreCore(
-        settings: HostSettings, secrets: any SecretStore, manifest: URL?, now: Date = Date()
+        settings: HostSettings, secrets: any SecretStore, manifest: URL?, unwitnessed: Bool = false,
+        now: Date = Date()
     ) throws -> CoreRestoreSummary {
         guard settings.core != nil else {
             throw HostError.coreUnavailable("Core mode is off in the configuration (core.enabled)")
@@ -372,6 +420,11 @@ extension LisaHost {
                 manifest: source.path, manifestDigest: verification.body.digest.text,
                 dataset: verification.body.dataset.text, startedAt: milliseconds(now))
         }
+        // A run that copies and holds the backup reads its journal first, before anything changes.
+        var witness: CoreRestoreWitnessReading?
+        if intent.stage == .staging, let verification {
+            witness = try readRestoreWitness(verification, settings: settings, unwitnessed: unwitnessed, now: now)
+        }
         do {
             try files.writeIntent(intent)
             let identity = try intent.identity()
@@ -379,18 +432,21 @@ extension LisaHost {
                 let staged = files.staged(intent.restore)
                 try files.moveDatabase(staged, to: files.interrupted(intent.restore, at: milliseconds(now)))
                 try CoreRestore.copyDatabase(of: verification, manifest: source, to: staged)
-                _ = try CoreRestore.hold(database: staged, as: identity, verification: verification, now: now)
+                _ = try CoreRestore.hold(
+                    database: staged, as: identity, verification: verification, witness: witness, now: now)
                 try files.syncDirectory()
                 intent.stage = .prepared
                 try files.writeIntent(intent)
             }
             if intent.stage == .prepared { try files.install(intent.restore) }
-            guard let hold = try CoreRestore.recoveryHold(in: files.databaseFile, restore: identity.restore),
-                hold.reservedEpoch == identity.reservedEpoch, hold.source.manifestDigest.text == intent.manifestDigest
+            guard let review = try CoreRestore.recoveryReview(in: files.databaseFile, restore: identity.restore),
+                review.hold.reservedEpoch == identity.reservedEpoch,
+                review.hold.source.manifestDigest.text == intent.manifestDigest
             else {
                 throw CoreRestoreFileFailure(
                     "the data directory's database does not hold restore \(intent.restore) of the backup")
             }
+            let hold = review.hold
             if intent.stage != .installed {
                 intent.stage = .installed
                 try files.writeIntent(intent)
@@ -405,7 +461,7 @@ extension LisaHost {
                 sourceCreatedAt: hold.source.createdMilliseconds, signerKeyID: hold.source.signerKeyID.hex,
                 reservedEpoch: hold.reservedEpoch.text, heldScopes: hold.heldScopes.map(\.rawValue),
                 previousDatabase: files.exists(previous.path) ? previous.path : nil, record: record.path,
-                resumed: started != nil)
+                resumed: started != nil, witness: review.witness.map(CoreRestoreWitnessSummary.init))
         } catch {
             let left: CoreRestoreIntent? = try? files.readIntent()
             throw CoreRestoreStopped(
@@ -469,6 +525,41 @@ extension LisaHost {
         case .prepared, .installed:
             "Restore \(intent.restore) of \(intent.manifest) has a whole held copy and may have begun to install it: "
                 + "run `lisa core restore` again to finish it."
+        }
+    }
+
+    /// What a restore reads of the evidence journal that the backup `verification` verified names (R2-DEC-32): the
+    /// journal in `core.journalDirectory`, checked where it lies as Core checks it when it starts; nothing when the
+    /// backup's ledger kept no journal, or when the owner restores `unwitnessed`.
+    static func readRestoreWitness(
+        _ verification: CoreBackupVerification, settings: HostSettings, unwitnessed: Bool, now: Date
+    ) throws -> CoreRestoreWitnessReading {
+        guard let prefix = verification.body.journal, !unwitnessed else {
+            return try CoreRestore.readWitness(
+                of: verification, journal: .unwitnessed, nowMilliseconds: milliseconds(now))
+        }
+        func refused(_ reason: String) -> HostError {
+            .refused(
+                "the evidence journal \(prefix.journal.text) that the backup's ledger kept cannot be read: \(reason). "
+                    + "A restore reads it to learn what the dataset committed and submitted after the backup was "
+                    + "taken: configure core.journalDirectory as the directory that holds it, or restore with "
+                    + "--unwitnessed, which records that nothing witnessed the backup's tail and begins a new journal "
+                    + "once the review releases the restore")
+        }
+        guard let core = settings.core, let directory = core.journalDirectory else {
+            throw refused("core.journalDirectory is not configured")
+        }
+        do throws(HostError) {
+            _ = try CoreJournalPlacement.check(
+                directory, dataDirectory: settings.dataDirectory, onDataVolumeAccepted: core.journalOnDataVolume)
+        } catch {
+            throw refused(HostCore.reason(error))
+        }
+        do {
+            return try CoreRestore.readWitness(
+                of: verification, journal: .read(CoreJournalDirectory(directory)), nowMilliseconds: milliseconds(now))
+        } catch let error as CoreJournalError {
+            throw refused(String(describing: error))
         }
     }
 
