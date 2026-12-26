@@ -112,13 +112,16 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
     public var waitingIntroductions: Int?
     /// The restore that holds Core for review, or nil when none does.
     public var recovery: CoreRecoveryDTO?
+    /// Core's evidence journal, or nil when Core keeps none and none is configured, or from a host that does not
+    /// report it.
+    public var journal: CoreJournalDTO?
 
     public init(
         dataset: String, epoch: String, position: Int64, epochStart: Int64, compactedThrough: Int64,
         headConfirmation: Int64, rosterVersion: Int64, signerKeyID: String, origin: String, tlsPins: [String],
         activeDevices: Int, revokedDevices: Int, decidedOperations: Int, waitingOperations: Int, securityEvents: Int,
         admissionOpen: Bool, coverageComplete: Bool, neverSeenDevices: Int? = nil, waitingIntroductions: Int? = nil,
-        recovery: CoreRecoveryDTO? = nil
+        recovery: CoreRecoveryDTO? = nil, journal: CoreJournalDTO? = nil
     ) {
         self.dataset = dataset
         self.epoch = epoch
@@ -140,6 +143,43 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
         self.coverageComplete = coverageComplete
         self.waitingIntroductions = waitingIntroductions
         self.recovery = recovery
+        self.journal = journal
+    }
+}
+
+/// Core's evidence journal (R2 plan §6): where it lies, the last entry the ledger published there and the cut that
+/// entry carries, which is the journal's last verified cut.
+public struct CoreJournalDTO: Codable, Hashable, Sendable {
+    /// The configured directory, or nil when none is configured.
+    public var directory: String?
+    /// Whether the directory lies on another volume than the data directory, or nil when that is unknown.
+    public var separateVolume: Bool?
+    /// The journal the ledger keeps, or nil when it keeps none yet.
+    public var journal: String?
+    /// The last entry the ledger published there, 0 before its first.
+    public var sequence: Int64
+    /// The change-log position of that entry's cut: the journal's last verified cut. Whatever Core committed after it
+    /// is the journal's unknown tail.
+    public var cutPosition: Int64?
+    /// When the ledger last recorded the journal.
+    public var recordedAt: Date?
+    /// The journal this one replaced, when the owner started this one in its place.
+    public var replaces: String?
+    /// Why the journal cannot be appended to, or why Core would not start with it, or nil.
+    public var problem: String?
+
+    public init(
+        directory: String?, separateVolume: Bool?, journal: String?, sequence: Int64, cutPosition: Int64?,
+        recordedAt: Date?, replaces: String?, problem: String?
+    ) {
+        self.directory = directory
+        self.separateVolume = separateVolume
+        self.journal = journal
+        self.sequence = sequence
+        self.cutPosition = cutPosition
+        self.recordedAt = recordedAt
+        self.replaces = replaces
+        self.problem = problem
     }
 }
 
