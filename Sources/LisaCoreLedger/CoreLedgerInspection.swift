@@ -67,6 +67,17 @@ public struct CoreLedgerInspection: CoreLedgerReading {
         try ledger.fences()
     }
 
+    /// The devices' evidence reports for `restore`, or for the restore that installed the database when `restore` is
+    /// nil, in the order they arrived, with what each fact says of the history now.
+    public func deviceEvidence(run restore: RestoreID? = nil) throws -> [CoreDeviceEvidence] {
+        try ledger.deviceEvidence(run: restore)
+    }
+
+    /// The identity review of the restore that installed the database, or nil when no restore did.
+    public func identityReview() throws -> CoreIdentityReview? {
+        try ledger.identityReview()
+    }
+
     /// The ledger's record of its evidence journal, or nil when it keeps none.
     public func journalRecord() throws -> CoreJournalRecord? {
         try ledger.journalRecord()
