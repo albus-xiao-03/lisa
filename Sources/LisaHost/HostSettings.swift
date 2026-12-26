@@ -96,16 +96,23 @@ public struct CoreHostSettings: Hashable, Sendable {
     public var nextTLSKeyPins: [Data]
     /// How far the start of a client certificate's validity may lie ahead of Core's clock, in seconds.
     public var certificateClockSkewSeconds: Int64
+    /// The directory of Core's evidence journal (R2 plan §6), outside the data directory and on another volume, or
+    /// nil: Core then keeps no journal.
+    public var journalDirectory: URL?
+    /// Whether the owner accepts a journal directory on the data directory's own volume.
+    public var journalOnDataVolume: Bool
 
     public init(
         origin: String, signingKey: SecretReference, exportKey: SecretReference, nextTLSKeyPins: [Data] = [],
-        certificateClockSkewSeconds: Int64 = 300
+        certificateClockSkewSeconds: Int64 = 300, journalDirectory: URL? = nil, journalOnDataVolume: Bool = false
     ) {
         self.origin = origin
         self.signingKey = signingKey
         self.exportKey = exportKey
         self.nextTLSKeyPins = nextTLSKeyPins
         self.certificateClockSkewSeconds = certificateClockSkewSeconds
+        self.journalDirectory = journalDirectory
+        self.journalOnDataVolume = journalOnDataVolume
     }
 }
 
