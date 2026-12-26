@@ -110,7 +110,10 @@ extension CoreCommand {
                 database of the backup's dataset. Until a review releases the hold, the host starts in evidence-only \
                 mode: it publishes nothing, runs no source, delivery, reminder or maintenance, and its v1 API answers \
                 only the health check. A restore that stopped is finished by running `lisa core restore` again, with \
-                or without the backup; one that has installed nothing can be abandoned with --abandon.
+                or without the backup; one that has installed nothing can be abandoned with --abandon. A backup whose \
+                ledger kept Core's evidence journal names it: the restore reads it in core.journalDirectory first, \
+                and records what it witnessed after the backup was taken, which the review checks; a journal that \
+                cannot be read refuses the restore, unless the owner restores with --unwitnessed.
                 """)
 
         @OptionGroup var host: HostOptions
@@ -124,8 +127,16 @@ extension CoreCommand {
         @Flag(help: "Abandon a restore that stopped before it installed anything.")
         var abandon = false
 
+        @Flag(
+            help: ArgumentHelp(
+                "Restore without reading the evidence journal the backup names: nothing then witnesses what the "
+                    + "dataset committed and submitted after the backup was taken, and Core begins a new journal once "
+                    + "the review releases the restore."))
+        var unwitnessed = false
+
         func validate() throws {
             if abandon, manifest != nil { throw ValidationError("--abandon takes no manifest") }
+            if abandon, unwitnessed { throw ValidationError("--abandon takes no --unwitnessed") }
         }
 
         func run() async throws {
@@ -138,7 +149,8 @@ extension CoreCommand {
             let backup = manifest.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             let summary = try Self.attempt {
                 try LisaHost.restoreCore(
-                    settings: settings, secrets: HostSession.platform(mode: "cli").secrets, manifest: backup)
+                    settings: settings, secrets: HostSession.platform(mode: "cli").secrets, manifest: backup,
+                    unwitnessed: unwitnessed)
             }
             try host.output.emit(summary) { CoreBackupText.restore($0) }
         }
@@ -206,7 +218,43 @@ enum CoreBackupText {
                 + "is reserved for the review",
             "until a review releases the hold, the host starts in evidence-only mode: it publishes nothing, runs no "
                 + "source, delivery, reminder or maintenance, and its v1 API answers only the health check",
-        ].joined(separator: "\n")
+        ]
+        .joined(separator: "\n") + (summary.witness.map { "\n" + witness($0).joined(separator: "\n") } ?? "")
+    }
+
+    /// What Core's evidence journal witnessed of a restore's backup, as lines.
+    static func witness(_ witness: CoreRestoreWitnessSummary) -> [String] {
+        let journal = witness.journal ?? "?"
+        switch witness.mode {
+        case "journal":
+            let events = witness.events.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }
+            var lines = [
+                "evidence journal \(journal): the backup's prefix is entry \(witness.prefixSequence ?? 0), and the "
+                    + "review read it through entry \(witness.headSequence ?? 0)"
+                    + (witness.readAt.map { " at \(CoreRecoveryText.date($0))" } ?? ""),
+                "witnessed after the backup's cut: "
+                    + (events.isEmpty ? "nothing" : events.joined(separator: ", ")),
+            ]
+            if witness.submissions > 0 {
+                let attempts = "\(witness.submissions) attempt\(witness.submissions == 1 ? "" : "s")"
+                let deliveries = "\(witness.deliveries) deliver\(witness.deliveries == 1 ? "y" : "ies")"
+                lines.append(
+                    "witnessed submissions: \(attempts) of \(deliveries); the settlement makes those the database "
+                        + "holds open outcome unknown, never resent")
+            }
+            return lines + witness.unheld.map { "not held: \($0)" }
+        case "unwitnessed":
+            return [
+                "evidence journal \(journal): not read, by the owner's choice: nothing witnessed what the dataset "
+                    + "committed and submitted after the backup was taken; Core begins a new journal, which names it "
+                    + "as replaced, once the review releases the restore"
+            ]
+        default:
+            return [
+                "evidence journal: the backup's ledger kept none, so nothing witnessed what the dataset committed "
+                    + "and submitted after the backup was taken"
+            ]
+        }
     }
 
     static func abandonment(_ abandonment: CoreRestoreAbandonment) -> String {
