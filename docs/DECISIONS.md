@@ -5166,3 +5166,128 @@ Requirement IDs are R2 requirements unless marked R1.
 - **Requirements:**
   - CORE-06 in part: the recovery routes are the held gate's only exceptions, and a credential is replaced only after
     the release, the device's evidence and the owner's reauthorization.
+
+## R2-DEC-35 — M3e5c: the device's recovery client
+
+- **Origin.**
+  - R2-DEC-33 and R2-DEC-34 left M3e5c "the device's recovery client in `LisaCoreLink`, and an enrolled device's
+    recovery over TLS end to end through these routes, on a held and then a released host". R2-DEC-33 recorded that a
+    device acts on its last verified trust until it learns of the recovery.
+  - `notes/m3e5-design.md` ("M3e5c design", "M3e5c as implemented") sets out the decisions and what changed while
+    they were implemented and tested. These choices were made on 26 December 2026. None changes the architecture or a
+    dependency: `LisaCoreLink` already depended on `LisaSyncEngine`, `LisaTrust` and `LisaReplicaStore`.
+    - `LisaCoreLink` gains `RecoveryRecords.swift` (`RecoveryVault`, `DeviceRecoveryRecord` and
+      `EnrolledMembership.replacingCredential`), `RecoveryLink.swift` (`HTTPRecoveryLink`) and `DeviceRecovery.swift`
+      (`DeviceRecovery`, `RecoveryPass`, `RecoveryProgress`, `RecoveryWait` and `DeviceRecoveryError`).
+    - `LisaReplicaStore` gains two read queries in `ReplicaQueries.swift`, `newestReceipts(limit:)` and
+      `possiblySubmitted(limit:)`.
+  - `docs/SYNC-PROTOCOL.md` ("The device's recovery client (M3e5c)") states the rules, and `docs/OPERATIONS.md`
+    ("Returning devices" and its step 8) what the owner does and sees.
+- **Decided.**
+  - **The client is an actor over the platform's parts,** as the enrollment client is (M3d4). The platform supplies
+    the protected store, the transport, the engine and the roster signing key. Calls take turns, and a call while
+    another runs is refused.
+  - **Each step that must survive a crash is stored before the step that depends on it:** the exact report before it
+    is first sent; the new credential before the first request that registers it; the membership with the new
+    credential before the record marks the replacement. A new client over the same store continues where the last one
+    stopped, and sends a stored report or credential again only unchanged.
+  - **One store, two protocols.** `RecoveryVault` holds the membership, as `EnrollmentVault` does, and one recovery
+    record. It is a protocol of its own, so that `EnrollmentVault`'s conformers are unchanged. Each call is one atomic
+    step.
+  - **The record keeps only what its stage needs:** the report until Core recorded it, then its digest; the credential
+    until the membership holds it, then when Core replaced it. Its description and reflection show no secret.
+  - **Every pass asks for an `evidence` challenge first,** even with a stored report: only the challenge says whether a
+    restore holds Core, and names the run. A run that the record does not name starts a new record.
+  - **The report** carries `lastTrust`, the exact update the engine acts under, the newest receipts the replica holds
+    and the operations it sent without a decision, at most 256 of each. While it exceeds Core's control bound, the
+    oldest eighth of the receipts is left out, then of the operations. `lastTrust` is checked against the engine's
+    roster only when a report is built.
+  - **Core's trust goes through the engine.** The released challenge's trust is installed only if the engine verifies
+    it against the trust it holds. One that does not verify, or that leaves the engine on another epoch than the run's,
+    ends the pass `untrusted` before a credential is stored. One that revokes the device ends the recovery, `revoked`.
+    `RecoveryPass` carries the update the engine then acts under, for the caller to persist.
+  - **Where a pass stops is a value:** `notRestored`, `held`, `awaitingOwner`, `recovered`, `revoked`, `waiting` (Core
+    unreachable or its answer unusable, or Core busy, with its delay) or `refused` with Core's code. Errors are kept
+    for inputs that do not belong: no membership, another installation's engine or key, stored records that do not
+    belong together, a trust that does not verify, and Core's answers for another device, purpose, run, epoch or
+    report.
+  - **A finished record answers `recovered`** without a request.
+  - **Core's TLS key across a restore.** A device accepts only a server key that the roster it holds pins, so a
+    restored Core must present the key its backup's roster pins, or a next pin that roster carried. The operations
+    guide says so.
+- **Rejected.**
+  - Checking `lastTrust` on every pass. A pass that installed Core's trust and then stopped, at a store that refused
+    the credential or a lost answer, leaves the caller holding the older update, and every later pass would be
+    refused. A later pass builds no report, since Core recorded one before any trust was installed.
+  - Sending a stored report before any challenge: the device would not know whether Core is held, nor the run.
+  - A separate error for a signer that is not the installation's current key: it is an input that does not belong, as
+    another installation's engine is.
+  - Extending `EnrollmentVault`: every conformer would have to change.
+  - Keeping the oldest receipts when a report is trimmed: the newest say most about what Core lacks.
+- **Recorded limitations.**
+  - No path gives a returning device a new pin for Core's TLS key. A Core restored with another key reaches none of
+    its devices.
+  - While held, a device holding four unused challenges is told to come back later, for their two minutes
+    (R2-DEC-33); the pass then waits with `coreBusy`.
+  - Core decides a recovered device's operations only once the owner has opened admission after the release, the
+    operations guide's seventh step. Until then Core refuses them as `temporarily_unavailable`, and they stay on the
+    device without a decision.
+  - The protected store on each platform, the scheduling of passes and the persistence of `RecoveryPass.trust` are the
+    platform's (M5). The tests' store is in memory.
+  - Everything ran on Linux, with synthetic data. No Apple platform built or ran it.
+- **Obligations on later milestones.**
+  - M3e6: a device whose signing key is lost signs no report or request; re-anchoring it is M3e6's.
+  - M3h: harness cases and matrix rows for F-03.
+  - M5: the Keychain store, the scheduling of passes, and persisting `RecoveryPass.trust`.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, through
+  the production clients, ledger, host and API over real loopback TLS. No Apple platform, physical device, live
+  provider or external network took part.
+  - The sources built without warnings (log 2839), lint was clean (log 2840), the R1 suite passed, 376 tests in 66
+    suites (log 2841), and the harness gave 28 PASS (logs 2842–2843, `harness-30/`). The four product files have the
+    digests of `notes/m3e5c-working-tree-01.sha256`, unchanged since.
+  - `recovery-client-tests-01/` to `-03/` did not build (logs 2844–2846): two tests named with a concatenation of
+    literals, a missing import of `LisaCoreLedger`, and an expectation joining a throwing comparison with `&&`. Log
+    2847 was not written.
+  - `recovery-client-tests-04/` (logs 2848–2849) built without warnings; 8 of its 10 tests passed. Two failed by
+    faults of their own: `endToEnd` synced after the release without the owner opening admission, and
+    `credentialCrashPoints` read Core's trust through `/v2/trust` with the credential the restore had retired.
+  - `recovery-client-tests-05/` (logs 2850–2851) opens admission after the release, as the owner does, and takes
+    Core's trust from the recovery's challenge: its 10 tests in 3 suites passed, built without warnings.
+  - Mutation checks. Each mutation ran against the whole suite, in `package` mode, since `lisa` links neither
+    module. Every source was restored with its digest.
+    - `mutations-49/` (logs 2852–2917): 64 mutations of `DeviceRecovery.swift` (40), `RecoveryRecords.swift` (12),
+      `RecoveryLink.swift` (5) and `ReplicaQueries.swift` (7), against `recovery-client-tests-05/`. 46 failed a test.
+      The 18 that survived reached paths no test reached: a challenge for another dataset, installation, purpose or
+      epoch while held (d08, d10); a record of an earlier restore (d09); a released trust that revokes the device
+      (d12) or is of another epoch (d40); a credential challenge or answer for another installation or run (d17,
+      d18, d20); an answer that is not JSON (d27, l04) or whose status is not its code's (l03); refusals as expired
+      (d28, d29); an answer naming another report (d30); and a replica holding several operations without an answer
+      (d35, q05), one Core said waits (q03), or a decision without a receipt (q02).
+    - `recovery-client-tests-06/` (logs 2918–2919) adds `AnswerTests.swift` and `QueryTests.swift` for them, and a
+      world with as many unanswered tasks as a test asks: 17 tests in 5 suites passed, built without warnings.
+    - `mutations-50/` (logs 2920–2939): the 18 ran again against the whole of `recovery-client-tests-06/`, and each
+      failed the test written for it, and no other. So all 64 mutations fail a test.
+  - Rebuilt on these sources (`regression-m3e5c/run.sh`, logs 2940–2997). The 7 files had the same digests before and
+    after the run (log 2940), and the four product files' are those of `notes/m3e5c-working-tree-01.sha256`:
+    - lint was clean (log 2941), the build had no warnings (log 2942), the R1 suite passed, 376 tests in 66 suites
+      (log 2943), and the harness gave 28 PASS with its case list unchanged (logs 2944–2945, `harness-31/`);
+    - 25 suites built without warnings and passed, 737 tests: `recovery-client-tests-06/` (17), `link-tests-10/`
+      (19), `enrollment-client-tests-08/` (40), `introduction-client-tests-06/` (34), `ledger-engine-tests-03/` (33),
+      `recovery-tests-10/` (30), `recovery-routes-tests-01/` (3), `device-recovery-tests-04/` (46),
+      `router-tests-05/` (18), `held-tests-09/` (19), `host-core-tests-04/` (35), `core-admin-tests-08/` (35),
+      `review-tests-09/` (36), `witness-tests-04/` (28), `restore-tests-05/` (33), `ledger-tests-06/` (41),
+      `enrollment-tests-08/` (29), `introduction-tests-07/` (54), `authority-tests-08/` (53),
+      `core-backup-tests-07/` (45), `journal-tests-06/` (32), `core-invitations-tests-08/` (20), `tls-tests-02/` (6),
+      `enrollment-routes-tests-02/` (14) and `introduction-routes-tests-03/` (17);
+    - the script removed each suite's build output after its run, and that of the superseded
+      `recovery-client-tests-01/` to `-05/` (log 2996); 127,274 MB stayed free under `.tmp/`.
+  - `Package.resolved` had the same digest before and after the run.
+  - M3e5c is implemented and verified in its client, its records and the replica's queries, through the production
+    ledger, host and API over loopback TLS, on Linux. The Keychain store, the scheduling of passes and the persisted
+    trust are M5's.
+- **Requirements:**
+  - CORE-06 in part: a device reports its evidence while Core is held, once per run, and again byte for byte after a
+    crash; its credential is replaced only after the release, Core's trust verified through its engine, and the
+    owner's reauthorization.
+  - TRUST-03 in part: Core's trust after a restore is installed only through the verified chain, and a roster that
+    revokes the device ends its recovery.
