@@ -13,6 +13,11 @@
 // configured directory: the settlement records what copies wrote until their fences and settles every delivery the
 // journal witnessed being submitted as outcome unknown, and the release needs the journal to end where the settlement
 // read it.
+//
+// Devices report their evidence to the restored Core over the recovery routes (R2-DEC-33). The listing shows each
+// installation's part in the recovery and each report's facts, and once the restore that installed the database is
+// released, the owner reauthorizes each returning installation, which may then replace the credential the restore
+// retired.
 
 import Foundation
 import LisaAgenda
@@ -155,6 +160,100 @@ public struct CoreRecoveryListing: Codable, Hashable, Sendable {
     /// The fences recorded in this copy's own ledger, oldest first. One that no restore consumed keeps the copy from
     /// ever writing again.
     public var fences: [CoreRecoveryFenceSummary]
+    /// The devices' recovery after the restore that installed the database, or nil when no restore did.
+    public var devices: CoreRecoveryDevicesSummary?
+}
+
+/// The devices' recovery after the restore that installed the database (R2-DEC-33): every installation of Core's
+/// current roster with its part in it, and the evidence reports in the order they arrived.
+public struct CoreRecoveryDevicesSummary: Codable, Hashable, Sendable {
+    public var restore: String
+    /// `held` while the restore holds Core, `released` once its release confirmed the new epoch.
+    public var state: String
+    /// Whether a report after the release contained Core: admission stays closed and no credential is replaced.
+    public var contained: Bool
+    public var installations: [CoreIdentityReviewEntrySummary]
+    public var evidence: [CoreDeviceEvidenceSummary]
+
+    init(_ review: CoreIdentityReview, evidence: [CoreDeviceEvidence]) {
+        restore = review.run.text
+        state = review.state.rawValue
+        contained = review.contained
+        installations = review.entries.map(CoreIdentityReviewEntrySummary.init)
+        self.evidence = evidence.map(CoreDeviceEvidenceSummary.init)
+    }
+}
+
+/// One installation of Core's current roster in the identity review of a recovery.
+public struct CoreIdentityReviewEntrySummary: Codable, Hashable, Sendable {
+    public var installation: String
+    public var name: String
+    /// `active` or `revoked`, in Core's roster.
+    public var status: String
+    /// Whether its device credential is still the one a restore retired.
+    public var credentialRetired: Bool
+    /// How many evidence reports it sent for the recovery.
+    public var evidenceReports: Int
+    /// When the owner reauthorized it after the release, and when it replaced its credential, in milliseconds since
+    /// 1970; nil until then.
+    public var reauthorizedAt: Int64?
+    public var replacedAt: Int64?
+    /// Whether an authentic roster a device reported shows it revoked: it is refused from then on.
+    public var revokedByEvidence: Bool
+
+    init(_ entry: CoreIdentityReviewEntry) {
+        installation = entry.installation.text
+        name = entry.name
+        status = entry.status == .active ? "active" : "revoked"
+        credentialRetired = entry.credentialRetired
+        evidenceReports = entry.evidenceReports
+        reauthorizedAt = entry.reauthorizedMilliseconds
+        replacedAt = entry.replacedMilliseconds
+        revokedByEvidence = entry.revokedByEvidence
+    }
+}
+
+/// One device's evidence report, by what its Core-signed facts say of the history now.
+public struct CoreDeviceEvidenceSummary: Codable, Hashable, Sendable {
+    public var installation: String
+    /// The digest of the exact signed report.
+    public var digest: String
+    /// When Core recorded it, in milliseconds since 1970.
+    public var receivedAt: Int64
+    /// Whether it arrived after the release, and whether it contained Core.
+    public var afterRelease: Bool
+    public var contained: Bool
+    /// The roster the device verified last: its version, and `held`, `beyond`, `conflict` or `unverified`.
+    public var rosterVersion: Int64?
+    public var rosterState: String?
+    /// Its receipts by what they say of the history: held exactly, decided after the restored history (`beyond`),
+    /// decided otherwise (`conflict`), or not verifiable from Core's key history.
+    public var receiptsHeld: Int
+    public var receiptsBeyond: Int
+    public var receiptsConflict: Int
+    public var receiptsUnverified: Int
+    /// The operations the device may have submitted without a receipt, and how many of them the history decided.
+    public var pending: Int
+    public var pendingDecided: Int
+
+    init(_ report: CoreDeviceEvidence) {
+        installation = report.installation.text
+        digest = report.digest.text
+        receivedAt = report.receivedMilliseconds
+        afterRelease = report.afterRelease
+        contained = report.contained
+        let roster = report.facts.first { $0.kind == .roster }
+        rosterVersion = roster?.rosterVersion
+        rosterState = roster?.state.rawValue
+        let receipts = report.facts.filter { $0.kind == .receipt }
+        func count(_ state: CoreDeviceFactState) -> Int { receipts.filter { $0.state == state }.count }
+        receiptsHeld = count(.held)
+        receiptsBeyond = count(.beyond)
+        receiptsConflict = count(.conflict)
+        receiptsUnverified = count(.unverified)
+        pending = report.pending.count
+        pendingDecided = report.pendingDecided
+    }
 }
 
 /// The request that fences a copy in a restore's inventory, to carry to that copy.
@@ -305,6 +404,24 @@ public struct CoreAdmissionSummary: Codable, Hashable, Sendable {
     public var changed: Bool
 }
 
+/// The owner's reauthorization of a returning installation after a release (R2-DEC-33).
+public struct CoreReauthorizationSummary: Codable, Hashable, Sendable {
+    public var installation: String
+    /// The restore that installed the database, which the reauthorization is recorded for.
+    public var restore: String
+    /// When the owner reauthorized it, in milliseconds since 1970.
+    public var reauthorizedAt: Int64
+    /// Whether this run recorded it; false when the owner had already reauthorized it.
+    public var changed: Bool
+
+    init(_ record: CoreReauthorization) {
+        installation = record.installation.text
+        restore = record.run.text
+        reauthorizedAt = record.reauthorizedMilliseconds
+        changed = record.isNew
+    }
+}
+
 /// The install of a tail that stopped after it began to record its progress in the data directory. Nothing was
 /// deleted, and no host opens the data directory until the install is finished, or abandoned before it replaced
 /// anything.
@@ -424,7 +541,10 @@ extension LisaHost {
             return CoreRecoveryListing(
                 dataset: try inspection.overview().status.dataset.text,
                 reviews: try inspection.recoveryReviews().map(CoreRecoveryReviewSummary.init),
-                fences: try inspection.fences().map(CoreRecoveryFenceSummary.init))
+                fences: try inspection.fences().map(CoreRecoveryFenceSummary.init),
+                devices: try inspection.identityReview().map { review in
+                    CoreRecoveryDevicesSummary(review, evidence: try inspection.deviceEvidence(run: review.run))
+                })
         }
     }
 
@@ -607,6 +727,31 @@ extension LisaHost {
                 newJournal: release.replacedJournal?.journal.text,
                 replacedJournal: release.replacedJournal?.replaces?.journal.text,
                 replacedSequence: release.replacedJournal?.replaces?.sequence)
+        }
+    }
+
+    /// Records the owner's reauthorization of `installation`, an installation of Core's roster, after the release of
+    /// the restore that installed the database (R2 plan §6, R2-DEC-33). It grants only the right to replace the device
+    /// credential that the restore retired, which the device does over the recovery routes once it has reported its
+    /// evidence. It runs while no host runs, holding the data directory's lock; reauthorizing again changes nothing.
+    public static func reauthorizeCoreInstallation(settings: HostSettings, installation: String, now: Date = Date())
+        throws -> CoreReauthorizationSummary
+    {
+        let installation = try installationID(installation)
+        return try changeReview(settings, now: now) { storage in
+            do {
+                return CoreReauthorizationSummary(
+                    try CoreLedger.reauthorize(
+                        storage: storage, installation: installation, nowMilliseconds: milliseconds(now)))
+            } catch CoreLedgerError.recoveryHeld {
+                throw HostError.refused(
+                    "a restore holds Lisa Core for review: devices are reauthorized once the review releases it; "
+                        + "`lisa core recovery` shows what is outstanding")
+            } catch CoreLedgerError.revoked {
+                throw HostError.refused(
+                    "installation \(installation.text) is revoked, in Core's roster or in a roster a device reported: "
+                        + "it is not reauthorized, and its device must enroll again as a new device")
+            }
         }
     }
 
@@ -1078,6 +1223,17 @@ extension LisaHost {
             return try CopyID(text: text)
         } catch {
             throw HostError.refused("a copy ID is 22 base64url characters, as `lisa core recovery` prints it")
+        }
+    }
+
+    /// The installation that `text` names.
+    static func installationID(_ text: String) throws -> InstallationID {
+        do {
+            return try InstallationID(text: text)
+        } catch {
+            throw HostError.refused(
+                "an installation ID is 22 base64url characters, as `lisa core recovery` and `lisa core devices` print "
+                    + "it")
         }
     }
 }
