@@ -4559,3 +4559,235 @@ Requirement IDs are R2 requirements unless marked R1.
     end. Backups name the related journal prefix. Its use at a restore follows in M3e4b.
   - R2-L29 in part: every live submission is witnessed before it is made, and nothing is sent unwitnessed while Core
     keeps a journal. A restore's use of the witness follows in M3e4b.
+
+## R2-DEC-32 — M3e4b: the evidence journal at a restore
+
+- **Origin.**
+  - Plan §6 asks a restore to "require authenticated continuity through the relevant terminal or independent proof
+    settling that particular eligibility", says that "a new epoch, signed recovery head, old-key possession, elapsed
+    time, operator stop or absence of reports cannot establish missing facts" and that "a journal prefix or
+    clean-shutdown marker cannot close a missing tail", and asks for a separate review of outbound channels, "matching
+    claims open at cut and possible later submissions". §8 item 5 asks to "preserve restore holds through regeneration
+    and channel resume for prior possible submissions, incomplete journal tails". R2-D12 asks that a restore never
+    replay uncertain emails, calls or notification submissions blindly.
+  - R2-DEC-31 left M3e4b four obligations: the restore reads and verifies the configured journal, finds the backup's
+    prefix in it, records the witnessed tail after the cut and makes the restored ledger the journal's writer; the
+    release requires the installed history to hold every fact witnessed after the cut; a witnessed submission settles
+    as outcome unknown under either settlement; and the review's listing shows the witness.
+  - `notes/m3e4b-design.md` sets out the decisions. Its last section records what changed while they were implemented
+    and tested.
+  - These choices were made on 26 December 2026. None changes the architecture or a dependency.
+    - Schema 14 adds `ledger_restore_witnesses` and `ledger_witnessed_events`, and `adopted_ms` to `ledger_journal`.
+    - `LisaCoreLedger` gains `LedgerWitness.swift`: the witness, its reading before a restore holds anything, its
+      record, the facts a history holds, the settlement's second reading, the release's check, the adoption at the last
+      release and the replacement of a journal the restore did not read. `CoreRestore.swift` and `LedgerRestore.swift`
+      record the witness with the hold. `LedgerReview.swift` lists what the history lacks, adds the witness to a
+      release's basis, adopts or replaces in the last release's transaction and carries the witnesses into an installed
+      tail. `LedgerJournal.swift` checks a held Core's journal against the witness, begins an adopted journal's next
+      entry with a writer event, and replaces a journal that never began. `CoreJournal.swift` lets a verification
+      visit each entry.
+    - `LisaDelivery` gains the witnessed closure, `DeliveryOutbox.closeWitnessedForRecovery`.
+    - `LisaHost`: the restore reads the journal before it records its intent, the settlement and the release read it
+      again and the settlement closes the witnessed deliveries, and a held Core's journal problem has its own guidance.
+    - `LisaCLI` gains `lisa core restore --unwitnessed`, and the witness's lines in `lisa core restore`,
+      `lisa core recovery`, `settle-deliveries` and `release`.
+  - `docs/OPERATIONS.md` ("Restoring with the evidence journal (R2)") describes the commands.
+    `docs/SYNC-PROTOCOL.md` ("The evidence journal at a restore (M3e4b)") states the rules.
+- **Decided.**
+  - **The journal restricts and never releases.** What it witnessed after the backup's cut is evidence of what the
+    dataset's writers committed and submitted then: identifiers and digests, never content. It cannot restore what it
+    names. It shows what the restored history lacks, and what may have been sent.
+  - **The restore reads the journal before it changes anything.** A backup of format 2 names its journal and prefix. A
+    run that copies and holds the backup reads that journal in `core.journalDirectory` before it records its intent:
+    - the directory is checked where it lies, as at a start;
+    - every entry is verified from the backup's signing-key history, whose continuity statements in the journal
+      introduce later keys, and must belong to the manifest's journal;
+    - the journal must hold the prefix, the entry with its sequence and digest. Prefix 0 is read from the first entry.
+
+    A directory that is not configured or cannot be used, holds no entry, ends before the prefix, holds another journal
+    or another entry under the prefix refuses the restore, and nothing changes: no record, no database, no journal
+    entry. Each refusal names `--unwitnessed`. A run that finishes a stopped restore does not read again.
+  - **The witness is recorded with the hold**, in its own transaction, once the database's journal record is the
+    manifest's prefix (schema 14):
+    - its mode: `journal`, `unwitnessed` when the owner chose not to read, or `none` when the backup's ledger kept no
+      journal, even with `--unwitnessed`;
+    - the journal and the prefix; the head, the journal's last entry when the review last read it, with its digest,
+      cut, time and writer incarnation; when it was read;
+    - every event of the entries after the prefix, by entry and place, with its kind and canonical form.
+
+    A restore that read the journal records the security event `journal_witnessed`. An installed tail carries the
+    restored database's witnesses over with the rest of the review.
+  - **The record stays at the prefix while held.** A backup of the held ledger then never names the witnessed tail as
+    its own prefix, although the held history lacks its facts: a restore from that backup still asks for them.
+  - **The history must hold every witnessed ledger fact before a release.** Facts are found by their fields: a roster
+    version by version, epoch, position and digest; a revocation as that version records the member revoked from that
+    position; a signing key by key ID from its position; a recovery head by ordinal, confirmation and digest; an epoch
+    by ordinal, identifier, confirmation and start; a deletion by entity and tombstone operation and digest; a fence by
+    the fenced copy's own record, or by the restore's record of the copy fenced with its tail at that position; a
+    restore by identifier, manifest digest, source epoch and position, and reserved epoch. Starts, writers and
+    submissions are not ledger facts. Each kind the history lacks gives one outstanding reason, naming the first and
+    the count; the check runs while the restore holds scopes.
+  - **The settlement reads the journal again.** It must be verified from the ledger's key history, be the journal the
+    restore read and hold the head with its digest. The events after the head, which copies wrote until their fences,
+    are recorded and the head moves, with `journal_witnessed`. Then, in the settlement's transaction, under either
+    settlement and before `cancel_open` closes anything, every delivery the journal witnessed being submitted is
+    settled:
+    - one the database holds pending or in progress becomes outcome unknown and is never resent: the attempt it held
+      open is finished with a reason naming the restore, its lease is cleared, and the change is audited as the local
+      owner's;
+    - one already closed stays as it is;
+    - one the database does not hold, created after the backup, is counted.
+
+    `resume_open` states that no copy could have sent the open deliveries; the journal's evidence overrides it for
+    those it names.
+  - **Once a settlement stands, the journal must not move.** Every copy in the inventory is fenced by then, so an entry
+    after the head was written by a copy that the inventory does not name. The settlement and the release refuse it and
+    record nothing, until the owner adds that copy, which withdraws the confirmation and the settlement.
+  - **The release reads the journal again** and requires it to end at the head. When the ledger's record keeps that
+    journal at or before the head, the journal must hold the record's entry with its digest. The basis adds "the
+    history holding every fact the evidence journal witnessed after the cut, through entry N".
+  - **The last release adopts the journal** when the installed record keeps it and ends before the head, in the
+    release's transaction:
+    - the record moves to the head, with its digest and writer, and keeps its cut, through which the journal holds the
+      ledger's own facts. A ledger that published nothing there takes its genesis's cut, so that its next append
+      journals every fact its tables hold;
+    - `adopted_ms` notes the adoption and `journal_adopted` is recorded. The next entry begins with a writer event,
+      even when the ledger's writer wrote the head, and that append clears the note.
+
+    When the installed history published the head itself, a copy's tail installed after its fence, nothing is adopted
+    and the release appends after it.
+  - **An unwitnessed restore replaces the journal at the last release.** While held, the record stays as the restored
+    history keeps it, or as an installed tail moves it, and the configured directory must hold no entry. The last
+    release begins a new journal in place of the one the record keeps, naming it with the last sequence and digest the
+    installed history published there, records `journal_replaced`, and appends the first entry in the configured
+    directory. A new journal that could not begin there begins at the next start, in a directory that holds no entry.
+    Replaced again before any entry, the newer journal names the journal the first one replaced.
+  - **A held Core checks its journal without writing.** A journal its review read must hold the record's entry, with
+    its digest, and end at the head; after an unwitnessed restore, the directory must hold no entry. Each problem comes
+    with guidance for a held Core, since `--replacing` is refused while held.
+  - **The commands show the witness.** `lisa core restore` prints the journal, the prefix and head, the events by kind,
+    the witnessed submissions and a `not held:` line for each fact the history lacks; `lisa core recovery` lists the
+    witness; `settle-deliveries` counts the witnessed deliveries; `release` names an adoption or a replacement.
+- **Rejected.**
+  - Adopting the journal's head at the restore. A backup of the held ledger would name the witnessed tail as its
+    prefix, and a restore from it would never ask for the facts the held history lacks.
+  - Replacing an unwitnessed restore's journal at the hold, as first implemented. An installed tail brings back the
+    copy's record of the old journal, which lost the replacement, and the restored ledger would then continue a journal
+    whose tail it never read.
+  - Applying witnessed facts from the journal. It holds identifiers and digests, not content; a fenced copy's tail
+    brings the facts.
+  - Letting `resume_open` leave a witnessed submission open, or resending it.
+  - Recording entries that follow the head once a settlement stands: they come from a copy outside the inventory.
+  - Reading a journal that replaced the backup's: only the journal the manifest names is read.
+  - A restore that silently goes on without a journal it cannot read. Restoring without it is the owner's explicit,
+    recorded choice.
+- **Recorded limitations.**
+  - A witnessed fact that no fenced copy's tail brings keeps the restore held. The owner's disposition of gaps that
+    can never close is not provided.
+  - A witnessed submission whose delivery the restored database lacks is only counted. Refusing a regenerated delivery
+    whose payload a witness names is M8's.
+  - Only the backup's journal is read, never one that replaced it.
+  - The tests put every journal directory on the data directory's volume, which the hosts accept in their
+    configuration. Lost entries, another journal and a forked directory were made by copying entries and directories,
+    and a volume no longer mounted by moving the directory away and leaving an empty one.
+  - Witnessed submissions came from live local notifications through a recording notification center standing in for
+    the platform's. No email, call or live provider took part.
+  - Everything ran on Linux, with synthetic data. No Apple platform built or ran it.
+  - The journal is still never pruned.
+- **Obligations on later milestones.**
+  - M3e5: devices' recovery routes and clients over the released restore.
+  - M8: refusing regenerated deliveries whose payload a witness names (plan §8 item 5).
+  - M3h: harness cases and matrix rows for the witness, `--unwitnessed`, the settlement's closure and the adoption.
+  - Later: the owner's disposition of gaps that can never close, and pruning.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, through
+  the production ledger, journal and host and the `lisa` executable of the debug build. Every journal directory lay on
+  the data directory's volume, which the hosts accepted in their configuration. No Apple platform, physical device,
+  live provider or external network took part.
+  - The sources built without warnings (logs 2183, 2186, 2188, 2190, 2192, 2195). Lint found three line breaks in
+    `LedgerWitness.swift` (log 2184) and one in `CoreRecoveryCommand.swift` (log 2193); each was fixed, and lint was
+    clean after them (logs 2185, 2187, 2189, 2191, 2194).
+  - `witness-tests-01/` (logs 2196–2197): 11 tests in 6 suites, built without warnings. Nine passed. Two failed by
+    faults of the tests, each in its expectation of the entry a release appends after an installed tail:
+    - a held host's start is a new writer incarnation, so that entry begins with its writer event;
+    - a fence of an old Mac that journaled nothing, since the journal had moved past its record, is journaled by the
+      release.
+  - `witness-tests-02/` (logs 2199–2200) expects both. Its 11 tests in 6 suites passed, built without warnings.
+  - Mutation checks: `mutations-43/`, 76 mutations against `witness-tests-02/` (driver log 2201, logs 2202–2277). Each
+    built the suite and, where it drives the command line, the `lisa` executable with its change, and ran the tests
+    named for it or the whole suite. They cover:
+    - the restore's reading of the journal: its identity, anchor and prefix, an empty or lost journal, and the
+      witnessed events (9);
+    - what the history holds of each kind of fact: rosters, revocations, signers, heads, epochs, deletions, fences by
+      either record, and restores (9);
+    - the settlement's second reading (4), and the release's check, adoption and replacement (9);
+    - a held Core's journal against the witness, the writer event after an adoption and a replacement that never
+      began (9);
+    - the review's outstanding facts, the release's basis, the adoption and replacement calls and the carried
+      witnesses (8), the hold's record of the witness (1) and the verification's visit of each entry (1);
+    - the witnessed closure of deliveries (7);
+    - the host: the reading before the intent, `--unwitnessed`, the settlement's reading, closure and order, the
+      release's reading and summary, and a held Core's guidance (11);
+    - the command line's option and lines (8).
+
+    50 failed a test. 26 survived: the reading's journal identity, anchor and anchor digest (w01, w02, w05); what the
+    history holds of rosters, revocations, signers, heads, epochs, fences by either record, and restores (w13–w17,
+    w19–w21); the release's record check (w29, j05); the adoption's cut, empty cut and time (w32–w34) and the writer
+    event after it (j07); the witnessed closure's absent count, attempt in progress, lease and audit (d01, d03, d05,
+    d06); the settlement's order (h07); and four lines of the command line (c05–c08). Each log records its file
+    restored with the digest it had before the run.
+  - Writing the command line's tests found a fault of the product: `lisa core restore` printed "witnessed
+    submissions: 1 attempts of 1 deliveries". `CoreBackupText.witness` now uses the singular for one, and the
+    sources built without warnings (log 2278).
+  - `witness-tests-03/` adds six files of tests for the survivors (logs 2280–2281): 27 tests in 11 suites, built
+    without warnings. 25 passed. Two failed by faults of the tests:
+    - `facts` required an active member in a released roster, which names none, so none of its variants ran;
+    - `emptyCut` created a task on a restored Core, which admission refuses after a restore until the owner opens it
+      (R2-DEC-21). Its host's start also published a roster, since the restored Core's TLS leaf and export key
+      differed from the original's, a fact the second restore's history would lack.
+  - `witness-tests-04/` (logs 2282–2283) gives a copy of the released database one more roster version, signed by
+    Core's key, with an active and a revoked member (`revocations`), and lets `emptyCut`'s restored Core present the
+    original's TLS leaf and export key, only start and stop, and compare the release's entry with the facts the
+    released tables hold. Its 28 tests in 11 suites passed, built without warnings.
+  - `mutations-44/` ran the 26 survivors again, each against the tests written for it (driver log 2285, logs
+    2286–2311): each failed them. A whole run of `witness-tests-04/` keeps about 108 MB of synthetic data, so the
+    mutants ran the named tests. Afterwards every source matched its digest from before the run (log 2313), and `lisa`
+    was rebuilt on the restored sources (log 2312).
+  - To keep room, the build output of `witness-tests-01/` to `witness-tests-03/` was removed (logs 2198, 2279, 2284),
+    and both regressions removed each suite's after its run (logs 2369, 2394). Sources, run artifacts and logs stay.
+  - Rebuilt on the M3e4b source (`regression-m3e4b/run.sh`, logs 2314–2369, driver log 2370):
+    - lint was clean (log 2314), the build had no warnings (log 2315), and the R1 suite passed, 376 tests in 66
+      suites (log 2316);
+    - the harness gave 28 PASS, with its case list unchanged (logs 2317–2318, `harness-25/`);
+    - nineteen of the twenty-five suites built without warnings and passed: `witness-tests-04/` (28 tests),
+      `host-core-tests-04/` (35), `core-backup-tests-07/` (45), `introduction-client-tests-06/` (34),
+      `introduction-routes-tests-03/` (17), `introduction-tests-07/` (54), `enrollment-tests-08/` (29),
+      `enrollment-client-tests-08/` (40), `core-invitations-tests-08/` (20), `enrollment-routes-tests-02/` (14),
+      `ledger-tests-06/` (41), `router-tests-05/` (18), `authority-tests-08/` (53), `ledger-engine-tests-03/` (33),
+      `tls-tests-02/` (6), `link-tests-10/` (19), `core-admin-tests-08/` (35), and the copies made before the run
+      for M3e4b's intended changes, `journal-tests-06/` (32) and `held-tests-07/` (19);
+    - three failed, as expected, in their expectations of those changes alone: `journal-tests-05/`'s `continues`
+      (log 2322), `held-tests-06/`'s newest schema (log 2330) and `review-tests-07/`'s `installedBackfill`, which
+      takes a database back to schema 11 (log 2326);
+    - two failed in their expectations of the text alone, which M3e4b changes as intended: `lisa core recovery` lists
+      the witness, and `lisa core restore` prints it ("evidence journal: the backup's ledger kept none, ..."),
+      in `recovery-tests-04/`'s `endToEnd` (log 2324) and two tests of `restore-tests-04/` (log 2328);
+    - one found a fault of the product: `review-tests-07/` and `review-tests-08/` failed `FenceTests`'s check that
+      every step of the review refuses a fenced copy as fenced (logs 2326, 2368). The release read the review's
+      witness before its transaction checked the fence, and so refused a fenced copy as held by no restore.
+      `checkWitnessForRelease` now checks the fence first. The sources built without warnings and lint was clean
+      (logs 2371, 2372).
+  - Rebuilt on the final source (`regression-m3e4b-02/run.sh`, logs 2373–2394, driver log 2395): lint was clean,
+    the build had no warnings, the R1 suite passed, 376 tests in 66 suites, and the harness gave 28 PASS with its case
+    list unchanged (logs 2373–2377, `harness-26/`). The eight suites that restore, review, release or journal a Core
+    built without warnings and passed, 254 tests: `witness-tests-04/` (28), `journal-tests-06/` (32),
+    `recovery-tests-05/` (26), which expects the listing's line, `review-tests-08/` (36), `restore-tests-05/` (33),
+    which expects the restore's line, `held-tests-07/` (19), `core-backup-tests-07/` (45) and `host-core-tests-04/`
+    (35). The fourteen others never release a restore, the only step the fix changed; their passes stand from the first
+    run. With them, the latest copies of the twenty-two suites passed 667 tests.
+  - `Package.resolved` had the same digest before and after both runs.
+- **Requirements:**
+  - CORE-06 in part: a restore reads the off-volume evidence journal, holds Core until its history holds every fact the
+    journal witnessed after the backup's cut, and continues the journal, or begins a new one naming it after a restore
+    the owner chose to make without it.
+  - R2-L29 in part: every delivery the journal witnessed being submitted after the cut is settled as outcome unknown
+    and never resent, under either settlement.
