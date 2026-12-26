@@ -2,7 +2,8 @@
 // submission, decision and final non-application lookups, change batches, snapshot pages, checkpoint reports and the
 // withdrawal of an introduction the member signed (§4.3, §4.4), all over the Core ledger. Every member route
 // authenticates its caller with both proofs (R2-DEC-14) before it reads a body. A candidate's enrollment routes
-// (EnrollmentRequests.swift) carry their own proofs instead. No route administers Core.
+// (EnrollmentRequests.swift) carry their own proofs instead, as do a device's recovery routes after a restore
+// (RecoveryRequests.swift), the only routes served while a restore holds Core for review. No route administers Core.
 
 import Foundation
 import LisaAPIContract
@@ -68,7 +69,8 @@ public struct CoreDeviceAPI: Sendable {
     /// still judges its own bound: a member route after authentication, a candidate route first.
     public var maximumRequestBytes: Int {
         let member = Route.allCases.map { $0.maximumBody(ledger.limits) }
-        return (member + EnrollmentRoute.allCases.map(\.maximumBody)).max() ?? 0
+        let recovery = RecoveryRoute.allCases.map { $0.maximumBody(ledger.limits) }
+        return (member + EnrollmentRoute.allCases.map(\.maximumBody) + recovery).max() ?? 0
     }
 
     /// Refuses a request under ``prefix`` that arrived where members are not served: on a listener that asks for no
@@ -81,11 +83,16 @@ public struct CoreDeviceAPI: Sendable {
     }
 
     /// Answers one request. `clientLeaf` is the TLS client certificate its connection presented, if any. Every
-    /// failure is a typed error response. While a restore holds Core for review, every route is refused as
-    /// temporarily unavailable before anything of the request is read.
+    /// failure is a typed error response. While a restore holds Core for review, every route but a device's recovery
+    /// is refused as temporarily unavailable before anything of the request is read.
     public func handle(_ request: APIRequest, clientLeaf: APIClientLeaf?) -> APIResponse {
         let now = clock()
         do {
+            // A device's recovery is the hold's only exception: the restore retired its credential, and the recovery
+            // routes carry their own proofs.
+            if let route = RecoveryRoute(request.path) {
+                return try answer(route, request, clientLeaf: clientLeaf, now: now)
+            }
             if try ledger.isHeld() { throw CoreLedgerError.recoveryHeld }
             // A candidate is not a member yet: its routes are answered without member authentication.
             if let route = EnrollmentRoute(request.path) {
