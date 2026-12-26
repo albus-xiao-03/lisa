@@ -225,7 +225,7 @@ extension CoreLedger {
     }
 
     /// Whether a restore holds the ledger: until a review releases every scope it holds, Core publishes nothing,
-    /// reserves no position and serves no device.
+    /// reserves no position and serves devices only to take their evidence.
     public func isHeld() throws -> Bool {
         try storage.ledgerRead { session, _ in try isHeld(session) }
     }
