@@ -4791,3 +4791,220 @@ Requirement IDs are R2 requirements unless marked R1.
     the owner chose to make without it.
   - R2-L29 in part: every delivery the journal witnessed being submitted after the cut is settled as outcome unknown
     and never resent, under either settlement.
+
+## R2-DEC-33 — M3e5a: devices' recovery after a restore, in the ledger
+
+- **Origin.**
+  - Plan §6 asks a restore to "gather bounded signed device inventories, trust history, newer revocations, operations,
+    assignments, prior receipts and fenced tails in quarantine", using "one-use challenges bound to purpose, epoch, run
+    and body". It says that "unknown rotated keys require owner-mediated evidence and verified continuity" and asks to
+    "reject ambiguous forks and rollback". It permits "protected evidence intake and authenticated recovery review
+    while held", denies "inherited credential refresh, enrollment shortcuts and ordinary v1/v2 admission on uncertain
+    authority", and says that "independent owner reauthorization establishes only the new identity rights granted".
+    Authenticated history beyond every plausible fenced terminal "forces immediate transactional containment and
+    renewed inventory before further admission". §10 F-03 has a device "challenge with the old key and attempt
+    credential refresh" against a restored Core, and the owner "independently reauthorize an eligible identity".
+  - R2-DEC-27 and R2-DEC-28 left M3e5 the recovery routes as the device API's exceptions while Core is held. R2-DEC-29
+    left it the identity review, the devices' recovery routes, device-held evidence and the replay manifest's entries,
+    and R2-DEC-32 the devices' recovery routes and clients over the released restore.
+  - `notes/m3e5-design.md` sets out the decisions and splits M3e5 in three: M3e5a, the documents and the ledger,
+    recorded here; M3e5b, the routes, the owner's command and the listing; M3e5c, the device's client. Its last two
+    sections record what changed while M3e5a was implemented and tested.
+  - These choices were made on 26 December 2026. None changes the architecture or a dependency.
+    - `LisaSyncProtocol` gains `RecoveryTransport.swift`, with the six recovery documents, and four signing purposes.
+      `RestoreKind` moves there from `LisaCoreLedger`, since devices name a recovery run by it; `RestoreID` stays the
+      ledger's alias.
+    - Schema 15 ("R2 device recovery") adds `ledger_recovery_challenges`, `ledger_device_evidence`,
+      `ledger_device_facts`, `ledger_evidence_revocations`, `ledger_containments`, `ledger_reauthorizations`,
+      `ledger_credential_replacements` and `ledger_retired_credentials`.
+    - `LisaCoreLedger` gains `LedgerDeviceRecovery.swift`: challenges, evidence and its facts, containment, the
+      identity review, reauthorization, the credential's replacement, and the evidence an installed tail carries.
+      `LedgerReview.swift` adds the evidence to the review and its reasons, checks the installed run's evidence at
+      every release and names it in the basis, carries it at an install, and refuses to open admission while Core is
+      contained. `LedgerRestore.swift` drops the challenges when a review closes the ledger.
+      `LedgerAuthentication.swift` refuses a replaced verifier as retired and an installation that a reported roster
+      revoked, and keeps a retired verifier from being registered again. `CoreLedger.swift` adds the challenge's
+      lifetime to the settings and `contained` to the status. `CoreLedgerInspection.swift` reads the evidence and the
+      identity review.
+  - `docs/SYNC-PROTOCOL.md` ("Devices' recovery after a restore (M3e5a)") states the rules.
+- **Decided.**
+  - **The recovery run is the restore that installed the database**, and its epoch is the one that restore reserved,
+    which its release confirms. A Core that no restore installed has no recovery, and refuses every recovery request.
+  - **A retired credential proves nothing.** A recovery request authenticates with the TLS client leaf that Core's
+    current roster binds, unexpired, to an active installation, as a member's request does (M3c1). Evidence and
+    credential requests are also signed with that installation's current roster signing key over a challenge.
+  - **Challenges are one-use and bound, not signed.**
+    - A challenge names its purpose, `evidence` or `credential`, the dataset, the installation, the run, the run's
+      epoch and its expiry, two minutes by default. A request must name the same, and spends it with its own digest.
+    - A held Core signs nothing, and the device reached it over TLS with Core's key pinned: the device's signature over
+      the challenge's nonce binds the request.
+    - At most four unused live challenges exist per installation and purpose. A `credential` challenge waits for the
+      release.
+    - Once released, a challenge carries Core's current trust update, which the device verifies before it replaces its
+      credential. While held, the restored roster is no current authority, and none is served.
+    - Expired challenges are forgotten one further lifetime later, so that a late request learns that its challenge
+      expired. A review that closes the ledger, at a restore or an installed tail, drops them all.
+  - **Evidence is quarantined.** A report holds the trust update the device verified last, at most 256 of Core's
+    receipts and at most 256 operations the device may have submitted without one. Core keeps its exact bytes and the
+    facts it verified, and changes nothing else, except revocations. An installation reports at most four times for a
+    run; an identical report answers again from the record.
+  - **Authenticity comes from Core's own key history.** A roster or a receipt counts when it is the dataset's and its
+    signature verifies with a key valid at its position: a key the ledger's key history holds, or one that the
+    report's continuity statements introduce from such a key, with both of a statement's signatures verified. A
+    rotation that a statement records ends the old key's validity at its position. A roster's own key history must
+    also name its signer at its position. Anything else is recorded unverified and blocks nothing: unknown rotated
+    keys need owner-mediated evidence.
+  - **What a fact says is read against the history installed.** A roster is held when the history holds its version
+    with its digest, a fork when the history holds the version with another digest, and beyond when it lacks the
+    version. A receipt is held when the history decided its operation with the identical receipt body, a fork when it
+    decided it otherwise, and beyond when it did not decide it. The operations a device may have submitted are its own
+    unsigned claim: they are counted against the history's decisions and never block.
+  - **Revocations apply at once.** An authentic roster that shows an installation revoked, where the current roster
+    does not, is recorded. From then on the recovery routes and member authentication refuse that installation as
+    revoked, and the owner cannot reauthorize it.
+  - **Every release needs the history to hold every verified fact of the run's evidence**, whichever restore it
+    releases, since the run's epoch is the one confirmed.
+    - A fact beyond the cut waits for a fenced copy's tail that holds it. A fork never holds.
+    - Each installation and kind of fact the history does not hold gives one outstanding reason, naming the first in
+      the order the reports gave them, and the count. A fact reported again counts once.
+    - An installed tail carries the reports, their facts and their revocations, keeping what it already holds.
+    - The basis adds "the history holding every verified fact of the evidence N device(s) reported".
+  - **Evidence after the release contains Core** when it has a fact the history does not hold. In the report's
+    transaction, coverage becomes incomplete, admission closes, and the containment and `recovery_contained` are
+    recorded. While it stands, the status says so, admission does not open and no credential is replaced.
+  - **The owner reauthorizes each returning installation**, offline, once the run is released: an installation active
+    in the current roster, revoked by no reported roster, holding a credential that a restore retired. It grants only
+    the right to replace that credential. Reauthorizing again returns the record.
+  - **A credential is replaced only after the device's evidence and the owner's reauthorization.**
+    - The request comes over a `credential` challenge, once released and not contained, with a verifier registered
+      nowhere, current or retired.
+    - The replaced verifier stays recorded as retired, so that presenting it answers that a restore retired it and no
+      enrollment registers it again.
+    - The same verifier again answers the same; another is refused. The credential keeps its enrollment time and first
+      sighting.
+  - **The identity review** lists every installation of the current roster with its status, whether its credential is
+    still retired, its reports, its reauthorization, its replacement and whether a reported roster revoked it, with
+    the run's state and whether Core is contained.
+- **Rejected.**
+  - Signing challenges: a held Core signs nothing, and TLS with Core's pinned key already tells the device whom it
+    asked.
+  - Judging a reported roster by the trust evaluator's ordering rules: an older roster would pass for one the history
+    holds. Only the exact version and digest count.
+  - Letting the operations a device may have submitted block a release: they are unsigned, and a forged claim would
+    hold Core for good.
+  - Refreshing every active member's credential at the release: the plan requires the owner's independent
+    reauthorization, and a forgotten device would return silently.
+  - Reauthorizing while held: nothing could use it before the release, and an installed tail would have to carry it.
+  - Replacing a credential without the device's evidence: a late device's history must be checked before it returns.
+  - Forgetting a replaced verifier: it would read as unknown rather than retired, and could be enrolled again.
+  - Checking only the released restore's evidence: a release of another restore confirms the installed run's epoch.
+- **Recorded limitations.**
+  - A device whose signing key or TLS leaf changed after the backup's cut cannot authenticate to the restored roster.
+    Owner-mediated evidence for rotated device keys is not provided, and no device rotates its key or renews its leaf
+    yet.
+  - A device that never reaches Core reports nothing. It acts on its last verified trust until it learns of the
+    recovery (M3e5c).
+  - Assignments are not part of the evidence until M8 issues them.
+  - Forks and containment have no resolution: a fork keeps its restore held, and containment stands, until the owner's
+    disposition, which is later work.
+  - The replay manifest stays empty: every confirmation follows a complete fenced chain and leaves nothing to replay.
+  - The routes, the owner's command and the device's client are M3e5b's and M3e5c's. Every test drove the ledger
+    directly, as they will.
+  - Everything ran on Linux, with synthetic data. No Apple platform built or ran it.
+- **Obligations on later milestones.**
+  - M3e5b: the three recovery routes as the held gate's only exceptions in `CoreDeviceAPI`; the host's offline
+    `lisa core recovery reauthorize`; the review's listing of the evidence and the identity review; the operations
+    guide.
+  - M3e5c: the device's recovery client in `LisaCoreLink`, and an enrolled device's recovery over TLS end to end.
+  - M3h: harness cases and matrix rows for F-03's challenge, evidence, reauthorization and credential refresh.
+  - Later: the owner's disposition of forks and containment, and owner-mediated evidence for rotated device keys.
+  - When the volume has room (D-1): the ten latest copies the regression below could not build run on M3e5a's source
+    or a later one, `restore-tests-05/` and the host's, the routes' and the clients' suites.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, through
+  the production ledger. No Apple platform, physical device, live provider or external network took part.
+  - The sources built without warnings (logs 2398, 2401). Lint found one line too long in `RecoveryTransport.swift`
+    (log 2399); it was fixed, and lint was clean (log 2400). The R1 suite passed, 376 tests in 66 suites (log 2402).
+  - `device-recovery-tests-01/` (logs 2403–2404): 34 tests in 7 suites, built without warnings. 32 passed. Two failed
+    by faults of the tests:
+    - `reportCap` expected a reason to name the least operation; the review names the first fact in the order the
+      reports gave them;
+    - `replace` expected the identity review in the order of admission; it lists the roster's order, by installation.
+  - `device-recovery-tests-02/` (logs 2405–2406) corrects both and adds tests for checks the first copy did not reach:
+    each purpose's own challenges, a challenge whose recorded restore or epoch is not the run's, the facts each carried
+    report keeps, and `KeyTests.swift` on signatures, rosters' own key histories and continuity statements. Of its 39
+    tests in 8 suites, built without warnings, 38 passed. `statements` failed a precondition of its own: it compared
+    the foreign statement's position with the roster's, which lies before it, where the receipts' positions matter.
+  - `device-recovery-tests-03/` (logs 2408–2409) corrects that precondition and adds tests for the bounds a rotation
+    sets on both keys, a rotation the restored history records, one reason per installation, the identity review while
+    held, revocations carried once, and a basis that counts devices. Its 43 tests in 8 suites passed, built without
+    warnings.
+  - Mutation checks: `mutations-45/`, 149 mutations against `device-recovery-tests-03/` (logs 2411–2559). Each built
+    the suite with its change, which compiles the repository's sources, and ran the tests named for it. They cover:
+    - challenges: their throttle, lifetime, spending, binding and forgetting (18);
+    - the evidence report's retry, cap, record, containment, signature and binding, and the binding check (18);
+    - the leaf and roster check of a recovery request (5);
+    - the facts Core records, the keys it verifies them with and a roster's authenticity (19);
+    - what each fact says of the history and the order of reports and facts (11), the review's reasons (5) and the
+      identity review (7);
+    - the owner's reauthorization (8), the replacement of a retired credential (15) and the evidence a tail install
+      carries (6);
+    - the review's device evidence and reasons, the carrying at an install, the release's check and basis, and
+      admission while contained (10); challenges dropped when a review closes the ledger (1); the status's
+      containment and the challenge lifetime's default (2);
+    - authentication: a replaced verifier still retired, an evidence revocation, and a stored verifier against the
+      retired ones (3);
+    - the documents' validations, the evidence digest and a purpose's label (15), and schema 15's constraints (6).
+
+    138 failed a test. 11 survived the tests named for them:
+    - five that no test reached: the replacement's forgetting of expired challenges (c18), the cap's count by run
+      (e04), the start of a key the restored history records (k07), the reauthorization's check of a revocation a
+      device's evidence shows (z06), and challenges dropped when a review closes the ledger (x01), which the named
+      test reached only through a tail that never held one;
+    - six whose named test, `credentialRefusals`, reaches none of their paths, where `replace` checks each: a retry
+      with another verifier (r03), the reauthorization and the evidence a replacement needs (r05, r06), the new
+      verifier against the retired and the current ones (r07, r08), and a stored verifier against the retired ones
+      (a03).
+
+    Each log records its file restored with the digest it had before the run.
+  - `device-recovery-tests-04/` (logs 2561–2562) adds tests for the first five:
+    - a credential request one further lifetime after its challenge expired meets an unknown challenge;
+    - four reports for an earlier restore leave the cap room for the run's own;
+    - a receipt the new key signs before the rotation that the restored history records is unverified;
+    - a revocation that a report after the release shows refuses the owner's reauthorization;
+    - a hold of a restored database's backup, and an install of its tail, forget the challenges that database issued.
+
+    Its 46 tests in 8 suites passed, built without warnings.
+  - `mutations-46/` ran the 11 survivors again against `device-recovery-tests-04/` (logs 2563–2573): the five against
+    the tests written for them and the six against `replace`. Each failed them, so all 149 mutants fail a test. Every
+    file the two runs changed was restored with the digest it had before them, and those digests were the same
+    before and after `device-recovery-tests-04/` ran.
+  - To keep room, the build output of `device-recovery-tests-01/` to `device-recovery-tests-04/` was removed (logs
+    2407, 2410, 2560, 2574). Sources, run artifacts and logs stay.
+  - Rebuilt on the M3e5a source (`regression-m3e5a/run.sh`, logs 2575–2629). Its product files had the same digests
+    before and after the run (log 2575), those in `notes/m3e5a-sources-final.sha256`:
+    - lint was clean (log 2576), the build had no warnings (log 2577), the R1 suite passed, 376 tests in 66 suites
+      (log 2578), and the harness gave 28 PASS with its case list unchanged (logs 2579–2580, `harness-27/`);
+    - twelve suites built without warnings and passed, 362 tests: `recovery-tests-05/` (26), `held-tests-08/` (19),
+      `review-tests-09/` (36), `witness-tests-04/` (28), `link-tests-10/` (19), `ledger-tests-06/` (41),
+      `enrollment-tests-08/` (29), `router-tests-05/` (18), `introduction-tests-07/` (54), `authority-tests-08/`
+      (53), `ledger-engine-tests-03/` (33) and `tls-tests-02/` (6). The copies made before the run for schema 15
+      expect it: `held-tests-08/` as the newest schema, of which a hold empties only the challenges, and
+      `review-tests-09/` in `installedBackfill`, which drops migration 15's tables to take a database back to schema
+      11;
+    - `device-recovery-tests-04/` (46) was not built again. It ran on the same source: the two files no mutation
+      changed were last written before it was built, and the other eight had the digests of log 2575 in every log of
+      both mutation runs, before and after it ran. With it, thirteen suites passed 408 tests on M3e5a's source;
+    - with the volume short of room (D-1), the script's guard built none of the other twelve suites (logs 2589–2590,
+      2603–2612, 2617–2628): `restore-tests-05/` (33), `journal-tests-06/` (32), `core-backup-tests-07/` (45) and
+      `host-core-tests-04/` (35), last run on M3e4b's final source (`regression-m3e4b-02/`); `core-admin-tests-08/`
+      (35), `core-invitations-tests-08/` (20), `enrollment-routes-tests-02/` (14), `introduction-routes-tests-03/`
+      (17), `enrollment-client-tests-08/` (40) and `introduction-client-tests-06/` (34), last run on M3e4b's source
+      (`regression-m3e4b/`); and the superseded copies `held-tests-07/` and `review-tests-08/`. M3e5a's change
+      reaches the ten latest copies through the store, the protocol and the ledger. Their 305 tests passed on M3e4b's
+      source and did not run on M3e5a's, so M3e5a is not verified in those suites;
+    - the script removed each suite's build output after its run (log 2629); 1037 MB stayed free.
+  - `Package.resolved` had the same digest before and after the run.
+- **Requirements:**
+  - CORE-06 in part: devices' evidence enters quarantine over one-use challenges bound to purpose, epoch, run and body;
+    every release needs the history to hold each verified fact of it; evidence after the release contains Core.
+  - TRUST-03 in part: a revocation that an authentic reported roster shows applies at once.
