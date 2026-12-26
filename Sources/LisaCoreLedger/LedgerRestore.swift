@@ -13,12 +13,8 @@ import LisaSQLite
 import LisaStore
 import LisaSyncProtocol
 
-/// The kind of a restore's identifier.
-public enum RestoreKind: SyncIdentifierKind {
-    public static let name = "restore"
-}
-
-/// Names one restore of a Core backup, from the restore's intent to the review that releases it.
+/// Names one restore of a Core backup, from the restore's intent to the review that releases it. Its kind,
+/// ``RestoreKind``, is the protocol's, since devices name a recovery run by it.
 public typealias RestoreID = SyncID<RestoreKind>
 
 extension CoreBackupManifestBody {
@@ -191,8 +187,9 @@ extension CoreLedger {
     /// open or wait for the owner as invalidated, dropping their token hashes, bootstrap challenges, requests and
     /// pending answers; drops every stored enrollment result, which would answer a retry as enrolled with a credential
     /// the review retired; and consumes every fence the database records, naming `restore`: the fences kept the copy
-    /// they were recorded in from writing, and this database is no longer that copy but the one under review. A
-    /// restore closes the database it installs, and an imported tail is closed again before it is installed.
+    /// they were recorded in from writing, and this database is no longer that copy but the one under review. Devices'
+    /// recovery challenges go too: each review issues its own. A restore closes the database it installs, and an
+    /// imported tail is closed again before it is installed.
     func closeForReview(_ session: SQLiteSession, restore: RestoreID, nowMilliseconds now: Int64) throws {
         try session.query("UPDATE ledger_identity SET coverage_complete = 0, admission_open = 0 WHERE singleton = 1")
         try session.query(
@@ -218,6 +215,7 @@ extension CoreLedger {
         try session.query(
             "UPDATE ledger_fences SET consumed_ms = ?, consumed_by = ? WHERE consumed_ms IS NULL",
             [.integer(now), .blob(restore.bytes)])
+        try session.query("DELETE FROM ledger_recovery_challenges")
     }
 
     /// The newest restore that still holds the ledger, or nil when no restore does. The newest is the one the database
