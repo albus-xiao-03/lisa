@@ -96,7 +96,9 @@ extension HostSettings {
         return CoreHostSettings(
             origin: origin, signingKey: signingKey, exportKey: exportKey,
             nextTLSKeyPins: core.nextTLSKeyPins.compactMap { Data(base64Encoded: $0) },
-            certificateClockSkewSeconds: Int64(core.certificateClockSkewSeconds))
+            certificateClockSkewSeconds: Int64(core.certificateClockSkewSeconds),
+            journalDirectory: core.journalDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) },
+            journalOnDataVolume: core.journalOnDataVolume)
     }
 
     /// The network API's listener. Validation has already required the TLS references for native TLS.
