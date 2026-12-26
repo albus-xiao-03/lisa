@@ -116,6 +116,11 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - `POST /v2/enrollment` answers `200` with Core's signed result, or `202` with Core's signed pending answer while an introduced device waits for the owner's approval. Sending the identical request again answers the same way until the owner decides, then with the result or the refusal.
   - Each route takes POST only, no query parameters, and a body of at most 1 KiB (challenges), 64 KiB (enrollment) or 4 KiB (status and cancellation).
   - The owner creates each device's invitation with `POST /admin/core/invitations` (below).
+- **Devices recover through `/v2` after a restore.**
+  - A restore retires every device's credential. A returning device uses three routes without a credential: `POST /v2/recovery/challenges`, `POST /v2/recovery/evidence` and `POST /v2/recovery/credential`. [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#recovery-routes-and-the-owners-reauthorization-m3e5b) gives their documents and checks.
+  - Its connection must present the transport certificate that Core's current roster binds to the installation the body names. The evidence and the credential request are signed with that installation's current roster signing key over a one-use challenge.
+  - Each route takes POST only, no query parameters, and a body of at most 1 KiB (challenges), Core's control bound of 524,288 bytes (evidence) or 4 KiB (credential). The method, the certificate, the body's bound and the query are judged in that order, before the body is read.
+  - A device's evidence restricts and never grants. The credential is replaced only once the review released Core, after the owner reauthorized the installation with `lisa core recovery reauthorize` and the installation reported its evidence. The replaced credential then answers `401`, saying that a restore retired it.
 - **v1 is closed to devices.**
   - On the device listener, every request outside `/v2` gets `426` with v1's error body, code `forbidden`, and `Lisa-API-Version`. This includes health and pairing.
   - An R1 app reads this as a refusal: a queued change is marked failed and kept for the owner to resolve.
@@ -125,12 +130,12 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - The owner's changes to tasks, ideas, captures and preferences are decided in Core's ledger, so enrolled devices receive them.
   - `/v2` on the owner listener is refused with `426` and a v2 error document, code `unsupported_feature`. Nothing of the request is reflected.
 - **Body bounds by route.**
-  - Requests under `/v2` may carry up to Core's transport bound, 715,436 bytes, the size of the largest operations batch. A member route applies its own smaller bound after authentication; an enrollment route applies its bound before decoding the body.
+  - Requests under `/v2` may carry up to Core's transport bound, 715,436 bytes, the size of the largest operations batch. A member route applies its own smaller bound after authentication; an enrollment route applies its bound before decoding the body, and a recovery route after judging the client certificate and before decoding the body.
   - Every other request keeps the 256 KiB bound.
   - The bound follows the request target exactly as sent: a percent-encoded prefix such as `/%762` gets the 256 KiB bound.
   - A body above its bound gets the server's own `413` in v1's format, before Core reads it.
 - **While a restore holds Core for review** (`lisa core restore`; [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#core-restores-and-the-held-host-m3e2b) gives the rules):
-  - Every `/v2` route answers `503` `temporarily_unavailable` with `Retry-After: 5`, before anything of the request is read.
+  - Every `/v2` route but a device's recovery answers `503` `temporarily_unavailable` with `Retry-After: 5`, before anything of the request is read. The recovery routes answer a device's evidence challenge and its evidence; a credential challenge or a credential request answers `503`.
   - v1 answers only `GET /v1/health`. Every other v1 request answers `503` `unavailable` with v1's error body and `Lisa-API-Version`, naming the hold. This holds in process and on the owner listener. There the answer comes after the check that the caller is on this machine and before the credential is checked.
   - Core's administration answers its reads, and `GET /admin/core/status` carries `recovery` (absent when nothing holds Core). A revocation or a delegation answers `409`, naming the hold, and an invitation answers `409` because admission is closed.
   - A host stays so until it stops, even once a review releases the hold.
@@ -140,7 +145,7 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - The work is recorded with the decision, so work that a crash or a stop interrupts is done by the next run.
 - **Core's administration.** `lisa core` uses these routes (`docs/OPERATIONS.md`).
   - Only the owner listener serves them, to the owner with the credential of the run, as for v1. In Core mode the device listener answers them with `426`, as it answers v1.
-  - `GET /admin/core/status` reports Core's dataset, epoch, history positions, roster version and signer key ID. It also reports the origin devices use, the published TLS pins (base64 SHA-256 digests), the device, operation and security-event counts, and whether admission is open and coverage complete. `neverSeenDevices` counts the active installations Core has not authenticated since they enrolled. `waitingIntroductions` counts the introduced devices that wait for the owner's approval. It carries no owner content.
+  - `GET /admin/core/status` reports Core's dataset, epoch, history positions, roster version and signer key ID. It also reports the origin devices use, the published TLS pins (base64 SHA-256 digests), the device, operation and security-event counts, and whether admission is open and coverage complete. `neverSeenDevices` counts the active installations Core has not authenticated since they enrolled. `waitingIntroductions` counts the introduced devices that wait for the owner's approval. `contained` is true while a device's evidence received after a restore's release shows history Core lacks: admission stays closed and no device credential is replaced. It carries no owner content.
   - `GET /admin/core/devices` lists every installation of the current roster, active or revoked. Each entry has its device class, name, signing key IDs, transport leaf count and capabilities. The capability `introduce` means the owner delegated introductions to it (below). It also has its latest checkpoint report of the current epoch, as a position and when Core recorded it. The list carries Core's head position, so a device's lag can be read.
     - `enrolledAt` is when Core registered the installation's credential, at its enrollment.
     - `firstSeenAt` is when Core first authenticated it on the listener for devices, or absent if it never has. An active installation without it is one for the owner to review: if it is not the owner's device, revoke it.
