@@ -81,6 +81,12 @@ public enum ChallengeKind: SyncIdentifierKind {
     public static let name = "challenge"
 }
 
+/// The kind of a restore's identifier: one restore of a Core backup, from the restore's intent to the review that
+/// releases it. Core and its devices name a recovery run by it.
+public enum RestoreKind: SyncIdentifierKind {
+    public static let name = "restore"
+}
+
 /// The owner's dataset.
 public typealias DatasetID = SyncID<DatasetKind>
 /// One installation of a Lisa app or Core, independent of its writer incarnations.
