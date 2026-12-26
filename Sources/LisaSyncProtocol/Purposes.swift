@@ -57,6 +57,12 @@ extension SigningPurpose {
     public static let assignment = SigningPurpose(fixed: "lisa-assignment-v1")
     /// A signed recovery head after restore.
     public static let recoveryHead = SigningPurpose(fixed: "lisa-recovery-head-v1")
+    /// A device's evidence for a restored Core and its new credential, each signed over a recovery challenge, and the
+    /// digests that name the exact signed documents.
+    public static let recoveryEvidence = SigningPurpose(fixed: "lisa-recovery-evidence-v1")
+    public static let recoveryEvidenceDigest = SigningPurpose(fixed: "lisa-recovery-evidence-digest-v1")
+    public static let recoveryCredential = SigningPurpose(fixed: "lisa-recovery-credential-v1")
+    public static let recoveryCredentialDigest = SigningPurpose(fixed: "lisa-recovery-credential-digest-v1")
     /// The signed TLS anchor bundle served without a bearer.
     public static let tlsAnchors = SigningPurpose(fixed: "lisa-tls-anchors-v1")
     /// The digest that names the conflict record of one entity field (`conflict.resolve` targets it).
