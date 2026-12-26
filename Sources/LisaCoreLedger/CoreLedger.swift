@@ -113,7 +113,7 @@ public enum CoreLedgerError: Error, Hashable, Sendable, CustomStringConvertible 
     /// Core refused one of its own changes, for the stated reason code; nothing of the change was kept.
     case coreWriteRefused(String)
     /// A restore holds the ledger for review: until the review releases it, Core publishes nothing, reserves no
-    /// position and serves no device.
+    /// position and serves devices only to take their evidence (LedgerDeviceRecovery.swift).
     case recoveryHeld
     /// This copy of the dataset is fenced for the review of a restore made elsewhere: it never writes again, and its
     /// tail belongs in the restored copy. The detail names the restore and the position of the fence.
