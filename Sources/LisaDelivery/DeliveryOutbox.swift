@@ -68,12 +68,15 @@ public final class DeliveryOutbox: Sendable {
     let dryRunLocal: DryRunLocalNotificationTransport
     let tokenFeedback: (any DeviceTokenFeedback)?
     let sender: EmailSender
+    /// Records every live attempt durably before it is marked submitting, when the host has a witness (Lisa Core's
+    /// evidence journal). An attempt it cannot witness is deferred, not sent.
+    let witness: (any SubmissionWitness)?
     let random: @Sendable () -> Double
 
     public init(
         store: any RecordStore, clock: any WallClock, logger: Logger, settings: any SettingsSource,
         content: any DeliveryContentProvider, live: LiveTransports, recorder: any DryRunRecorder,
-        tokenFeedback: (any DeviceTokenFeedback)?, sender: EmailSender,
+        tokenFeedback: (any DeviceTokenFeedback)?, sender: EmailSender, witness: (any SubmissionWitness)? = nil,
         random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) }
     ) {
         self.store = store
@@ -88,6 +91,7 @@ public final class DeliveryOutbox: Sendable {
         self.dryRunLocal = DryRunLocalNotificationTransport(recorder: recorder, clock: clock)
         self.tokenFeedback = tokenFeedback
         self.sender = sender
+        self.witness = witness
         self.random = random
     }
 
