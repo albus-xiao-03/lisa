@@ -5008,3 +5008,161 @@ Requirement IDs are R2 requirements unless marked R1.
   - CORE-06 in part: devices' evidence enters quarantine over one-use challenges bound to purpose, epoch, run and body;
     every release needs the history to hold each verified fact of it; evidence after the release contains Core.
   - TRUST-03 in part: a revocation that an authentic reported roster shows applies at once.
+
+## R2-DEC-34 — M3e5b: devices' recovery routes and the owner's reauthorization
+
+- **Origin.**
+  - R2-DEC-33 left M3e5b "the three recovery routes as the held gate's only exceptions in `CoreDeviceAPI`; the host's
+    offline `lisa core recovery reauthorize`; the review's listing of the evidence and the identity review; the
+    operations guide". R2-DEC-27 had left M3e5 the recovery routes as the device API's exceptions while Core is held.
+  - R2-DEC-10 and R2-DEC-14 asked M3e5 to carry or retire the devices' credentials and checkpoints across the new
+    epoch. R2-DEC-33 retires and replaces credentials; checkpoints are decided here.
+  - `notes/m3e5-design.md` ("M3e5b design") sets out the decisions. These choices were made on 26 December 2026. None
+    changes the architecture or a dependency.
+    - `LisaCoreAPI` gains `RecoveryRequests.swift`, the three routes. `CoreDeviceAPI.swift` answers them before the
+      held gate and counts them in its bounds. `MemberRequests.swift` shares the client leaf's checks
+      (`transportLeafDigest`) and names the routes in the log. `CoreAdministration.swift` and `LisaAPIContract`'s
+      `CoreStatusDTO` carry `contained`.
+    - `LisaHost` gains `reauthorizeCoreInstallation` and the devices' part of `coreRecoveryListing`
+      (`HostCoreRecovery.swift`). `LisaCLI` gains `lisa core recovery reauthorize` and the devices in the listing
+      (`CoreRecoveryCommand.swift`), and the containment line of `lisa core status` (`CoreCommand.swift`).
+  - `docs/SYNC-PROTOCOL.md` ("Recovery routes and the owner's reauthorization (M3e5b)"), `docs/API.md` and
+    `docs/OPERATIONS.md` ("Returning devices") state the rules.
+- **Decided.**
+  - **The recovery routes are the held gate's only exceptions.** `POST /v2/recovery/challenges`, `/v2/recovery/evidence`
+    and `/v2/recovery/credential` are answered before the gate. Every other route keeps it: a member's, a candidate's,
+    and a path Core does not serve, even beside the recovery routes. Whether a credential waits for the release stays
+    the ledger's rule: a `credential` challenge or a credential request while held answers `temporarily_unavailable`
+    with the hold's detail, logged at debug level as the gate's refusals are.
+  - **The client leaf is judged as a member's, and no bearer is read.** The checks, a leaf present, within its
+    validity with the allowed skew and holding a P-256 key, are one function shared with member authentication, whose
+    order is unchanged: a member's credential is read first. The ledger then checks that Core's current roster binds
+    the leaf to the installation the body names, and the signature.
+  - **Method, leaf, body bound, query, then the ledger.** Nothing of the body is read before the leaf is judged, and a
+    refused request spends no challenge. The bounds are 1 KiB, Core's control bound, the batch bound, so that a report
+    of 256 receipts with the trust the device verified last fits, and 4 KiB.
+  - **Refusals map as for members.** No code or status is new: `invalid_value` for a Core no restore installed and for
+    the ledger's other invalid requests, `temporarily_unavailable` for the hold, `unauthenticated`, `revoked`,
+    `forbidden`, `limit_exceeded`, and the challenge's `binding_mismatch`, `replayed`, `expired` and `throttled`.
+  - **Containment is in the status.** `CoreStatusDTO.contained` is optional, so that a client still reads a host that
+    does not report it, and `lisa core status` adds a line while it stands.
+  - **The owner's reauthorization is offline**, under the data directory's lock while no host runs, as the rest of the
+    review is: `lisa core recovery reauthorize <installation>`, the ID read as written, as `lisa core revoke` reads it.
+    The hold and a revocation are refused in the owner's words; a revoked installation's device must enroll again.
+  - **The listing shows the devices** of the restore that installed the database, with the review: the identity
+    review, in the roster's order, which is by installation ID; each report's facts by state; and whether Core is
+    contained. A roster that holds no device is said to.
+  - **A held Core serves devices only to take their evidence.** R2-DEC-27 recorded that a held Core serves no device,
+    which was true until these routes. `lisa core status`, the operations guide and the comments of
+    `CoreRecoveryDTO`, `CoreLedgerError.recoveryHeld` and `CoreLedger.isHeld` now say that it serves devices only to
+    take their evidence. R2-DEC-27 stays as written, the record of M3e2a.
+  - **Checkpoints are carried.** A restore leaves the devices' checkpoints as they were. Each names its epoch, a report
+    in the new epoch replaces it, and `lisa core devices` reads only the current epoch's, so a returning device shows
+    no checkpoint until it reports one.
+- **Rejected.**
+  - Reading the retired bearer on a recovery route, even as a hint: it proves nothing.
+  - Refusing a `credential` challenge at the route while held: the ledger refuses it already, and one rule in one place
+    holds for the routes and for a direct caller alike.
+  - Retiring checkpoints at a restore: nothing reads an earlier epoch's, and the device replaces its own when it
+    reports.
+  - Reauthorizing through the owner's administration over HTTP: the review is offline, and reauthorization is part of
+    it.
+  - New error codes for the recovery routes: the members' codes already tell a device what to do next.
+- **Recorded limitations.**
+  - A held host serves the recovery routes on its device listener, but no device asks yet: the client is M3e5c's.
+  - Containment has no disposition yet (R2-DEC-33).
+  - Everything ran on Linux, with synthetic data. No Apple platform built or ran it.
+- **Obligations on later milestones.**
+  - M3e5c: the device's recovery client in `LisaCoreLink`, and an enrolled device's recovery over TLS end to end
+    through these routes, on a held and then a released host.
+  - M3h: harness cases and matrix rows for F-03.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, through
+  the production ledger and API. No Apple platform, physical device, live provider or external network took part.
+  - The sources built without warnings (logs 2633, 2636). Lint found one line too long in `CoreRecoveryCommand.swift`
+    (log 2634); it was fixed, and lint was clean (log 2635). The R1 suite passed, 376 tests in 66 suites (log 2637).
+    The owner harness passed its 28 cases with its case list unchanged (logs 2638–2639, `harness-28/`).
+  - `recovery-routes-tests-01/` (logs 2640–2641; build output removed, log 2642): 3 tests in 1 suite, built without
+    warnings, all passed, over real held and released databases:
+    - while held, an evidence challenge without trust and a report recorded, then answered again from the record;
+      the credential's challenge and request refused as held; eight other paths, members' and candidates' routes and
+      paths Core does not serve, refused as held before anything was read; no warning and no secret in the log;
+    - after the release, a challenge carrying Core's trust; the replacement forbidden until the owner reauthorized
+      the installation, then answered, and answered the same again; the new credential authenticating `/v2/health`
+      and the replaced one refused as retired; a report after the release recorded without containment;
+    - each route's method, the client leaf (none, not yet valid beyond the skew and at its edge, expired and at its
+      last second, a key not P-256, a leaf bound to no installation or to another, an installation not in the
+      roster), the three body bounds and one byte over each, the query, the order of those checks, the throttle and
+      its expiry, and the listener's bound;
+    - a Core that no restore installed refusing both challenges, a report and a request, while serving its member.
+  - `router-tests-05/` again (logs 2644–2645; build output removed, log 2646): its 18 tests in 4 suites, of the member
+    routes and their authentication, passed on M3e5b's working tree, built without warnings, with the client leaf's
+    checks now shared with the recovery routes (`transportLeafDigest`).
+  - Once `.tmp/` had room again (D-1, answered by its alternative (b)), three changes were linted and built without
+    warnings (logs 2650–2653): the listing says when no device is in Core's roster, a report's operations without a
+    receipt take their plural, and the held wording (above). Every check below ran on these sources, whose digests
+    `notes/m3e5b-working-tree-03.sha256` holds.
+  - `recovery-tests-08/` (logs 2657–2658): 29 tests in 5 suites passed, built without warnings. Three new tests run
+    through the `lisa` executable, the host's functions and a host served by its own network server, with curl as each
+    device presenting its leaf over TLS:
+    - a held host serves a device's recovery routes and refuses every other route; the owner's listing shows each
+      installation and each report's facts; `reauthorize` is refused while held, recorded after the release and
+      changes nothing again; the device then replaces its credential over TLS, the new credential authenticates it and
+      the retired one is refused;
+    - a report after the release that shows history Core lacks contains Core, which the status shows offline, as JSON
+      and through the owner's transport, as the listing and admission's refusal do;
+    - every refusal of `reauthorize`, with code 4 while a host runs.
+
+    Its earlier copies did not pass: `recovery-tests-06/` did not build (log 2654: two array literals compared in an
+    `#expect`), and `recovery-tests-07/` failed two new tests by a fault of theirs, which expected the members in the
+    order of their admission where Core's roster orders them by installation ID (logs 2655–2656).
+  - `recovery-routes-tests-01/` again (logs 2659–2660): its 3 tests passed on these sources.
+  - Mutation checks. Each mutation ran against the tests named for it; one in `LisaHost` or `LisaCLI` built the `lisa`
+    executable with it first. Every source was restored with its digest.
+    - `mutations-47/` (logs 2661–2737): 75 mutations of the routes (16), the hold's exception (2), the route's name in
+      the log (1), the status's containment (2), the host's listing and reauthorization (28) and the command line (26).
+      66 failed their tests. The nine that survived reached paths no test reached: a roster a device reported beyond
+      the history, receipts in conflict with it or unverified, and an installation that a reported roster revokes, in
+      the host and in the listing's text (h11, h16, h19, h20, c04, c12, c13); the line of an installation revoked in
+      Core's roster (c06); and the time a reauthorization records (h28). `lisa` was built again from the restored
+      sources (log 2737). A run of the nine against the whole suite in the same folder was refused before it changed
+      anything, since each one's copy of its source was still there (logs 2738, 2748).
+    - `recovery-tests-10/` (logs 2751–2752) adds tests for them: 30 tests in 5 suites passed, built without warnings.
+      In `evidenceStates` the original revokes a member after the backup; while Core is held, a device reports that
+      roster, a receipt issued again with Core's key and one signed with a key Core never held; the listing, as text
+      and as JSON, names the roster beyond the history, one receipt in conflict and one unverified, the review's
+      reasons, and the member the reported roster revokes. `reauthorizeRefusals` also expects the line of the member
+      revoked in Core's roster, and the time a reauthorization records between the times before and after it ran.
+      `recovery-tests-09/` did not build (log 2749: it named `SoftwareP256SigningKey` without importing LisaCrypto),
+      and log 2750 was not written.
+    - `mutations-48/` (logs 2753–2772): the nine passed the whole of `recovery-tests-08/` (logs 2754–2762), and each
+      failed the tests of `recovery-tests-10/` written for it, on those expectations (logs 2763–2771). So all 75
+      mutations fail a test. `lisa` was built again from the restored sources (log 2772).
+  - Rebuilt on these sources (`regression-m3e5b/run.sh`, logs 2773–2835). The 14 files had the same digests before and
+    after the run, those of `notes/m3e5b-working-tree-03.sha256` (log 2773):
+    - lint was clean (log 2774), the build had no warnings (log 2775), the R1 suite passed, 376 tests in 66 suites
+      (log 2776), and the harness gave 28 PASS with its case list unchanged (logs 2777–2778, `harness-29/`);
+    - 24 suites built without warnings and passed, 720 tests: `recovery-tests-10/` (30), `recovery-routes-tests-01/`
+      (3), `router-tests-05/` (18), `held-tests-09/` (19), `device-recovery-tests-04/` (46), `host-core-tests-04/`
+      (35), `core-admin-tests-08/` (35), `review-tests-09/` (36), `witness-tests-04/` (28), `restore-tests-05/` (33),
+      `link-tests-10/` (19), `ledger-tests-06/` (41), `enrollment-tests-08/` (29), `introduction-tests-07/` (54),
+      `authority-tests-08/` (53), `core-backup-tests-07/` (45), `journal-tests-06/` (32), `core-invitations-tests-08/`
+      (20), `ledger-engine-tests-03/` (33), `tls-tests-02/` (6), `enrollment-routes-tests-02/` (14),
+      `introduction-routes-tests-03/` (17), `enrollment-client-tests-08/` (40) and `introduction-client-tests-06/`
+      (34). `held-tests-09/`, made before the run, expects the held wording;
+    - among them the ten that M3e5a's regression could not build (R2-DEC-33), 305 tests, ran on this source, which
+      holds M3e5a's: `restore-tests-05/`, `journal-tests-06/`, `core-backup-tests-07/`, `host-core-tests-04/`,
+      `core-admin-tests-08/`, `core-invitations-tests-08/`, `enrollment-routes-tests-02/`,
+      `introduction-routes-tests-03/`, `enrollment-client-tests-08/` and `introduction-client-tests-06/`;
+    - four superseded copies built without warnings and failed in their intended expectations alone:
+      `recovery-tests-05/`, 25 of 26, whose `endToEnd` counts the listing's lines without the devices' line (4
+      issues); `held-tests-08/`, 18 of 19, which expects the held line to say that Core serves no device;
+      `held-tests-07/`, 17 of 19, which expects that line and schema 14; and `review-tests-08/`, 35 of 36, whose
+      `installedBackfill` takes a database back to schema 11 without dropping migration 15's tables, so that the
+      migration to schema 15 then fails;
+    - the script removed each suite's build output after its run (log 2835); 132,176 MB stayed free under `.tmp/`.
+  - `Package.resolved` had the same digest before and after the run.
+  - M3e5b is implemented and verified in its routes, the hold's exception, the host and the command line. No device
+    client uses the routes yet: that is M3e5c's.
+- **Requirements:**
+  - CORE-06 in part: the recovery routes are the held gate's only exceptions, and a credential is replaced only after
+    the release, the device's evidence and the owner's reauthorization.
