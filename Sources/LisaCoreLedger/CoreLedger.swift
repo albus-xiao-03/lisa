@@ -40,13 +40,16 @@ public struct CoreLedgerSettings: Hashable, Sendable {
     /// Introduction attempts Core records for one presenter within an introduction's ten-minute lifetime; more are
     /// refused until earlier ones age (plan §4.4: rate-limit).
     public var maximumIntroductionsPerPresenter: Int
+    /// How long a device's recovery challenge stays usable after a restore.
+    public var recoveryChallengeLifetimeMilliseconds: Int64
 
     public init(
         limits: ProtocolLimits = .standard, retentionMilliseconds: Int64? = nil, maximumWaiting: Int = 10_000,
         releasePerTransaction: Int = 16, scope: String = "all", invitationLifetimeMilliseconds: Int64 = 600_000,
         enrollmentResultRetentionMilliseconds: Int64 = 7 * 86_400_000,
         queryChallengeLifetimeMilliseconds: Int64 = 120_000, maximumLeafLifetimeMilliseconds: Int64 = 181 * 86_400_000,
-        maximumEnrollmentFailures: Int = 5, maximumIntroductionsPerPresenter: Int = 8
+        maximumEnrollmentFailures: Int = 5, maximumIntroductionsPerPresenter: Int = 8,
+        recoveryChallengeLifetimeMilliseconds: Int64 = 120_000
     ) {
         self.limits = limits
         self.retentionMilliseconds = retentionMilliseconds ?? Int64(limits.incrementalHistoryDays) * 86_400_000
@@ -59,6 +62,7 @@ public struct CoreLedgerSettings: Hashable, Sendable {
         self.maximumLeafLifetimeMilliseconds = maximumLeafLifetimeMilliseconds
         self.maximumEnrollmentFailures = maximumEnrollmentFailures
         self.maximumIntroductionsPerPresenter = maximumIntroductionsPerPresenter
+        self.recoveryChallengeLifetimeMilliseconds = recoveryChallengeLifetimeMilliseconds
     }
 }
 
@@ -190,6 +194,9 @@ public struct LedgerStatus: Hashable, Sendable {
     /// The newest restore that holds the ledger for review, the one the database recorded last, or nil when none
     /// does.
     public let recovery: CoreRecoveryHold?
+    /// Whether a device's evidence after a release contained Core: admission stays closed and coverage incomplete
+    /// until the owner settles it.
+    public let contained: Bool
 }
 
 /// What the owner's administration reads of a ledger, from one consistent snapshot: the summary, every member of the
@@ -354,7 +361,7 @@ public final class CoreLedger: Sendable {
             waiting: try count("SELECT COUNT(*) FROM ledger_operations WHERE state != 'decided'"),
             securityEvents: try count("SELECT COUNT(*) FROM ledger_security_events"),
             admissionOpen: identity.admissionOpen, coverageComplete: identity.coverageComplete,
-            recovery: try recoveryHold(session))
+            recovery: try recoveryHold(session), contained: try isContained(session))
     }
 }
 
