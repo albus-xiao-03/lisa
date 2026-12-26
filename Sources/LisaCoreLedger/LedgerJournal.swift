@@ -7,6 +7,8 @@
 // rewound, and a journal that ends before it lost entries. The facts are derived again from the ledger's own tables,
 // so a pass that stops halfway repeats some of them in the next, and an outage of the journal's volume loses no fact
 // the ledger keeps. Submissions are the one fact the ledger does not keep: they are appended as they are witnessed.
+// A ledger that a restore holds writes nothing to its journal; the review reads it instead (LedgerWitness.swift), and
+// the last release may make the ledger the writer of entries it did not publish, which its next entry announces.
 
 import Foundation
 import LisaCrypto
@@ -31,6 +33,9 @@ public struct CoreJournalRecord: Hashable, Sendable {
     public let replaces: CoreJournalReference?
     /// When the record last changed, in milliseconds since 1970.
     public let recordedMilliseconds: Int64
+    /// When the ledger adopted the last entry, which another writer published, as the last release of a restore that
+    /// read the journal does; nil once the ledger publishes an entry itself. Its next entry begins with a writer event.
+    public let adoptedMilliseconds: Int64?
 }
 
 /// How the ledger found its journal when Core started.
@@ -69,7 +74,7 @@ extension CoreLedger {
             let row = try session.query(
                 """
                 SELECT journal, sequence, digest, cut, incarnation, pending_digest, replaced_journal, replaced_sequence,
-                    replaced_digest, recorded_ms
+                    replaced_digest, recorded_ms, adopted_ms
                 FROM ledger_journal WHERE singleton = 1
                 """
             ).first
@@ -89,7 +94,7 @@ extension CoreLedger {
                 cut: try row[3].blob.map { try CoreJournalCut(recorded: $0) },
                 incarnation: try row[4].blob.map { try IncarnationID(bytes: $0) },
                 pendingDigest: try row[5].blob.map { try Digest256(bytes: $0) }, replaces: replaces,
-                recordedMilliseconds: recorded)
+                recordedMilliseconds: recorded, adoptedMilliseconds: row[10].integer)
         } catch let error as CoreLedgerError {
             throw error
         } catch {
@@ -270,7 +275,10 @@ extension CoreLedger {
 
     /// Checks, without writing, that the journal in `directory` ends where this ledger recorded, as Core checks it
     /// when it starts (``openJournal(_:nowMilliseconds:)``): an entry the ledger began to publish counts as published
-    /// when the journal holds it. A ledger that keeps no journal needs a directory that holds no entry.
+    /// when the journal holds it. A ledger that keeps no journal needs a directory that holds no entry. While a
+    /// restore holds the ledger (R2-DEC-32), a journal its review read must end where the review read it last, and when
+    /// the restore that installed the database did not read its journal, the directory must hold no entry: the last
+    /// release begins a new journal there.
     ///
     /// - Throws: ``CoreJournalError/mismatch(_:)`` for every journal Core would not start with.
     public func inspectJournal(_ directory: CoreJournalDirectory) throws {
@@ -287,9 +295,58 @@ extension CoreLedger {
             record = CoreJournalRecord(
                 journal: record.journal, sequence: entry.body.sequence, digest: pending, cut: entry.body.cut,
                 incarnation: entry.body.incarnation, pendingDigest: nil, replaces: record.replaces,
-                recordedMilliseconds: record.recordedMilliseconds)
+                recordedMilliseconds: record.recordedMilliseconds, adoptedMilliseconds: nil)
+        }
+        if let restore = try storage.ledgerRead({ session, _ in try pendingUnwitnessedReplacement(session) }) {
+            guard last == 0 else {
+                throw CoreJournalError.mismatch(
+                    "\(directory.url.path) holds \(last) journal entr\(last == 1 ? "y" : "ies"), and restore "
+                        + "\(restore.text) did not read the journal its backup names: once the review releases it, "
+                        + "Core begins a new journal in a directory that holds no entry")
+            }
+            return
+        }
+        let current = record
+        if let witnessed = try storage.ledgerRead({ session, _ in try heldJournalWitness(session, current) }) {
+            try requireJournalEnds(at: record, witnessed: witnessed, last: last, in: directory)
+            return
         }
         try requireJournalEnds(at: record, last: last, in: directory)
+    }
+
+    /// Refuses unless the journal in `directory`, whose last entry is `last`, holds the entry `record` names and ends
+    /// exactly at `witnessed`, the head that the review of a restore holding this ledger read last: the entries
+    /// between them are the restore's witnessed tail, and an entry after it was written after the review read the
+    /// journal.
+    func requireJournalEnds(
+        at record: CoreJournalRecord, witnessed: (restore: RestoreID, head: CoreWitnessHead), last: Int64,
+        in directory: CoreJournalDirectory
+    ) throws {
+        let (restore, head) = witnessed
+        for (sequence, digest, whose) in [
+            (record.sequence, record.digest, "the last this ledger published there"),
+            (head.sequence, head.digest, "the last the review of restore \(restore.text) read"),
+        ] where sequence > 0 {
+            guard last >= sequence else {
+                throw CoreJournalError.mismatch(
+                    "the journal in \(directory.url.path) ends at entry \(last), before entry \(sequence) of journal "
+                        + "\(record.journal.text), \(whose): entries were lost, or the directory holds another journal")
+            }
+            guard try directory.entry(sequence).body.digest == digest else {
+                throw CoreJournalError.mismatch(
+                    "entry \(sequence) in \(directory.url.path) is not entry \(sequence) of journal "
+                        + "\(record.journal.text), \(whose): the directory holds another journal, or another copy of "
+                        + "this dataset wrote it")
+            }
+        }
+        guard last == head.sequence else {
+            let after = last - head.sequence
+            throw CoreJournalError.mismatch(
+                "the journal holds \(after) entr\(after == 1 ? "y" : "ies") after entry \(head.sequence), the last "
+                    + "the review of restore \(restore.text) read: a copy of this dataset wrote "
+                    + "\(after == 1 ? "it" : "them") after the review read the journal, and the review settles it "
+                    + "with that copy in its inventory")
+        }
     }
 
     /// The journal in `directory` holds `last` entries, and this ledger keeps no journal.
@@ -427,7 +484,7 @@ extension CoreLedger {
                 throw CoreJournalError.write("Core's signing-key history cannot begin a journal: \(error)")
             }
         }
-        if record.sequence == 0 || record.incarnation != writer.incarnation {
+        if record.sequence == 0 || record.incarnation != writer.incarnation || record.adoptedMilliseconds != nil {
             guard
                 let row = try session.query(
                     "SELECT predecessor, predecessor_last_sequence FROM ledger_core_writer WHERE singleton = 1"
@@ -528,7 +585,7 @@ extension CoreLedger {
             try session.query(
                 """
                 UPDATE ledger_journal SET sequence = ?, digest = ?, cut = ?, incarnation = ?, pending_sequence = NULL,
-                    pending_digest = NULL, recorded_ms = ?
+                    pending_digest = NULL, recorded_ms = ?, adopted_ms = NULL
                 WHERE singleton = 1
                 """,
                 [
@@ -623,20 +680,36 @@ extension CoreLedger {
             // A new journal is signed by the current key: one the owner cannot supply is refused before anything
             // changes.
             _ = try ledger.currentKey(session)
-            try session.query(
-                """
-                UPDATE ledger_journal SET journal = ?, sequence = 0, digest = NULL, cut = NULL, incarnation = NULL,
-                    pending_sequence = NULL, pending_digest = NULL, replaced_journal = ?, replaced_sequence = ?,
-                    replaced_digest = ?, recorded_ms = ?
-                WHERE singleton = 1
-                """,
-                [
-                    .blob(JournalID.random().bytes), .blob(record.journal.bytes), .integer(record.sequence),
-                    record.digest.map { .blob($0.bytes) } ?? .null, .integer(now),
-                ])
-            try ledger.securityEvent(session, kind: "journal_replaced", nowMilliseconds: now)
+            try ledger.beginReplacingJournal(session, record, nowMilliseconds: now)
         }
         return try ledger.appendJournal(to: directory, nowMilliseconds: now)
+    }
+
+    /// Records, in the caller's transaction, a new journal at sequence 0 in place of the one `record` names, which it
+    /// names as replaced with the last entry this ledger recorded publishing there, and records the security event.
+    /// A journal that never began, which itself replaced one, holds no entry to name: the new journal names the one it
+    /// replaced. Core begins the new journal in a directory that holds no entry: its first entry names the old one.
+    func beginReplacingJournal(_ session: SQLiteSession, _ record: CoreJournalRecord, nowMilliseconds now: Int64)
+        throws
+    {
+        var replaced: [SQLiteValue] = [
+            .blob(record.journal.bytes), .integer(record.sequence), record.digest.map { .blob($0.bytes) } ?? .null,
+        ]
+        if record.sequence == 0, let earlier = record.replaces {
+            replaced = [
+                .blob(earlier.journal.bytes), .integer(earlier.sequence),
+                earlier.digest.map { .blob($0.bytes) } ?? .null,
+            ]
+        }
+        try session.query(
+            """
+            UPDATE ledger_journal SET journal = ?, sequence = 0, digest = NULL, cut = NULL, incarnation = NULL,
+                pending_sequence = NULL, pending_digest = NULL, replaced_journal = ?, replaced_sequence = ?,
+                replaced_digest = ?, recorded_ms = ?, adopted_ms = NULL
+            WHERE singleton = 1
+            """,
+            [.blob(JournalID.random().bytes)] + replaced + [.integer(now)])
+        try securityEvent(session, kind: "journal_replaced", nowMilliseconds: now)
     }
 
     // MARK: Verifying
