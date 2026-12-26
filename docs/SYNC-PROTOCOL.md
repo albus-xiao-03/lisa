@@ -2052,6 +2052,88 @@ routes, and `HostCoreRecovery.swift` in `LisaHost` the owner's side. R2-DEC-34 r
 - **Checkpoints are carried.** A restore leaves the checkpoints devices reported (M3c1) as they were: each names its
   epoch, a report in the new epoch replaces it, and `lisa core devices` reads only the current epoch's.
 
+### The device's recovery client (M3e5c)
+
+A returning device runs its side of a recovery through `DeviceRecovery` in `LisaCoreLink`, over M3e5b's routes (plan
+§6, §10 F-03). As for enrollment (M3d4), the platform supplies the protected store, the transport, the engine and the
+roster signing key. R2-DEC-35 records why each rule was chosen.
+
+- **The link.** `HTTPRecoveryLink` posts to the three routes with `Accept` and `Content-Type: application/json` and no
+  `Authorization` header: the restore retired the credential.
+  - Its transport is the one the device's `HTTPCoreLink` uses. It presents the device's client certificate and accepts
+    only a server key that the roster pins.
+  - An answer must be 200 and JSON, and decodes within the control bound. Anything else is a refusal,
+    `CoreLinkError.refused`, when it carries a typed error document whose code matches the status, read with its
+    `Retry-After` as `HTTPCoreLink` reads them, or else an invalid answer.
+- **The store.** `RecoveryVault` holds the membership, as `EnrollmentVault` does, and one recovery record. Each call is
+  one atomic step. On Apple platforms both are non-synchronizable, device-only Keychain items (M5).
+- **The record** (`device_recovery_record`, canonical) holds the dataset, the installation, the run and the run's
+  epoch, and then:
+  - the exact signed report, from before it is first sent until Core answers that it recorded it, and then the digest
+    Core recorded instead;
+  - the new credential, from before the request that registers it until the membership holds it, and then when Core
+    replaced it instead.
+
+  A record holds a report or the recorded digest, never both. It holds a credential or the replacement only after the
+  recorded digest, and never both. A credential is 32 bytes. A report is within the control bound and signed for the
+  record's dataset, installation, run and epoch. The record's description names the installation, the run and the
+  stage, and its reflection shows no field.
+- **A pass.** `recover(engine:signer:lastTrust:transport:)` runs one pass. Calls take turns: a call while another runs
+  is refused (`busy`). Each step that must survive a crash is stored before the step that depends on it, so a new
+  client over the same store continues where the last stopped:
+  1. The membership must exist (`notEnrolled`), the engine must be its installation's (`mismatch`), and a stored
+     record must name its dataset and installation (`inconsistentRecords`).
+  2. The trust the engine acts under must keep the installation active, or the pass ends `revoked` without a request.
+     An active installation's current roster key must be the signer's (`mismatch`).
+  3. An `evidence` challenge, on every pass: it names the run and says whether a restore holds Core. A refusal that no
+     restore installed this Core ends the pass `notRestored`. The challenge must be for the device's dataset,
+     installation and purpose (`invalidAnswer`).
+  4. A run that the record does not name starts a new record. Until Core recorded a report for the run, the stored
+     report is sent again byte for byte; a new report is stored before it is first sent. A stored report whose
+     challenge Core answers expired, used or never issued is replaced once by one over the pass's challenge. Core's
+     answer must name the run and the report's digest, which the record then keeps instead of the report.
+  5. While held: `held(run)`. The device keeps its pending work and asks again later.
+  6. Released: the challenge carries Core's trust, which goes to the engine. The engine installs it only if it
+     verifies against the trust it holds: the new epoch's roster under keys the device verified, a head that names the
+     earlier epoch, no member lost and no revocation undone. An update it holds already verifies as current. A trust
+     that does not verify ends the pass with `untrusted`, before any credential is stored or requested. The engine's
+     trust must then be the run's epoch, and the installation active in it, or the pass ends `revoked`.
+  7. The new credential, 32 random bytes, is stored in the record before the first request, and every request of the
+     run registers it. A `credential` challenge for the same run and epoch comes first, then the signed request with
+     the credential's SHA-256 verifier. On Core's answer the membership is stored with the new credential, nothing else
+     changed, and then the record keeps when Core replaced it, without the secret: `recovered(membership)`. A record
+     that shows the replacement is finished: a later pass returns `recovered` without a credential request.
+- **The report.**
+  - The trust is `lastTrust`: the exact update the engine acts under, which the caller persists as it persists every
+    update the engine installs. It must name the engine's roster version and digest (`mismatch`), and is read only
+    when a report is built.
+  - The receipts are the newest the replica holds, by position, at most 256, in operation order.
+  - The pending operations are those the replica sent to Core without a decision (progress `submitted` or
+    `waiting`), the newest 256 at most, sorted.
+  - While the signed report exceeds the control bound, the oldest eighth of the receipts is left out, then of the
+    operations. A report that does not fit even without them is not built (`mismatch`).
+- **Where a pass stops.** `RecoveryPass` carries the progress and, once the pass verified Core's trust after the
+  release, the exact update the engine then acts under, whether the pass installed it or the engine held it. The caller
+  persists it and gives it as `lastTrust` from then on. Refusals and failures map as follows:
+  - `forbidden` once the run is known: `awaitingOwner(run)`, since the owner has not reauthorized the installation;
+  - `revoked`: `revoked`;
+  - `temporarily_unavailable` or `throttled`: `waiting(.coreBusy(retryAfterSeconds:))`;
+  - a transport failure or an unusable answer: `waiting(.unreachable)`;
+  - any other refusal: `refused(code, detail)`, for example an installation that the restored roster does not hold,
+    or a contained Core;
+  - an answer for another device, purpose, run or epoch: `DeviceRecoveryError.invalidAnswer`.
+- **After `recovered`.** The device builds its `HTTPCoreLink` with the new credential. The engine's cursor is the
+  earlier epoch's, so its next reconciliation takes the new epoch's snapshot, as after any new epoch (M2). Core decides
+  the device's operations only once the owner has opened admission, the operations guide's seventh step; until then it
+  refuses them as `temporarily_unavailable` ("ordinary admission is closed"), and they stay on the device without a
+  decision.
+- **The replica's queries.** `ReplicaStore.newestReceipts(limit:)` gives the exact receipts of the newest decisions,
+  by position, and `possiblySubmitted(limit:)` the operations sent without a decision, newest first.
+- **No secret leaves the device.** Core receives only the new credential's verifier. Nothing in the client logs.
+- **Core's TLS key across a restore.** A device accepts only a server key that the roster it holds pins. A restored
+  Core must present the key its backup's roster pins, or a configured next pin that the roster carried. Served with
+  any other key, no returning device reaches it.
+
 ## Verification
 
 - **M2.**
@@ -2210,6 +2292,31 @@ routes, and `HostCoreRecovery.swift` in `LisaHost` the owner's side. R2-DEC-34 r
     - the last release's adoption: keeping the prefix's cut, after a copy made while Core ran, and from a cut that
       holds nothing; and the new journal after an unwitnessed restore, also replaced again before it began;
     - `lisa core restore`, `lisa core recovery`, `settle-deliveries` and `release` through the `lisa` executable;
+  - 46 tests of devices' recovery in the ledger (M3e5a): each purpose's challenges, their throttle, lifetime,
+    spending and binding; evidence reports, their cap, the facts Core records and the keys it verifies them with,
+    containment and the review's reasons; the identity review, the owner's reauthorization and the replacement of a
+    retired credential;
+  - 3 tests of the recovery routes on held and released databases (M3e5b): the hold's only exceptions, each route's
+    checks and their order, the throttle and the listener's bound; and 4 tests that M3e5b added to the owner's review
+    above: a held host serving a device's recovery over TLS through curl, the listing of each report's facts, the
+    reauthorization and its refusals, and containment;
+  - 17 tests of the device's recovery client (M3e5c), against hosts served by their own network server, with devices
+    that enroll with the production client and sync through real replicas and engines over TLS, curl presenting each
+    device's leaf, and the owner's backup, restore, review, admission and reauthorization through the host's functions
+    and the `lisa` executable:
+    - a phone that reports its evidence once while Core is held, verifies Core's trust after the release through its
+      engine, waits for the owner's reauthorization, replaces its credential and syncs the new epoch with it;
+    - each step that must survive a crash, with faults on the wire: a store that refuses the report or the credential,
+      a report or a credential stored and not sent, an answer lost after Core recorded the report or replaced the
+      credential, and a stored report whose challenge expired, each continued by a new client over the same store;
+    - refusals and bounds: a Core no restore installed, a device its own trust or Core revokes, a trust that does not
+      verify or is of another epoch, the throttle while held, the report trimmed to Core's bound, a pass's inputs and
+      its turns;
+    - answers that are not the recovery's: challenges and answers for another dataset, installation, purpose, run,
+      epoch or report, answers that are not JSON or whose status is not their code's, reports refused as expired, and
+      a record of an earlier restore;
+    - the replica's queries for the report: the device's own newest receipts, and the operations sent without a
+      decision, waiting ones included, newest first;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
