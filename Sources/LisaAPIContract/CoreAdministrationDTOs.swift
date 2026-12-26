@@ -115,13 +115,17 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
     /// Core's evidence journal, or nil when Core keeps none and none is configured, or from a host that does not
     /// report it.
     public var journal: CoreJournalDTO?
+    /// Whether a device's evidence after the release of a restore showed history that Core's ledger lacks or
+    /// contradicts: Core is contained, admission stays closed and no device credential is replaced. Nil from a host
+    /// that does not report it.
+    public var contained: Bool?
 
     public init(
         dataset: String, epoch: String, position: Int64, epochStart: Int64, compactedThrough: Int64,
         headConfirmation: Int64, rosterVersion: Int64, signerKeyID: String, origin: String, tlsPins: [String],
         activeDevices: Int, revokedDevices: Int, decidedOperations: Int, waitingOperations: Int, securityEvents: Int,
         admissionOpen: Bool, coverageComplete: Bool, neverSeenDevices: Int? = nil, waitingIntroductions: Int? = nil,
-        recovery: CoreRecoveryDTO? = nil, journal: CoreJournalDTO? = nil
+        recovery: CoreRecoveryDTO? = nil, journal: CoreJournalDTO? = nil, contained: Bool? = nil
     ) {
         self.dataset = dataset
         self.epoch = epoch
@@ -144,6 +148,7 @@ public struct CoreStatusDTO: Codable, Hashable, Sendable {
         self.waitingIntroductions = waitingIntroductions
         self.recovery = recovery
         self.journal = journal
+        self.contained = contained
     }
 }
 
@@ -184,7 +189,8 @@ public struct CoreJournalDTO: Codable, Hashable, Sendable {
 }
 
 /// A restore that holds Core for review (R2 plan §6). Until the review releases every held scope, Core publishes
-/// nothing, serves no device and admits none; the restore retired every device credential the backup carried.
+/// nothing, serves devices only to take their evidence and admits none; the restore retired every device credential
+/// the backup carried.
 public struct CoreRecoveryDTO: Codable, Hashable, Sendable {
     public var restore: String
     /// The digest of the backup manifest the restore verified (unpadded base64url).
