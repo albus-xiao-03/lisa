@@ -105,6 +105,7 @@ When the host opens, it reconciles before doing anything else:
     - The restore retired every device credential the backup carried.
     - `lisa core restore` restores a backup into this state, and `lisa core recovery` reviews the restore and releases
       the hold ("Backups and restore" below).
+    - When Core keeps an evidence journal, it adds a line naming the journal and its directory, the last entry Core published there and the position through which it holds Core's facts, and whether it lies on the data directory's volume. A second line gives any problem: why Core would not start with the journal, or, from a running host, why it could not append ("Core's evidence journal (R2)" below).
   - `lisa core devices` lists every installation of the roster, active or revoked. For each one it shows how far the device reported installing Core's history, and how many positions it is behind. An active device that Core has never authenticated since it enrolled is marked "never seen since it enrolled", with the time it enrolled. A device you delegated introductions to is marked "introduces devices without your approval".
   - `lisa core revoke <installation>` revokes an installation for good. It can never act again, and its device must enroll anew. Revoking it again changes nothing and says so.
   - `lisa core invite --name <name> --class mac|iphone|ipad` creates a single-use invitation for one device and prints its owner text once, to standard output. The device enrolls by entering or pasting the text within ten minutes.
@@ -120,6 +121,7 @@ When the host opens, it reconciles before doing anything else:
   - `lisa core reject-introduction <presenter> <session> --request=<digest>` refuses a device that waits: it cannot enroll with this introduction.
   - `lisa core delegate <installation>` lets an installation introduce devices that enroll as soon as both pairing screens confirm, without your separate approval. `lisa core delegate --withdraw <installation>` stops it. Each change publishes a new roster, and an introduction signed before it waits for your approval. A revoked installation never holds the delegation.
   - `lisa core recovery` reviews a restore, `lisa core fence` fences another copy of the dataset for that review, and `lisa core admission open|close` opens or closes the admission of new devices. They run only while no host runs ("Reviewing a Core restore" under "Backups and restore").
+  - `lisa core journal verify` verifies Core's evidence journal, and `lisa core journal start --replacing` begins a new one in place of it. They run only while no host runs ("Core's evidence journal (R2)" below).
   - An installation, invitation or pairing session ID is 22 base64url characters, as `lisa core devices`, `lisa core invitations` or `lisa core introductions` prints it, and may begin with `-`. `lisa core revoke`, `cancel-invitation`, `approve-introduction`, `reject-introduction` and `delegate` read such an ID as written, and their only help option is `--help`, so `-h` is never read as help. After `--`, any ID is read: `lisa core revoke --config <file> -- <installation>`; give every option before `--`. Only an ID that begins with three dashes needs this; without `--` the parser refuses it (exit 64) and nothing changes.
 - **Reviewing devices never seen.** Core records the first time it authenticates each installation on its listener for devices.
   - A device that enrolled but has not connected since, for example because someone else entered its owner text, is counted by `lisa core status` and marked by `lisa core devices`. If it is not your device, revoke it.
@@ -143,6 +145,46 @@ When the host opens, it reconciles before doing anything else:
   - 4: the data directory cannot be used (its lock file cannot be opened), or it belongs to a host that `lisa core` cannot verify, or that serves no Core administration (no Core mode, or an earlier Lisa).
   - 6: the host refused to open.
   - 64: the command line could not be parsed.
+
+## Core's evidence journal (R2)
+
+- **What it is.** With `core.journalDirectory` set, Core keeps an evidence journal there. Its signed entries record, as Core commits them, every change of Core's signing keys, epochs, rosters and revocations, every recovery head, deletion, fence and restore, and every live delivery attempt before it is sent. They hold identifiers, positions and digests, never content. Core only appends, and never replaces an entry, so losing or rewinding the data directory's volume does not take the journal along.
+- **Configuration.**
+  - `core.journalDirectory` is an absolute path outside the data directory, and the data directory must not lie inside it. Put it on another volume, such as a second disk. Create it yourself, owned by the user Lisa runs as and writable by no other user (`chmod go-w`).
+  - `core.journalOnDataVolume: true` accepts a directory on the data directory's own volume, which a loss of that volume takes along. Otherwise such a directory is refused.
+  - Without `core.journalDirectory`, Core keeps no journal. Once Core keeps one, it does not start without its directory configured.
+- **When the host starts**, it checks the directory, and does not start (`lisa serve` exits 6) when it cannot use it, saying why.
+  - With a directory that holds no entry, the first start begins a journal. Its first entry records Core's signing-key history and the writer.
+  - Every later start requires the journal to end at the entry the database recorded publishing last. Core does not start when the directory holds entries after it (another copy of the dataset wrote them, or this database was restored or rewound), another journal's entries, or none of Core's (it is not the journal's directory, or its volume is not mounted).
+  - The message says what to do. Find out which copy of the dataset wrote the journal. To keep this database, configure an empty directory and run `lisa core journal start --replacing`. Keep the old journal as evidence.
+- **While the host runs**, Core appends in every runtime cycle, after every change it commits while the host serves its API (as `lisa serve` and the Mac app do), and once more when it stops cleanly, recording where it stopped.
+  - Every live delivery attempt is recorded before it is sent. When it cannot be, the delivery waits a minute and is tried again: nothing is sent unrecorded. Dry-run deliveries are not recorded.
+  - When the directory is replaced or gone, for example because its volume was unmounted, or an append fails, the host reports the problem in its cycle and in `lisa core status`. It appends again once it can, and live deliveries wait until then.
+  - When Core finds an entry it did not write under the number it appends, another copy of the dataset is writing the journal, or the database was rewound while Core ran. Core closes admission, records a security event, and from then on appends and sends nothing. Stop the host and find out which copy wrote the entry: the next start refuses, naming it.
+- **Commands.** Both run only while no host runs, so while `lisa serve` runs they exit 4 and change nothing. Each accepts `--config`, `--data-dir` and `--json`.
+  - `lisa core journal verify`, or `lisa core journal`, verifies every entry of the journal in the configured directory. The entries must be numbered from 1 without a gap, of this dataset and of one journal, each naming the digest of the one before it. Each must be signed by a key of Core's signing-key history, or by one that a continuity statement in the journal introduces from such a key.
+    - It prints the journal and its last entry, with its digest, when it was appended and the position through which the journal holds Core's facts. It also prints the writers and signing keys, how many events of each kind the journal holds, the journal it replaced, and the entry Core recorded publishing last. It changes nothing.
+    - It exits 1 when an entry does not verify, or when Core would not start with the journal, saying why.
+  - `lisa core journal start --replacing` begins a new journal in the configured directory, which must hold no entry, in place of the one Core keeps. Use it when that journal was lost, or holds entries this Core did not write, once you know which copy wrote them.
+    - Configure an empty directory first.
+    - The new journal's first entry names the old journal and the last entry Core wrote there. It is signed with the configured signing key, which must be Core's current key.
+    - Keep the old journal as evidence: it is neither read nor changed.
+    - It is refused while a restore holds Core, and when Core keeps no journal yet: the host begins the first.
+  - Exit codes:
+    - 0: done;
+    - 1: refused, or not verified, with the reason;
+    - 3: the configuration is invalid;
+    - 4: the data directory is in use;
+    - 64: the command line could not be parsed, for example `start` without `--replacing`.
+- **Status and backups.** `lisa core status` names the journal ("Lisa Core administration" above). The backup of a Core that keeps a journal names the journal and the last entry Core recorded publishing there, in a manifest of format `lisa-core-backup-2`. Whatever the journal holds after that entry happened after the backup. `lisa core backup` and `lisa core verify-backup` print it.
+- **Restores.** A held Core writes nothing to its journal. A host checks the journal, and `lisa core status` shows what would keep Core from starting with it. The review appends:
+  - `lisa core fence`, at a copy that keeps a journal, appends the fence before it writes the tail;
+  - the last `lisa core recovery release` appends what the review committed.
+
+  Each prints what it appended, or why it could not, and stands either way: the next start appends what is missing.
+  - When the review installed the tail of the copy that went on writing the journal, the restored Core continues that journal.
+  - Otherwise the journal went on after the backup, and Core will not start with it once released. Begin a new journal with `lisa core journal start --replacing` in an empty directory, and keep the old one as evidence. Reading the journal at the restore itself is planned (R2 M3e4b).
+- **Not provided.** The journal is never pruned, so plan for its growth: an entry is at most 64 KiB, and most are far smaller.
 
 ## Reading captured links (NEWS-01)
 
@@ -180,14 +222,15 @@ When the host opens, it reconciles before doing anything else:
   - Both files are staged in a hidden directory inside the output directory, synced, and moved into place, the database first, so a manifest never stands beside an incomplete database. Nothing staged remains. A backup that would replace a file of the same name is refused.
   - The configured key must be Core's current signing key; another key is refused before anything is written.
   - It prints the dataset, position, epoch, roster version and schema, the database's size and SHA-256 digest, and the signing key's ID. Note that key ID and keep it apart from the backup: verification starts from it.
+  - When Core keeps an evidence journal, the manifest is of format `lisa-core-backup-2` and names the journal with the last entry Core recorded publishing there, and the command prints them ("Core's evidence journal (R2)" above).
   - Exit codes: 0 written; 1 refused (Core is off, there is no Core dataset, the output lies inside the data directory or is not a directory, the key is not Core's current key, or a file is in the way); 3 the configuration is invalid; 4 the data directory is in use.
 - **Verifying a Core backup.** `lisa core verify-backup <manifest> [--signer <key-id>]` reads only the backup and its anchor, and changes nothing. The anchor is the Core signing key named by `--signer` (64 hexadecimal digits, as `lisa core backup` and `lisa core status` print it); without `--signer`, it is the configured signing key. In order, it checks:
-  - the manifest: a regular file of at most 1 MiB, in canonical form, of format `lisa-core-backup-1`, named after the database it describes with `.manifest.json` appended;
+  - the manifest: a regular file of at most 1 MiB, in canonical form, of format `lisa-core-backup-1`, or `lisa-core-backup-2` when it names Core's evidence journal, named after the database it describes with `.manifest.json` appended;
   - the database beside it: a regular file, not a link, of the stated size and SHA-256 digest, that passes SQLite's integrity check, of a schema this build reads (10 to the newest);
-  - what the database holds against what the manifest states: the dataset, epoch, recovery-head confirmation, positions, roster version and digest, the signing-key history, the configuration devices use, every table's rows and digest, and the lineages of the decisions and the rosters;
+  - what the database holds against what the manifest states: the dataset, epoch, recovery-head confirmation, positions, roster version and digest, the signing-key history, the configuration devices use, every table's rows and digest, the lineages of the decisions and the rosters, and the evidence journal it names;
   - the signature, by the backup's current signing key, which the manifest must name;
   - the backup's own trust, established from the anchor as a device establishes it. The anchor must be the key that signed the backup, or an earlier Core signing key that at most 8 of the backup's continuity statements chain to it; a key that replaced the signer after the backup cannot vouch for it. The roster that trust establishes, with Core's confirmed recovery head where there is one, must be the roster the manifest names.
-  - It prints the members active and revoked in that roster. Exit codes: 0 verified; 1 refused, with the reason; 3 the configuration is invalid.
+  - It prints the members active and revoked in that roster, and the evidence journal the manifest names. Exit codes: 0 verified; 1 refused, with the reason; 3 the configuration is invalid.
 - **Restoring a Core backup (R2).** `lisa core restore <manifest>` restores a Core backup into the data directory, held for review, while no host runs. It holds the data directory's lock, so while `lisa serve` runs it exits 4 and changes nothing.
   - The backup must lie outside the data directory, once symbolic links and `..` are resolved. It is verified as `lisa core verify-backup` verifies it, with the configured signing key as the anchor. That key must also be the key that signed the backup, since the restored Core signs with it: to restore a backup signed by an earlier key, configure that key. There is no `--signer` option.
   - A new restore needs a data directory without a database, or with the database of the backup's dataset, which it replaces. It refuses, changing nothing:
@@ -224,7 +267,8 @@ When the host opens, it reconciles before doing anything else:
     - it registers and runs no source, and runs no delivery, reminder, maintenance or Core follow-up;
     - it saves no schedule, and refuses imports and local installations;
     - its v1 API answers only `GET /v1/health`. Every other v1 request answers 503 `unavailable` naming the hold, after the owner listener's check that the caller is on this machine and before the owner's credential is checked;
-    - Core's administration still answers the owner. `lisa core status` shows the hold, and `revoke` and `delegate` are refused.
+    - Core's administration still answers the owner. `lisa core status` shows the hold, and `revoke` and `delegate` are refused;
+    - it writes nothing to Core's evidence journal, which it checks as at a start ("Core's evidence journal (R2)" above).
 
     `lisa core recovery` reviews the restore and releases the hold, while no host runs (below). A host that was running stays in evidence-only mode until it stops, even once the hold is released: start it again afterwards.
   - Exit codes:
@@ -245,6 +289,7 @@ When the host opens, it reconciles before doing anything else:
     - The tail, a Core backup of the fenced database signed with the copy's current key, and the statement beside it, named after the tail's database with `.fence.json` appended, go into the output directory. It must lie outside the copy's data directory.
     - A request for another dataset is refused, and so is the restored Core's own request: it is the copy under review. A signing key that is not the copy's current key is refused.
     - Running it again for the same request writes another tail and statement, should the first be lost. The fence stays as it was.
+    - When the copy keeps an evidence journal, the fence is appended to it before the tail is written, and the command prints what it appended, or why it could not. The fence stands either way.
   - **3. Import each tail.** Carry the tail's database, its manifest and the statement to the restored Core's machine, outside its data directory, and run `lisa core recovery import-tail <statement>` there. The tail is verified against the restored history:
     - a tail that the restored history holds, from a copy that stopped before the backup, settles its copy, and nothing is installed;
     - a tail that holds the restored history, from a copy that went on after the backup or wrote nothing since, is installed in place of the restored database, with the review carried over. The restored database is moved aside to `lisa.sqlite.before-core-tail-<copy>`, never deleted, and the install's record is kept as `core-recovery-tail-<copy>.json`;
@@ -255,7 +300,7 @@ When the host opens, it reconciles before doing anything else:
     - `cancel-open` closes every delivery still open and suppresses every reminder already due, with a reason that names the restore. A delivery whose attempt was submitting becomes outcome unknown and is never resent, as after an interrupted submission; any other open delivery is cancelled. A reminder not yet due stays scheduled. Choose it when a copy that the restore replaced may have sent or fired them.
     - `resume-open` changes none of them, and the host handles them as after any downtime when it starts. Choose it only when no copy that the restore replaced could have sent them.
     - Settling again replaces the settlement.
-  - **6. Release.** `lisa core recovery release` releases the newest restore that holds Core, or `--restore <restore>`, once nothing is outstanding; otherwise it lists what is. The last release confirms Core's new recovery epoch with a recovery head signed by the configured signing key, which must be Core's current key. The host serves again from its next start.
+  - **6. Release.** `lisa core recovery release` releases the newest restore that holds Core, or `--restore <restore>`, once nothing is outstanding; otherwise it lists what is. The last release confirms Core's new recovery epoch with a recovery head signed by the configured signing key, which must be Core's current key. When Core keeps an evidence journal, the last release appends what the review committed, and prints what it appended, or why it could not. The host serves again from its next start.
   - **7. Open admission.** Admission stays closed after the release. `lisa core admission open` opens it once no restore holds Core and coverage is complete. `lisa core admission close` closes it at any time.
   - A copy or restore ID is 22 base64url characters, as `lisa core recovery` prints it, and may begin with `-`. `request` and `attest` read the copy's ID as written, as `lisa core revoke` reads an installation's, and their only help option is `--help`. A restore ID that begins with `-` is given as `--restore=-…`, and an attestation as `--attestation=-…`.
   - **An install that stopped** leaves `core-recovery-tail.json`, as a restore that stopped leaves `core-restore.json`. The message says why it stopped and what to do next.
