@@ -4,6 +4,7 @@
 import Foundation
 import LisaPorts
 import LisaSQLite
+import Synchronization
 
 /// The opened store: records, raw content and maintenance on one serialized connection.
 public final class LisaStorage: Sendable {
@@ -13,6 +14,8 @@ public final class LisaStorage: Sendable {
     public let migration: MigrationReport
     public let path: String
     private let database: SQLiteDatabase
+    /// Called after every write transaction of ``ledgerWrite(_:)`` that committed.
+    private let ledgerCommitObserver = Mutex<(@Sendable () -> Void)?>(nil)
 
     /// Opens or creates the database at `path` and migrates it to the newest schema.
     ///
@@ -77,7 +80,16 @@ public final class LisaStorage: Sendable {
     /// transaction is short and synchronous: no suspension, network I/O or nested store call may happen inside it.
     @discardableResult
     public func ledgerWrite<T>(_ body: (SQLiteSession, any RecordWriting) throws -> T) throws -> T {
-        try mapBusy { try database.writeTransaction { try body($0, RecordSession(session: $0)) } }
+        let result = try mapBusy { try database.writeTransaction { try body($0, RecordSession(session: $0)) } }
+        ledgerCommitObserver.withLock { $0 }?()
+        return result
+    }
+
+    /// Sets the function called after every write transaction of ``ledgerWrite(_:)`` that committed, or removes it.
+    /// It runs on the committing thread once the transaction has ended, and must return at once: Core's evidence
+    /// journal uses it to learn that the ledger changed.
+    public func observeLedgerCommits(_ observer: (@Sendable () -> Void)?) {
+        ledgerCommitObserver.withLock { $0 = observer }
     }
 
     /// Runs `body` in one read transaction over the ledger's tables and the domain records.
