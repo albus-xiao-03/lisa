@@ -7,7 +7,9 @@
 // refused. An owner's attestation that a copy is stopped is recorded and settles nothing. The owner confirms the
 // inventory complete and settles the deliveries and reminders that a restore holds apart from its coverage; a release
 // then records why each held scope may be released and, once no restore holds the ledger, confirms the epoch that the
-// restore which installed the database reserved. Admission stays closed until the owner opens it.
+// restore which installed the database reserved. Admission stays closed until the owner opens it. When the restore read
+// Core's evidence journal, a release also needs the history to hold every fact the journal witnessed after the cut,
+// and the journal to end where the review read it last (LedgerWitness.swift).
 
 import Foundation
 import LisaCrypto
@@ -87,6 +89,9 @@ public struct CoreRecoveryReview: Hashable, Sendable {
     public let deliverySettledMilliseconds: Int64?
     /// The inventory, in the order the copies were added.
     public let copies: [CoreRestoreCopy]
+    /// What the evidence journal witnessed of the restore's backup, or nil when the restore recorded no witness, as
+    /// one before R2-DEC-32 did.
+    public let witness: CoreRestoreWitness?
 
     /// Whether a release recorded why every scope of the restore may be released.
     public var isReleased: Bool { hold.heldScopes.isEmpty }
@@ -110,6 +115,7 @@ public struct CoreRecoveryReview: Hashable, Sendable {
         if deliverySettlement == nil {
             reasons.append("the owner has not settled the deliveries and reminders the restore holds")
         }
+        if let witness { reasons += witness.outstanding }
         return reasons
     }
 }
@@ -156,6 +162,12 @@ public struct CoreRecoveryRelease: Hashable, Sendable {
     public let basis: String
     /// The epoch confirmed with the release, or nil while another restore still holds the ledger.
     public let confirmation: CoreEpochConfirmation?
+    /// The ledger's journal record once the release made it the writer of the journal its restore read, at the head
+    /// the review read last; nil when it did not.
+    public let adoptedJournal: CoreJournalRecord?
+    /// The ledger's journal record once the release began a new journal in place of the one its restore did not read,
+    /// by the owner's choice; nil when it did not.
+    public let replacedJournal: CoreJournalRecord?
 }
 
 extension CoreLedger {
@@ -249,7 +261,8 @@ extension CoreLedger {
         }
         return CoreRecoveryReview(
             hold: hold, inventoryConfirmedMilliseconds: row[0].integer, deliverySettlement: settlement,
-            deliverySettledMilliseconds: row[2].integer, copies: copies)
+            deliverySettledMilliseconds: row[2].integer, copies: copies,
+            witness: try witness(session, restore, checkingHistory: !hold.heldScopes.isEmpty))
     }
 
     /// The review of `restore`, or of the newest restore that holds the ledger when `restore` is nil, which must still
@@ -445,6 +458,9 @@ extension CoreLedger {
     /// Records how the owner settled the deliveries and reminders that `restore`, or the newest restore that holds the
     /// ledger when `restore` is nil, holds, and runs `apply` in the same transaction, so that what the settlement
     /// does to the deliveries and reminders and its record commit together. Settling again replaces the settlement.
+    /// When the restore read Core's evidence journal, the caller reads it again first
+    /// (``refreshWitness(storage:restore:directory:nowMilliseconds:)``) and, under either settlement, settles every
+    /// delivery the witness names as submitted and the database holds open as outcome unknown in `apply`.
     ///
     /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` when no such restore holds the ledger; whatever `apply`
     ///   throws, in which case nothing is recorded.
@@ -831,7 +847,7 @@ extension CoreLedger {
     }
 
     /// Carries the review records of the restored database, read through `live`, into the staged tail's, written
-    /// through `session`.
+    /// through `session`, the witnesses of its restores included.
     private static func carryReview(from live: SQLiteSession, into session: SQLiteSession) throws {
         func copies(_ session: SQLiteSession) throws -> [Data: Set<Data>] {
             var copies = [Data: Set<Data>]()
@@ -923,6 +939,7 @@ extension CoreLedger {
                 "UPDATE ledger_restores SET inventory_confirmed_ms = ? WHERE restore_id = ?",
                 [merged[restore] == liveCopies[restore] ? confirmed : .null, .blob(restore)])
         }
+        try carryWitnesses(from: live, into: session)
         for row in try live.query(
             """
             SELECT restore_id, copy_id, challenge, position, fenced_ms, consumed_ms, consumed_by FROM ledger_fences
@@ -1016,21 +1033,35 @@ extension CoreLedger {
     /// that the restore which installed the database reserved (``confirmReservedEpoch(_:nowMilliseconds:)``), which
     /// signs with `signingKeys`. A release needs a complete chain (R2 plan §6, m3e-design decision 3): the owner
     /// confirmed the inventory, it names at least one copy, every copy is fenced and its tail imported, and the
-    /// owner settled the restore's deliveries and reminders. Admission stays closed. It runs while no host runs and
-    /// starts no writer; the host serves again with the release once it starts.
+    /// owner settled the restore's deliveries and reminders. When the restore read Core's evidence journal, the
+    /// release reads the journal in `journal` again first, which must end at the head the review read last, and needs
+    /// the history to hold every ledger fact the journal witnessed after the cut (R2-DEC-32). The last release makes
+    /// the ledger the writer of the journal that the restore which installed the database read, at the head its review
+    /// read last (``adoptWitnessedJournal(_:nowMilliseconds:)``), or, when the owner made that restore without
+    /// reading the journal, begins a new one in its place (``replaceUnwitnessedJournal(_:nowMilliseconds:)``).
+    /// Admission stays closed. It runs while no host runs and starts no writer; the host serves again with the release
+    /// once it starts.
     ///
-    /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` naming what is outstanding, or when no such restore holds the
-    ///   ledger; ``CoreLedgerError/signerUnavailable`` when the confirmation needs a key `signingKeys` does not hold,
-    ///   in which case nothing is released.
+    /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` naming what is outstanding, when no such restore holds the
+    ///   ledger, when the journal is needed and `journal` is nil, or when it holds entries after the head the review
+    ///   read; ``CoreJournalError`` when the journal cannot be read again, does not verify or lacks that head;
+    ///   ``CoreLedgerError/signerUnavailable`` when the confirmation needs a key `signingKeys` does not hold, in which
+    ///   case nothing is released.
     @discardableResult
     public static func releaseRestore(
         storage: LisaStorage, restore: RestoreID? = nil, signingKeys: [SoftwareP256SigningKey],
-        settings: CoreLedgerSettings = CoreLedgerSettings(), nowMilliseconds now: Int64
+        settings: CoreLedgerSettings = CoreLedgerSettings(), journal: CoreJournalDirectory? = nil,
+        nowMilliseconds now: Int64
     ) throws -> CoreRecoveryRelease {
         let ledger = CoreLedger(reviewing: storage, signingKeys: signingKeys, settings: settings)
+        let checked = try ledger.checkWitnessForRelease(restore, directory: journal)
         return try storage.ledgerWrite { session, _ -> CoreRecoveryRelease in
             try requireNotFenced(session)
-            let review = try ledger.heldReview(session, restore)
+            let review = try ledger.heldReview(session, checked.restore)
+            guard review.witness?.head == checked.head else {
+                throw CoreLedgerError.invalidRequest(
+                    "the witness of restore \(checked.restore.text) changed while the journal was read: release again")
+            }
             let outstanding = review.outstanding
             guard outstanding.isEmpty, let settlement = review.deliverySettlement else {
                 throw CoreLedgerError.invalidRequest(
@@ -1038,23 +1069,37 @@ extension CoreLedger {
                         + outstanding.joined(separator: "; "))
             }
             let position = try ledger.identity(session).position
-            let basis =
+            var basis =
                 "complete fenced chain: all \(review.copies.count) copies of the confirmed inventory fenced and their "
                 + "tails imported, the history holding them through position \(position); deliveries settled as "
                 + settlement.rawValue
+            switch review.witness?.mode {
+            case .journal?:
+                basis +=
+                    "; the history holding every fact the evidence journal witnessed after the cut, through entry "
+                    + "\(review.witness?.head?.sequence ?? 0)"
+            case .unwitnessed?: basis += "; restored without reading the evidence journal, by the owner's choice"
+            case .noJournal?, nil: break
+            }
             try session.query(
                 "UPDATE ledger_coverage SET released_ms = ?, basis = ? WHERE restore_id = ? AND released_ms IS NULL",
                 [.integer(now), .text(basis), .blob(review.hold.restore.bytes)])
             try ledger.securityEvent(
                 session, kind: "recovery_released", recorded: review.hold.source.manifestDigest, nowMilliseconds: now)
             var confirmation: CoreEpochConfirmation?
+            var adopted: CoreJournalRecord?
+            var replaced: CoreJournalRecord?
             if try !ledger.isHeld(session) {
                 confirmation = try ledger.confirmReservedEpoch(session, nowMilliseconds: now)
+                adopted = try ledger.adoptWitnessedJournal(session, nowMilliseconds: now)
+                replaced = try ledger.replaceUnwitnessedJournal(session, nowMilliseconds: now)
             }
             guard let after = try ledger.review(session, review.hold.restore) else {
                 throw CoreLedgerError.corrupt("restore row")
             }
-            return CoreRecoveryRelease(review: after, basis: basis, confirmation: confirmation)
+            return CoreRecoveryRelease(
+                review: after, basis: basis, confirmation: confirmation, adoptedJournal: adopted,
+                replacedJournal: replaced)
         }
     }
 
