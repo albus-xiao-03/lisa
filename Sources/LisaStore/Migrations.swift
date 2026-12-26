@@ -19,7 +19,7 @@ public struct Migration: Hashable, Sendable {
 public enum Migrations {
     public static let all: [Migration] = [
         version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
-        version11, version12, version13,
+        version11, version12, version13, version14,
     ]
 
     /// The newest schema version this build understands.
@@ -584,5 +584,53 @@ public enum Migrations {
             ) STRICT
             """,
             "CREATE INDEX ledger_entities_tombstones ON ledger_entities (position) WHERE tombstone_operation IS NOT NULL",
+        ])
+
+    /// What Core's evidence journal witnessed of a restore's backup (R2 plan §6): per restore, whether the restore read
+    /// the journal its backup names, restored without it at the owner's choice, or had none to read; the journal and
+    /// the backup's prefix in it; the journal's last entry when the review last read it, with its digest, cut, time and
+    /// writer; and every event of the entries after the prefix, which the review checks the restored history against
+    /// and the settlement of the restore's deliveries reads. The journal record notes when the ledger adopted entries
+    /// it did not publish, as the last release of a restore does.
+    static let version14 = Migration(
+        version: 14, summary: "R2 Core restore witness",
+        statements: [
+            """
+            CREATE TABLE ledger_restore_witnesses (
+                restore_id BLOB PRIMARY KEY CHECK (length(restore_id) = 16),
+                mode TEXT NOT NULL CHECK (mode IN ('journal', 'unwitnessed', 'none')),
+                journal BLOB CHECK (journal IS NULL OR length(journal) = 16),
+                prefix_sequence INTEGER CHECK (prefix_sequence IS NULL OR prefix_sequence >= 0),
+                prefix_digest BLOB CHECK (prefix_digest IS NULL OR length(prefix_digest) = 32),
+                head_sequence INTEGER,
+                head_digest BLOB CHECK (head_digest IS NULL OR length(head_digest) = 32),
+                head_cut BLOB,
+                head_recorded_ms INTEGER,
+                head_incarnation BLOB CHECK (head_incarnation IS NULL OR length(head_incarnation) = 16),
+                read_ms INTEGER,
+                recorded_ms INTEGER NOT NULL,
+                CHECK ((mode = 'none') = (journal IS NULL)),
+                CHECK ((journal IS NULL) = (prefix_sequence IS NULL)),
+                CHECK ((prefix_sequence IS NULL OR prefix_sequence = 0) = (prefix_digest IS NULL)),
+                CHECK ((mode = 'journal') = (head_sequence IS NOT NULL)),
+                CHECK (head_sequence IS NULL OR head_sequence >= prefix_sequence),
+                CHECK ((head_sequence IS NULL) = (read_ms IS NULL)),
+                CHECK ((head_sequence IS NULL OR head_sequence = 0) = (head_digest IS NULL)),
+                CHECK ((head_digest IS NULL) = (head_cut IS NULL)),
+                CHECK ((head_digest IS NULL) = (head_recorded_ms IS NULL)),
+                CHECK ((head_digest IS NULL) = (head_incarnation IS NULL))
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_witnessed_events (
+                restore_id BLOB NOT NULL CHECK (length(restore_id) = 16),
+                sequence INTEGER NOT NULL CHECK (sequence >= 1),
+                item INTEGER NOT NULL CHECK (item >= 0),
+                kind TEXT NOT NULL,
+                event BLOB NOT NULL,
+                PRIMARY KEY (restore_id, sequence, item)
+            ) STRICT
+            """,
+            "ALTER TABLE ledger_journal ADD COLUMN adopted_ms INTEGER",
         ])
 }
