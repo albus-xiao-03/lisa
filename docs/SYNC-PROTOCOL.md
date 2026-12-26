@@ -1905,6 +1905,91 @@ each rule was chosen.
 
   Each problem is reported with what the owner can do while the restore holds Core.
 
+### Devices' recovery after a restore (M3e5a)
+
+A restore retires every device credential (M3e2a), so a device reaches a restored Core only through recovery, while
+the restore holds Core and after its release (plan §6, §10 F-03). The recovery run is the restore that installed the
+database; its reserved epoch is the one its release confirms. While the run is held, a device reports what it holds,
+and Core keeps the report as evidence that restricts and never grants. Once the run is released, the owner
+reauthorizes each returning installation, and an installation that reported its evidence replaces the credential the
+restore retired. `RecoveryTransport.swift` in `LisaSyncProtocol` holds the documents, and `LedgerDeviceRecovery.swift`
+in `LisaCoreLedger` the ledger's side. R2-DEC-33 records why each rule was chosen. The `/v2` routes that carry the
+documents, the owner's command and the device's client come with M3e5b and M3e5c.
+
+- **Authentication.** A retired credential proves nothing. A recovery request authenticates with the TLS client leaf
+  that Core's current roster binds, unexpired, to an active installation, as for a member (M3c1), and evidence and
+  credential requests are signed with that installation's current roster signing key over a one-use challenge. An
+  installation that an authentic roster a device reported shows revoked is refused as revoked (below).
+- **Documents.**
+  - `recovery_challenge_request`: `installation` and `purpose`, `evidence` or `credential`.
+  - `recovery_challenge`, unsigned, since a held Core signs nothing and the device reached Core over TLS with Core's
+    key pinned: `purpose`, `dataset`, `installation`, `run` (the restore), `epoch` (the run's reserved epoch), `state`
+    (`held` or `released`), a 32-byte `nonce`, `expires_ms` and, exactly when released, `trust`: Core's current
+    `trust_update` with the most recent eight continuity statements, which the device verifies before it replaces its
+    credential. While held, the restored roster is no current authority, and none is served.
+  - `recovery_evidence`, signed for `lisa-recovery-evidence-v1`: `dataset`, `installation`, `run`, `epoch`,
+    `challenge` (the nonce), `trust` (the `trust_update` the device verified last), `receipts` (at most 256 of Core's
+    receipts, ordered by operation without repeats), `pending` (at most 256 operations the device may have submitted
+    without a receipt, sorted, none with a receipt), `reported_ms` and `key_id`. The digest that names a report is
+    SHA-256 under `lisa-recovery-evidence-digest-v1` of its exact signed bytes. The answer, `recovery_evidence_answer`,
+    names the `run`, the report's digest as `evidence`, the run's `state` and `recorded_ms`.
+  - `recovery_credential`, signed for `lisa-recovery-credential-v1`: `dataset`, `installation`, `run`, `epoch`,
+    `challenge`, `credential_verifier` (SHA-256 of the new 256-bit credential, which never leaves the device),
+    `requested_ms` and `key_id`. Its exact bytes' digest under `lisa-recovery-credential-digest-v1` is recorded as
+    what spent the challenge. The answer, `recovery_credential_answer`, names the `installation`, the `run`, the
+    `epoch` and `replaced_ms`.
+- **Challenges.** Schema 15 adds `ledger_recovery_challenges`. A challenge is issued to the installation the leaf
+  authenticates, for one purpose, the run and its epoch, and lives two minutes by default
+  (`recoveryChallengeLifetimeMilliseconds`). At most four unused live challenges exist per installation and purpose;
+  a fifth is `throttled`. A `credential` challenge is refused while held (`recovery_held`), and a Core no restore
+  installed has no recovery to serve. A request spends its challenge: one Core never issued, issued to another
+  installation or for another purpose is a `binding_mismatch`, a used one `replayed`, an expired one `expired`.
+  Expired challenges are forgotten one further lifetime later, and a review that closes the ledger, at a restore or an
+  installed tail, drops them all. A refused request spends nothing.
+- **Evidence.** A report must be signed by the installation's current roster key and name Core's dataset, the run and
+  its epoch. Core keeps its exact bytes in `ledger_device_evidence`, with when it arrived and whether after the
+  release, and the facts it verified in `ledger_device_facts`, and changes nothing else, except revocations (below).
+  An identical report again answers from the record, even once its challenge is forgotten. An installation reports
+  at most four times per run (`limit_exceeded`).
+  - Core judges a fact authentic by its own key history. A roster counts when it is the dataset's, signed by a key the
+    ledger's key history holds or that the report's continuity statements introduce from such a key, both signatures
+    verified, and valid at the roster's position by the roster's own history and by the merged one; a rotation a
+    statement records ends the old key's validity at its position. A receipt counts when it is the dataset's and its
+    signer is such a key valid at its position. Anything else is recorded `unverified` and blocks nothing.
+  - What an authentic fact says of the history is read when the evidence is read, against the history then
+    installed: a roster is `held` when `ledger_rosters` holds its version with its digest, a fork (`conflict`) when
+    it holds the version with another, `beyond` when it lacks the version; a receipt is `held` when the history
+    decided its operation with the identical receipt body, a fork when it decided it otherwise, `beyond` when it did
+    not decide it. Pending operations are the device's own claim: they are recorded with how many the history decided,
+    and never block.
+  - **Revocations apply at once.** An authentic roster that lists an installation revoked while the current roster
+    does not is recorded in `ledger_evidence_revocations`. From then on the recovery routes refuse that installation
+    as revoked, and so does member authentication (M3c1), whatever the current roster says.
+- **The release.** Before a release, the history must hold every authentic fact of the evidence of the run, that is
+  of the restore that installed the database, whichever restore is released, since that run's epoch is the one
+  confirmed. Each installation and kind of fact the history does not hold gives one reason among what the review lists
+  as outstanding, naming the first and how many there are; a fact reported more than once counts once. A fact beyond
+  the cut waits for a fenced copy's tail that holds it; a fork never holds, and only the owner can settle it. An
+  installed tail carries the reports, their facts and the revocations they showed. The basis adds "the history holding
+  every verified fact of the evidence N device(s) reported".
+- **Containment.** A report recorded after the release with a fact the history does not hold contains Core in the
+  same transaction: coverage becomes incomplete, admission closes, `ledger_containments` records the report, and the
+  security event `recovery_contained` follows `device_evidence_recorded`. While Core is contained, the status says so
+  (`contained`), opening admission is refused with its own reason, and no credential is replaced.
+- **Reauthorization.** The owner reauthorizes an installation for the run offline, once no restore holds the ledger
+  (`CoreLedger.reauthorize`): it must be active in the current roster, not revoked by a reported roster, and hold a
+  credential that a restore retired. `ledger_reauthorizations` records it with the security event
+  `identity_reauthorized`; reauthorizing again changes nothing. It grants only the right to replace the credential.
+- **Replacement.** Over a `credential` challenge, once released and not contained, an installation that the owner
+  reauthorized for the run and that reported its evidence for the run replaces the credential the restore retired
+  (`forbidden` without either). The new verifier must be registered nowhere, current or retired. The replaced verifier
+  moves to `ledger_retired_credentials`, so that presenting it still answers that a restore retired it, and an
+  enrollment cannot reuse it; `ledger_credential_replacements` records the replacement with the security event
+  `credential_replaced`. The same verifier again answers the same; another is refused.
+- **The identity review** lists every installation of the current roster with its status, whether its credential is
+  still retired, its reports, its reauthorization, its replacement and whether a reported roster revoked it, with the
+  run's state and whether Core is contained.
+
 ## Verification
 
 - **M2.**
