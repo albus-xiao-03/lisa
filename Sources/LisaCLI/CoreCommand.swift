@@ -24,7 +24,7 @@ struct CoreCommand: AsyncParsableCommand {
         subcommands: [
             Status.self, Devices.self, Revoke.self, Invite.self, Invitations.self, CancelInvitation.self,
             Introductions.self, ApproveIntroduction.self, RejectIntroduction.self, Delegate.self, Backup.self,
-            VerifyBackup.self, Restore.self, Recovery.self, Fence.self, Admission.self,
+            VerifyBackup.self, Restore.self, Recovery.self, Fence.self, Admission.self, Journal.self,
         ], defaultSubcommand: Status.self)
 
     struct Status: AsyncParsableCommand {
@@ -487,7 +487,28 @@ enum CoreText {
                     + "Core publishes nothing and serves no device until the review releases "
                     + recovery.heldScopes.joined(separator: ", ") + "; reserved epoch \(recovery.reservedEpoch)"
             },
+            status.journal.map(journal),
         ].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// Core's evidence journal: where it lies, how far it holds Core's facts, and why Core would not start with it.
+    static func journal(_ journal: CoreJournalDTO) -> String {
+        var line = "evidence journal: "
+        if let id = journal.journal {
+            line +=
+                journal.sequence == 0
+                ? "\(id), no entry yet"
+                : "\(id) through entry \(journal.sequence)"
+                    + (journal.cutPosition.map { ", holding Core's facts through position \($0)" } ?? "")
+        } else {
+            line += "none yet"
+        }
+        if let directory = journal.directory {
+            line += " in \(directory)" + (journal.separateVolume == false ? " (on the data directory's volume)" : "")
+        }
+        if let replaces = journal.replaces { line += "; it replaced journal \(replaces)" }
+        if let problem = journal.problem { line += "\nevidence journal problem: \(problem)" }
+        return line
     }
 
     static func devices(_ list: CoreDevicesDTO) -> String {
