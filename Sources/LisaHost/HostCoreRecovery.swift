@@ -8,6 +8,11 @@
 // backup: its progress is recorded in `core-recovery-tail.json` before anything changes, the tail's database is copied
 // beside the database and held there, then the restored database is moved aside, never deleted, and the held copy is
 // renamed into its place. While that record exists, no host opens the data directory and no other step changes it.
+//
+// When the restore read Core's evidence journal (R2-DEC-32), the settlement and the release read it again in the
+// configured directory: the settlement records what copies wrote until their fences and settles every delivery the
+// journal witnessed being submitted as outcome unknown, and the release needs the journal to end where the settlement
+// read it.
 
 import Foundation
 import LisaAgenda
@@ -95,6 +100,8 @@ public struct CoreRecoveryReviewSummary: Codable, Hashable, Sendable {
     public var copies: [CoreRecoveryCopySummary]
     /// What keeps a release from taking effect, in the order a release checks it.
     public var outstanding: [String]
+    /// What Core's evidence journal witnessed of the restore's backup, or nil when the restore recorded no witness.
+    public var witness: CoreRestoreWitnessSummary?
 
     init(_ review: CoreRecoveryReview) {
         let hold = review.hold
@@ -114,6 +121,7 @@ public struct CoreRecoveryReviewSummary: Codable, Hashable, Sendable {
         deliverySettledAt = review.deliverySettledMilliseconds
         copies = review.copies.map(CoreRecoveryCopySummary.init)
         outstanding = review.outstanding
+        witness = review.witness.map(CoreRestoreWitnessSummary.init)
     }
 }
 
@@ -197,6 +205,12 @@ public struct CoreDeliverySettlementSummary: Codable, Hashable, Sendable {
     public var deliveriesCancelled: Int
     public var deliveriesOutcomeUnknown: Int
     public var remindersSuppressed: Int
+    /// The deliveries that Core's evidence journal witnessed being submitted after the restored backup was taken: those
+    /// that were open, now outcome unknown under either settlement; those already closed; and those the database does
+    /// not hold.
+    public var witnessedOutcomeUnknown: Int
+    public var witnessedClosed: Int
+    public var witnessedAbsent: Int
 }
 
 /// A fenced copy's tail that the owner imported.
@@ -248,6 +262,13 @@ public struct CoreRecoveryReleaseSummary: Codable, Hashable, Sendable {
     public var stillHeld: [String]
     /// What the release appended to Core's evidence journal once no restore holds Core, or nil.
     public var journal: CoreJournalStepSummary?
+    /// The entry of the journal the restore read at which the release made this Core that journal's writer, or nil.
+    public var journalAdopted: Int64?
+    /// The journal the release began in place of the one its restore did not read, by the owner's choice, and that
+    /// journal with the last entry the history published there; nil unless the release began one.
+    public var newJournal: String?
+    public var replacedJournal: String?
+    public var replacedSequence: Int64?
 }
 
 /// The fence of this copy for another restore's review, with the tail and statement written for it.
@@ -467,13 +488,16 @@ extension LisaHost {
     /// until its fence. `cancelOpen` closes every delivery still open, outcome unknown where an attempt may have
     /// submitted it, and suppresses every reminder already due; `resumeOpen` records the owner's statement that no
     /// copy the restore replaced could have sent them, and changes none, so that the host's recovery after downtime
-    /// handles them when it starts. Either is audited.
+    /// handles them when it starts. Either is audited. When the restore read Core's evidence journal, the journal in
+    /// `core.journalDirectory` is read again first and what copies wrote until their fences is recorded
+    /// (``CoreLedger/refreshWitness(storage:restore:directory:nowMilliseconds:)``); then, under either settlement,
+    /// every delivery the journal witnessed being submitted that is still open becomes outcome unknown.
     public static func settleCoreDeliveries(
         settings: HostSettings, settlement: CoreRecoverySettlement, restore: String?, now: Date = Date()
     ) throws -> CoreDeliverySettlementSummary {
         let named = try restore.map(restoreID)
         return try changeReview(settings, now: now) { storage in
-            let review = try heldReview(storage, named)
+            var review = try heldReview(storage, named)
             let restore = review.hold.restore
             var unsettled = [String]()
             if review.inventoryConfirmedMilliseconds == nil {
@@ -488,29 +512,51 @@ extension LisaHost {
                         + "confirmed and every copy in it is fenced and its tail imported, since a copy may send or "
                         + "fire until its fence: " + unsettled.joined(separator: "; "))
             }
+            if let witness = review.witness, witness.mode == .journal {
+                let directory = try witnessJournal(settings, restore: restore, journal: witness.journal)
+                review = try readingJournal(restore) {
+                    try CoreLedger.refreshWitness(
+                        storage: storage, restore: restore, directory: directory, nowMilliseconds: milliseconds(now))
+                }
+            }
+            let witnessed = review.witness?.witnessedDeliveries ?? []
             let reason =
                 "closed when the owner settled Lisa Core restore \(restore.text) as \(settlement.rawValue): a copy "
                 + "that the restore replaced may have sent or fired it"
+            let witnessReason =
+                "outcome unknown since the owner settled Lisa Core restore \(restore.text): Core's evidence journal "
+                + "witnessed it being submitted after the restored backup was taken, so a copy that the restore "
+                + "replaced may have sent it"
             var closure = DeliveryRecoveryClosure()
+            var witnessClosure = DeliveryWitnessClosure()
             var suppressed = 0
             let after = try CoreLedger.settleDeliveries(
                 storage: storage, restore: restore, settlement: settlement.ledger, nowMilliseconds: milliseconds(now)
             ) { records in
+                witnessClosure = try DeliveryOutbox.closeWitnessedForRecovery(
+                    witnessed, reason: witnessReason, at: now, in: records)
                 if settlement == .cancelOpen {
                     closure = try DeliveryOutbox.closeOpenForRecovery(reason: reason, at: now, in: records)
                     suppressed = try ReminderService.suppressDueForRecovery(reason: reason, at: now, in: records)
                 }
+                var detail =
+                    "settlement=\(settlement.rawValue) cancelled=\(closure.cancelled) "
+                    + "outcome_unknown=\(closure.outcomeUnknown) suppressed=\(suppressed)"
+                if !witnessed.isEmpty {
+                    detail +=
+                        " witnessed_outcome_unknown=\(witnessClosure.outcomeUnknown) "
+                        + "witnessed_closed=\(witnessClosure.closed) witnessed_absent=\(witnessClosure.absent)"
+                }
                 try records.insert(
                     AuditEvent(
                         action: "core.recovery-settled", actor: .localOwner, at: now, affected: [restore.text],
-                        outcome: .succeeded,
-                        detail: "settlement=\(settlement.rawValue) cancelled=\(closure.cancelled) "
-                            + "outcome_unknown=\(closure.outcomeUnknown) suppressed=\(suppressed)"))
+                        outcome: .succeeded, detail: detail))
             }
             return CoreDeliverySettlementSummary(
                 review: CoreRecoveryReviewSummary(after), settlement: settlement.rawValue,
                 deliveriesCancelled: closure.cancelled, deliveriesOutcomeUnknown: closure.outcomeUnknown,
-                remindersSuppressed: suppressed)
+                remindersSuppressed: suppressed, witnessedOutcomeUnknown: witnessClosure.outcomeUnknown,
+                witnessedClosed: witnessClosure.closed, witnessedAbsent: witnessClosure.absent)
         }
     }
 
@@ -520,26 +566,47 @@ extension LisaHost {
     /// chain, and once no restore holds Core confirms in the same transaction the epoch that the restore which
     /// installed the database reserved, signed with Core's signing key from `secrets`. Admission stays closed. The host
     /// serves again from its next start. Once no restore holds Core, what the release committed is appended to Core's
-    /// evidence journal, when it keeps one.
+    /// evidence journal, when it keeps one. When the restore read the evidence journal, the release reads it again in
+    /// `core.journalDirectory` first, and the last release makes this Core the journal's writer at the head the review
+    /// read last (``CoreLedger/releaseRestore(storage:restore:signingKeys:settings:journal:nowMilliseconds:)``); when
+    /// the owner restored without reading it, the last release begins a new journal in its place, which Core begins
+    /// in a configured directory that holds no entry.
     public static func releaseCoreRestore(
         settings: HostSettings, secrets: any SecretStore, restore: String?, now: Date = Date()
     ) throws -> CoreRecoveryReleaseSummary {
         let restore = try restore.map(restoreID)
         let signingKey = try coreSigningKey(settings, secrets: secrets)
         return try changeReview(settings, now: now) { storage in
-            let release = try CoreLedger.releaseRestore(
-                storage: storage, restore: restore, signingKeys: [signingKey], nowMilliseconds: milliseconds(now))
+            let reviews = try CoreLedgerInspection(storage: storage).recoveryReviews()
+            let target: CoreRecoveryReview?
+            if let restore {
+                target = reviews.first { $0.hold.restore == restore }
+            } else {
+                target = reviews.first { !$0.isReleased }
+            }
+            var journal: CoreJournalDirectory?
+            if let target, !target.isReleased, let witness = target.witness, witness.mode == .journal {
+                journal = try witnessJournal(settings, restore: target.hold.restore, journal: witness.journal)
+            }
+            let release = try readingJournal(target?.hold.restore) {
+                try CoreLedger.releaseRestore(
+                    storage: storage, restore: restore, signingKeys: [signingKey], journal: journal,
+                    nowMilliseconds: milliseconds(now))
+            }
             let held = try CoreLedgerInspection(storage: storage).recoveryReviews().filter { !$0.isReleased }
             // A held ledger writes nothing to its journal (R2-DEC-31): the last release appends what the review
             // committed.
-            let journal =
+            let appended =
                 held.isEmpty
                 ? appendJournalOffline(settings, storage: storage, signingKey: signingKey, now: now) : nil
             return CoreRecoveryReleaseSummary(
                 review: CoreRecoveryReviewSummary(release.review), basis: release.basis,
                 confirmedEpoch: release.confirmation?.epoch.text, confirmation: release.confirmation?.confirmation,
                 epochStart: release.confirmation?.startPosition, stillHeld: held.map(\.hold.restore.text),
-                journal: journal)
+                journal: appended, journalAdopted: release.adoptedJournal?.sequence,
+                newJournal: release.replacedJournal?.journal.text,
+                replacedJournal: release.replacedJournal?.replaces?.journal.text,
+                replacedSequence: release.replacedJournal?.replaces?.sequence)
         }
     }
 
@@ -937,6 +1004,39 @@ extension LisaHost {
             throw HostError.refused("restore \(restore.text) is released: its review is closed")
         }
         return review
+    }
+
+    /// The directory of the evidence journal `journal` that restore `restore` read, which its review reads again: the
+    /// configured directory, checked where it lies as Core checks it when it starts.
+    static func witnessJournal(_ settings: HostSettings, restore: RestoreID, journal: JournalID?) throws
+        -> CoreJournalDirectory
+    {
+        let reading =
+            "restore \(restore.text) read Core's evidence journal \(journal?.text ?? "") when it held this Core, and "
+            + "its review reads that journal again"
+        guard let core = settings.core, let directory = core.journalDirectory else {
+            throw HostError.refused("\(reading): configure core.journalDirectory as the directory that holds it")
+        }
+        do throws(HostError) {
+            _ = try CoreJournalPlacement.check(
+                directory, dataDirectory: settings.dataDirectory, onDataVolumeAccepted: core.journalOnDataVolume)
+        } catch {
+            throw HostError.refused("\(reading), but \(HostCore.reason(error))")
+        }
+        return CoreJournalDirectory(directory)
+    }
+
+    /// Runs `body`, reporting an evidence journal that restore `restore` read and that cannot be read again as the
+    /// owner reads it.
+    static func readingJournal<Value>(_ restore: RestoreID?, _ body: () throws -> Value) throws -> Value {
+        do {
+            return try body()
+        } catch let error as CoreJournalError {
+            throw HostError.refused(
+                "the evidence journal that restore \(restore?.text ?? "") read cannot be read again (\(error)): the "
+                    + "review settles and releases the restore only with that journal, ending where the review read "
+                    + "it last")
+        }
     }
 
     /// Runs `body`, reporting the ledger's refusals as the owner reads them.
