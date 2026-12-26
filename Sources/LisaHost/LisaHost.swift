@@ -1,7 +1,8 @@
 // The composition root (plan §5.2): lock, logging, store, adapters, services, application, runtime and router. In
 // Core mode (R2 plan §3.3) the Core ledger opens right after the store, and the services write through it. A Core
 // ledger that a restore holds for review opens in evidence-only mode (R2 plan §6, R2-DEC-28): no source is registered
-// or synchronized, the runtime is paused, and the v1 API answers only its health check.
+// or synchronized, the runtime is paused, and the v1 API answers only its health check. Core's evidence journal, when it
+// keeps one, witnesses every live delivery attempt before it is submitted (R2-DEC-31).
 
 import Foundation
 import LisaAPI
@@ -85,7 +86,7 @@ public final class LisaHost: Sendable {
         let opening: HostCore.Opening?
         if let core = settings.core {
             opening = try HostCore.open(
-                core, api: settings.api, configured: settings.ownerSettings, storage: storage,
+                core, api: settings.api, configured: settings.ownerSettings, storage: storage, dataDirectory: directory,
                 secrets: platform.secrets, clock: clock, logger: logger)
         } else {
             try HostCore.refuseCoreDataset(in: storage)
@@ -101,7 +102,7 @@ public final class LisaHost: Sendable {
         let outbox = DeliveryOutbox(
             store: store, clock: clock, logger: logger, settings: effective, content: AgendaContent(store: store),
             live: live, recorder: recorder,
-            tokenFeedback: devices, sender: settings.emailSender)
+            tokenFeedback: devices, sender: settings.emailSender, witness: opening?.journal)
         let notifications = NotificationService(clock: clock, logger: logger, outbox: outbox)
         var unavailable: [String] = []
         let (provider, modelNote) = adapters.modelProvider()
@@ -296,8 +297,10 @@ public final class LisaHost: Sendable {
             heldRefusal: core?.hold == nil ? nil : HostCore.heldLegacy)
     }
 
-    /// Releases the data-directory lock. The store closes when the host is released.
+    /// Releases the data-directory lock. Core's evidence journal first records the clean stop. The store closes when
+    /// the host is released.
     public func close() {
+        core?.close()
         logger.notice("host closed", [:])
         lock.release()
     }
