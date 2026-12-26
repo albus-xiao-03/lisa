@@ -422,6 +422,9 @@ enum CoreRecoveryText {
                 + (review.deliverySettlement.map { settlement in
                     "settled as \(settlement)" + (review.deliverySettledAt.map { " at \(date($0))" } ?? "")
                 } ?? "not settled"))
+        if let witness = review.witness {
+            lines += CoreBackupText.witness(witness).filter { !$0.hasPrefix("not held: ") }.map { "  " + $0 }
+        }
         lines.append("  " + outstanding(review.outstanding))
         return lines
     }
@@ -481,11 +484,18 @@ enum CoreRecoveryText {
             ? "\(settled.deliveriesCancelled) deliveries cancelled, \(settled.deliveriesOutcomeUnknown) outcome "
                 + "unknown and never resent, \(settled.remindersSuppressed) reminders already due suppressed"
             : "they stay as they are, and the host handles them as after any downtime when it starts"
-        return [
+        var lines = [
             "settled the deliveries and reminders of restore \(settled.review.restore) as \(settled.settlement): "
-                + effect,
-            outstanding(settled.review.outstanding),
-        ].joined(separator: "\n")
+                + effect
+        ]
+        if settled.witnessedOutcomeUnknown + settled.witnessedClosed + settled.witnessedAbsent > 0 {
+            lines.append(
+                "deliveries the evidence journal witnessed being submitted after the backup was taken: "
+                    + "\(settled.witnessedOutcomeUnknown) outcome unknown and never resent, \(settled.witnessedClosed) "
+                    + "closed already, \(settled.witnessedAbsent) not in this database")
+        }
+        lines.append(outstanding(settled.review.outstanding))
+        return lines.joined(separator: "\n")
     }
 
     static func imported(_ imported: CoreTailImportSummary) -> String {
@@ -527,6 +537,17 @@ enum CoreRecoveryText {
             lines.append(
                 "restores that still hold Core: " + release.stillHeld.joined(separator: ", ")
                     + "; the last release confirms the new epoch")
+        }
+        if let adopted = release.journalAdopted {
+            lines.append(
+                "evidence journal: this Core continues the journal its restore read, from entry \(adopted), the last "
+                    + "the review read")
+        }
+        if let new = release.newJournal {
+            lines.append(
+                "evidence journal: its restore did not read journal \(release.replacedJournal ?? "?"), so this Core "
+                    + "begins journal \(new) in its place, which names it through entry "
+                    + "\(release.replacedSequence ?? 0)")
         }
         return (lines + journal(release.journal)).joined(separator: "\n")
     }
