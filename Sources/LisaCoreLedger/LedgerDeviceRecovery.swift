@@ -842,16 +842,18 @@ extension CoreLedger {
             facts: facts, pending: pending, pendingDecided: decided)
     }
 
-    /// What a verified receipt, the exact signed bytes `statement`, says of the history's decision of `operation`.
+    /// What a verified receipt, the exact signed bytes `statement`, says of the history's decision of `operation`. A
+    /// legacy child's decision is no receipt, so no receipt agrees with it.
     private func receiptState(_ session: SQLiteSession, operation: Data, statement: Data) throws
         -> CoreDeviceFactState
     {
         guard
             let row = try session.query(
-                "SELECT receipt FROM ledger_operations WHERE operation_id = ? AND state = 'decided'",
+                "SELECT receipt, origin FROM ledger_operations WHERE operation_id = ? AND state = 'decided'",
                 [.blob(operation)]
             ).first, let stored = row[0].blob
         else { return .beyond }
+        if row[1].blob == LegacyDerivation.origin(dataset: try identity(session).dataset).bytes { return .conflict }
         let reported = try SignedReceipt(canonicalBytes: statement, limits: limits.controlJSON).body
         let decided = try SignedReceipt(canonicalBytes: stored, limits: limits.controlJSON).body
         return reported == decided ? .held : .conflict
