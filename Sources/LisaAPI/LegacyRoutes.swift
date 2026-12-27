@@ -1,9 +1,10 @@
 // The frozen v1 route families Core converts (R2 plan §5.2): tasks, ideas, captures, preferences, the agenda actions
-// on plan blocks, reminders, notifications and event proposals, notification receipts, and the guarded jobs: a brief's
-// regeneration and a captured page's retrieval (LegacyJobs.swift). Each keeps R1's validation, its order of checks and
-// its answers; the children are LisaCoreDomain's `LegacyChildren`, and what schema 1 cannot carry (a task's
+// on plan blocks, reminders, notifications and event proposals, notification receipts, the device's own registration
+// (its push token, notification status and preferences, and its removal at its own request), and the guarded jobs: a
+// brief's regeneration and a captured page's retrieval (LegacyJobs.swift). Each keeps R1's validation, its order of
+// checks and its answers; the children are LisaCoreDomain's `LegacyChildren`, and what schema 1 cannot carry (a task's
 // confirmation, a whole title or summary, a capture's request key, a completed reminder, a confirmed match, a device's
-// receipts, R1's audit records) is written to Core's records in the same step.
+// receipts and registration, R1's audit records) is written to Core's records in the same step.
 
 import Foundation
 import LisaAPIContract
@@ -11,6 +12,7 @@ import LisaAgenda
 import LisaCoreDomain
 import LisaCoreLedger
 import LisaDelivery
+import LisaDevices
 import LisaDomain
 import LisaMerge
 import LisaOwnerData
@@ -45,6 +47,10 @@ enum LegacyFamily: Hashable, Sendable {
     case receipts
     case brief
     case retrieval(String)
+    case pushRegistration
+    case notificationStatus
+    case devicePreferences
+    case removeDevice(String)
 
     init?(_ route: APIRoute) {
         switch route {
@@ -60,6 +66,10 @@ enum LegacyFamily: Hashable, Sendable {
         case .notificationReceipts: self = .receipts
         case .regenerateBrief: self = .brief
         case .retrieveCapture(let id): self = .retrieval(id)
+        case .pushRegistration: self = .pushRegistration
+        case .notificationStatus: self = .notificationStatus
+        case .updateDeviceNotificationPreferences: self = .devicePreferences
+        case .removeDevice(let id): self = .removeDevice(id)
         default: return nil
         }
     }
@@ -79,6 +89,10 @@ enum LegacyFamily: Hashable, Sendable {
         case .receipts: "v1_notification_receipts"
         case .brief: "v1_brief_regenerate"
         case .retrieval: "v1_capture_retrieve"
+        case .pushRegistration: "v1_push_registration"
+        case .notificationStatus: "v1_notification_status"
+        case .devicePreferences: "v1_device_preferences"
+        case .removeDevice: "v1_device_remove"
         }
     }
 
@@ -94,6 +108,7 @@ enum LegacyFamily: Hashable, Sendable {
         case .proposal: "event proposal"
         case .brief: "brief"
         case .retrieval: "capture"
+        case .pushRegistration, .notificationStatus, .devicePreferences, .removeDevice: "device"
         }
     }
 
@@ -132,6 +147,13 @@ enum LegacyFamily: Hashable, Sendable {
             case .brief: return try Self.brief(request)
             // Its checks, its reading and its answer are `LegacyConverter.retrieve`'s, which takes this refusal.
             case .retrieval: return LegacyPlan()
+            case .pushRegistration:
+                return try Self.pushRegistration(try Self.decode(PushRegistrationRequest.self, request))
+            case .notificationStatus:
+                return try Self.notificationStatus(try Self.decode(NotificationStatusRequest.self, request))
+            case .devicePreferences:
+                return Self.devicePreferences(try Self.decode(DeviceNotificationPreferencesPatch.self, request))
+            case .removeDevice(let id): return Self.removeDevice(DeviceID(id), request)
             }
         } catch {
             return .refused(.error(ErrorMapping.body(for: error)))
@@ -785,6 +807,125 @@ enum LegacyFamily: Hashable, Sendable {
         ])
     }
 
+    // MARK: The device's own registration
+
+    /// A refusal of a change to the device's own registration: answered and recorded as R1 records it (`400`, `403`,
+    /// `404`, `409`), in R1's words, except that the app identifier the app sent is not repeated. Any other failure,
+    /// such as the device removed meanwhile (`401`), ends the transaction and is recorded nowhere, as in R1.
+    static func deviceRefusal(_ error: any Error) throws -> LegacyAnswer {
+        let body = ErrorMapping.body(for: error)
+        guard APIRouter.isRecordable(body.code.httpStatus) else { throw error }
+        switch error as? DeviceError {
+        case .topicNotAllowed?:
+            return .error(
+                APIErrorBody(code: .forbidden, message: "the app identifier is not configured for notifications"))
+        case .topicNotForApp?:
+            return .error(
+                APIErrorBody(code: .forbidden, message: "the app identifier is not the identifier of the paired app"))
+        default:
+            return .error(body)
+        }
+    }
+
+    /// R1's push registration: the environment's name, then the token's form, the topic and the environment the host
+    /// accepts, then the registration: present, not removed, and of the app the topic names.
+    static func pushRegistration(_ body: PushRegistrationRequest) throws -> LegacyPlan {
+        guard let environment = APNsEnvironment(rawValue: body.environment.rawValue) else {
+            throw APIFailure.invalid("unknown environment", field: "environment")
+        }
+        return LegacyPlan(steps: [
+            { run in
+                do {
+                    let token = try DeviceService.pushToken(
+                        body.token, environment: environment, topic: body.topic, policy: run.pushPolicy)
+                    _ = try DeviceService.registerPushToken(
+                        deviceID: run.request.device, token: token, environment: environment, topic: body.topic,
+                        now: run.now, in: run.records)
+                } catch {
+                    return try Self.deviceRefusal(error)
+                }
+                return nil
+            }
+        ])
+    }
+
+    /// R1's report of the device's notification permission: the authorization's name and at most 20 settings, then
+    /// the registration.
+    static func notificationStatus(_ body: NotificationStatusRequest) throws -> LegacyPlan {
+        guard let authorization = NotificationAuthorization(rawValue: body.authorization.rawValue) else {
+            throw APIFailure.invalid("unknown authorization", field: "authorization")
+        }
+        guard body.settings.count <= 20 else { throw APIFailure.invalid("at most 20 settings", field: "settings") }
+        return LegacyPlan(steps: [
+            { run in
+                do {
+                    _ = try DeviceService.reportNotificationStatus(
+                        deviceID: run.request.device, authorization: authorization, settings: body.settings,
+                        now: run.now, in: run.records)
+                } catch {
+                    return try Self.deviceRefusal(error)
+                }
+                return nil
+            }
+        ])
+    }
+
+    /// R1's change of the device's notification preferences: the registration, the categories' names, then the
+    /// revision the app read. An unknown category is refused without its name: Core's answers never repeat what the
+    /// app sent, where R1's named it.
+    static func devicePreferences(_ body: DeviceNotificationPreferencesPatch) -> LegacyPlan {
+        LegacyPlan(steps: [
+            { run in
+                do {
+                    guard let device = try run.records.get(DeviceRegistration.self, id: run.request.device) else {
+                        throw APIFailure.notFound("the device")
+                    }
+                    var preferences = device.preferences
+                    if let enabled = body.enabled { preferences.enabled = enabled }
+                    if let names = body.categories {
+                        preferences.categories = Set(
+                            try names.map { name in
+                                guard let category = NotificationCategory(rawValue: name) else {
+                                    throw APIFailure.invalid("unknown notification category", field: "categories")
+                                }
+                                return category
+                            })
+                    }
+                    if let showTitles = body.showTitles { preferences.showTitles = showTitles }
+                    if let allow = body.allowTimeSensitive { preferences.allowTimeSensitive = allow }
+                    _ = try DeviceService.updatePreferences(
+                        deviceID: run.request.device, preferences: preferences,
+                        expectedRevision: Revision(body.expectedRevision), now: run.now, in: run.records)
+                } catch {
+                    return try Self.deviceRefusal(error)
+                }
+                return nil
+            }
+        ])
+    }
+
+    /// R1's removal of a device, which a paired device may ask only for itself (`403` for another, before anything is
+    /// read). It is revoked and its pending deliveries are cancelled together; its credential stops at once.
+    static func removeDevice(_ id: DeviceID, _ request: LegacyRequest) -> LegacyPlan {
+        guard id == request.device else {
+            return .refused(
+                .error(ErrorMapping.body(for: DomainError.notPermitted("only the owner can remove another device"))))
+        }
+        return LegacyPlan(steps: [
+            { run in
+                do {
+                    _ = try DeviceService.revoke(
+                        deviceID: id, by: run.request.principal, now: run.now, in: run.records)
+                } catch {
+                    return try Self.deviceRefusal(error)
+                }
+                _ = try DeliveryOutbox.cancelPending(
+                    recipient: .device(id), reason: "the device was removed", at: run.now, in: run.records)
+                return nil
+            }
+        ])
+    }
+
     // MARK: Answers
 
     /// v1's answer to a converted request, from Core's records after the follow-ups. An agenda answer shows calendar
@@ -836,6 +977,17 @@ enum LegacyFamily: Hashable, Sendable {
                 status: 200, body: LegacyAnswer.encoded(DTOMapping.proposal(proposal)), keepsBody: false)
         case .receipts:
             return LegacyAnswer(status: 204, body: Data())
+        case .pushRegistration, .notificationStatus, .removeDevice:
+            guard let device = try records.get(DeviceRegistration.self, id: request.device) else {
+                return .deleted(noun)
+            }
+            return LegacyAnswer(
+                status: 200, body: LegacyAnswer.encoded(DTOMapping.device(device, current: request.device)))
+        case .devicePreferences:
+            guard let device = try records.get(DeviceRegistration.self, id: request.device) else {
+                return .deleted(noun)
+            }
+            return LegacyAnswer(status: 200, body: LegacyAnswer.encoded(DTOMapping.devicePreferences(device)))
         case .brief, .retrieval:
             // A job records its answer with its last transaction and is never left converted.
             throw LegacyConverterError.incomplete
@@ -851,6 +1003,7 @@ enum LegacyFamily: Hashable, Sendable {
         case .preferences, .planBlock, .reminder, .notification, .proposal, .receipts: (200..<300).contains(status)
         case .brief, .retrieval: status == 200
         case .createTask, .updateTask, .updateIdea, .capture: false
+        case .pushRegistration, .notificationStatus, .devicePreferences, .removeDevice: false
         }
     }
 
@@ -881,6 +1034,10 @@ enum LegacyFamily: Hashable, Sendable {
             return try Self.briefReplay(body, records)
         case .retrieval(let id) where status == 200:
             return try Self.retrievalReplay(id, facts: body, records)
+        case .pushRegistration, .notificationStatus, .devicePreferences, .removeDevice:
+            // Their bodies are kept, and no deletion clears them: a success without one shows the registration now.
+            guard (200..<300).contains(status) else { throw LegacyConverterError.incomplete }
+            return try render(records, request: request, parent: parent)
         case .createTask, .updateTask, .updateIdea, .preferences, .brief, .retrieval:
             return .deleted(noun)
         }
