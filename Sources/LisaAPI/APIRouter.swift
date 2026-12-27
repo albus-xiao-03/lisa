@@ -17,17 +17,23 @@ public final class APIRouter: Sendable {
     let status: any RuntimeStatusProvider
     let logger: Logger
     let limiter: RateLimiter
-    private let inFlight = Mutex<Set<String>>([])
+    /// Lisa Core's converter of paired devices' changes, in Core mode; nil on an R1 host.
+    let legacy: LegacyConverter?
+    /// The scoped request IDs being processed.
+    let inFlight = Mutex<Set<String>>([])
 
+    /// - Parameter legacy: in Core mode, the converter every change of a paired device goes through (R2 plan §5.2):
+    ///   such a change never reaches R1's services.
     public init(
         application: LisaApplication, configuration: RouterConfiguration, status: any RuntimeStatusProvider,
-        logger: Logger
+        logger: Logger, legacy: LegacyConverter? = nil
     ) {
         self.application = application
         self.configuration = configuration
         self.status = status
         self.logger = logger
         self.limiter = RateLimiter(perMinute: max(10, configuration.requestsPerMinute))
+        self.legacy = legacy
     }
 
     /// Handles one request. Failures become typed error responses; nothing private is echoed.
@@ -48,7 +54,9 @@ public final class APIRouter: Sendable {
                 throw APIFailure(
                     body: APIErrorBody(code: .throttled, message: "too many requests", retryAfterSeconds: retryAfter))
             }
-            if route.isMutation, Self.usesLedger(route) {
+            if route.isMutation, Self.usesLedger(route), let legacy, case .pairedDevice(let device) = caller.principal {
+                response = try await legacyChange(route, request, caller, device: device, converter: legacy)
+            } else if route.isMutation, Self.usesLedger(route) {
                 response = try await idempotent(request, route: route, caller: caller)
             } else {
                 try Self.checkBodySize(request)
@@ -106,11 +114,7 @@ public final class APIRouter: Sendable {
 
     /// Runs a mutation at most once per (caller, request ID). A retry returns the recorded response.
     func idempotent(_ request: APIRequest, route: APIRoute, caller: Caller) async throws -> APIResponse {
-        guard let requestID = request.header(APIVersioning.requestIDHeader), Self.isValidRequestID(requestID) else {
-            throw APIFailure.invalid(
-                "mutating requests need a \(APIVersioning.requestIDHeader) header of 8 to 128 letters, digits or . _ : -",
-                field: APIVersioning.requestIDHeader)
-        }
+        let requestID = try Self.requestID(request)
         let scopedKey = "\(caller.scope):\(requestID)"
         let fingerprint = Self.fingerprint(request)
         switch try application.lookupRequest(scopedKey: scopedKey, fingerprint: fingerprint) {
@@ -147,6 +151,16 @@ public final class APIRouter: Sendable {
                 retentionDays: configuration.idempotencyRetentionDays)
         }
         return response
+    }
+
+    /// The mutation's request ID, which every mutating request carries.
+    static func requestID(_ request: APIRequest) throws -> String {
+        guard let requestID = request.header(APIVersioning.requestIDHeader), isValidRequestID(requestID) else {
+            throw APIFailure.invalid(
+                "mutating requests need a \(APIVersioning.requestIDHeader) header of 8 to 128 letters, digits or . _ : -",
+                field: APIVersioning.requestIDHeader)
+        }
+        return requestID
     }
 
     /// Refuses a body over the API limit. The network server refuses such a body before reading it, so only
