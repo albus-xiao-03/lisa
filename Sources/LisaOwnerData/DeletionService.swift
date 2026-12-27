@@ -52,16 +52,19 @@ public final class DeletionService: Sendable {
             var changes: [DomainChange] = []
             var evidence: Set<EvidenceID> = []
             var records: Set<String> = []
+            // The deleted items' titles, which stored plans quote in their notes (`removeFromPlans`).
+            var titles: Set<String> = []
             switch item {
             case .capture(let id):
                 let capture = try tx.require(Capture.self, id: id)
                 try tx.delete(Capture.self, id: id)
                 deleted.append("captures:\(id.rawValue)")
                 records.insert(id.rawValue)
-                if let ideaID = capture.resultingIdeaID, try tx.get(Idea.self, id: ideaID) != nil {
+                if let ideaID = capture.resultingIdeaID, let idea = try tx.get(Idea.self, id: ideaID) {
                     try tx.delete(Idea.self, id: ideaID)
                     deleted.append("ideas:\(ideaID.rawValue)")
                     records.insert(ideaID.rawValue)
+                    titles.insert(idea.summary)
                     changes.append(.ideaChanged(ideaID))
                 }
             case .idea(let id):
@@ -69,16 +72,18 @@ public final class DeletionService: Sendable {
                 try tx.delete(Idea.self, id: id)
                 deleted.append("ideas:\(id.rawValue)")
                 records.insert(id.rawValue)
+                titles.insert(idea.summary)
                 changes.append(.ideaChanged(id))
                 if let captureID = idea.captureID, try tx.get(Capture.self, id: captureID) != nil {
                     try tx.delete(Capture.self, id: captureID)
                     deleted.append("captures:\(captureID.rawValue)")
                 }
             case .task(let id):
-                _ = try tx.require(LisaTask.self, id: id)
+                let task = try tx.require(LisaTask.self, id: id)
                 try tx.delete(LisaTask.self, id: id)
                 deleted.append("tasks:\(id.rawValue)")
                 records.insert(id.rawValue)
+                titles.insert(task.title)
                 changes.append(.taskCancelled(id))
             case .news(let id):
                 let news = try tx.require(NewsItem.self, id: id)
@@ -119,6 +124,7 @@ public final class DeletionService: Sendable {
             }
             _ = try Self.unlinkEvidence(evidence, at: now, in: tx)
             let stale = try Self.markBriefsStale(referencing: records, at: now, in: tx)
+            try Self.removeFromPlans(citing: records, titles: titles, at: now, in: tx)
             try tx.insert(
                 AuditEvent(
                     action: "data.deleted", actor: principal, at: now, affected: deleted, outcome: .succeeded,
@@ -180,5 +186,50 @@ public final class DeletionService: Sendable {
             stale.append(brief.id)
         }
         return stale
+    }
+
+    /// Removes deleted records from every stored plan, of any date (DATA-05, R2-SYNC-07): their blocks, unscheduled
+    /// items and remembered rejections go, and so does every change note and warning that quotes the title of an
+    /// entry removed here or one of `titles`, the records' titles at their deletion. No plan then keeps or explains
+    /// a deleted item, and the replanning that follows a deletion compares with the plan without it, so it writes no
+    /// note naming it. Notes carry no subject: one quoting an item under an earlier title, in a plan that holds no
+    /// entry of it, is not found, and one quoting another item of exactly the same title goes too. Returns the plans
+    /// changed.
+    @discardableResult
+    public static func removeFromPlans(
+        citing records: Set<String>, titles: Set<String>, at now: Date, in tx: any RecordWriting
+    ) throws -> [PlanID] {
+        guard !records.isEmpty else { return [] }
+        let cites: (PlanSubject) -> Bool = { subject in
+            switch subject {
+            case .occurrence(let id): records.contains(id.rawValue)
+            case .task(let id): records.contains(id.rawValue)
+            case .idea(let id): records.contains(id.rawValue)
+            }
+        }
+        let keys = Set(records.flatMap { ["occurrence:\($0)", "task:\($0)", "idea:\($0)"] })
+        var changed: [PlanID] = []
+        for plan in try tx.find(Plan.self, .all) {
+            var quoted = titles
+            for block in plan.blocks where cites(block.subject) { quoted.insert(block.title) }
+            for item in plan.unscheduled where cites(item.subject) { quoted.insert(item.title) }
+            let marks = quoted.filter { !$0.isEmpty }.map { "\"\($0)\"" }
+            let names: (String) -> Bool = { note in marks.contains { note.contains($0) } }
+            var updated = plan
+            updated.blocks.removeAll { cites($0.subject) }
+            updated.unscheduled.removeAll { cites($0.subject) }
+            updated.rejectedSuggestions.removeAll { keys.contains($0.subjectKey) }
+            updated.changes.removeAll(where: names)
+            updated.warnings.removeAll(where: names)
+            let removed =
+                plan.blocks.count - updated.blocks.count + plan.unscheduled.count - updated.unscheduled.count
+                + plan.rejectedSuggestions.count - updated.rejectedSuggestions.count + plan.changes.count
+                - updated.changes.count + plan.warnings.count - updated.warnings.count
+            guard removed > 0 else { continue }
+            updated.updatedAt = now
+            try tx.update(updated)
+            changed.append(plan.id)
+        }
+        return changed
     }
 }
