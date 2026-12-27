@@ -529,9 +529,13 @@ public final class ReplicaStore: Sendable {
         let named = Self.namedDependencies(body, merge)
         var waits = try missingDependencies(
             session, operation: body.operationID, named: named, target: target, installed: installed)
-        // A stale edit of a committed deletion is kept for inspection, never applied or sent (no resurrection).
-        if waits.review == nil, body.type.verb != .delete, let target, try Self.isTombstoned(session, target) {
-            waits.review = Self.itemDeleted
+        // A stale edit of a committed deletion is kept for inspection, never applied or sent (no resurrection). Work
+        // received from elsewhere for it keeps no content: only its identity is stored, already retired, so a copy
+        // delivered again stays a duplicate (R2-DEC-45). Its origin keeps the owner's recoverable edit.
+        var retired = false
+        if body.type.verb != .delete, let target, try Self.isTombstoned(session, target) {
+            if waits.review == nil { waits.review = Self.itemDeleted }
+            retired = source != .local
         }
         if !waits.missing.isEmpty, source != .local {
             let waiting =
@@ -543,16 +547,18 @@ public final class ReplicaStore: Sendable {
         _ = try session.query(
             """
             INSERT INTO operations (operation_id, digest, origin, incarnation, sequence, entity_type, entity_id, verb,
-                target_type, target_id, signed, source, progress, ready, review, received_ms, local_order)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'saved', ?, ?, ?, ?)
+                target_type, target_id, signed, source, progress, ready, review, received_ms, local_order,
+                retired_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'saved', ?, ?, ?, ?, ?)
             """,
             [
                 .blob(body.operationID.bytes), .blob(body.digest.bytes), .blob(body.dot.origin.bytes),
                 .blob(body.dot.incarnation.bytes), .integer(body.dot.sequence), .text(body.type.entity.rawValue),
                 .text(body.entityID.rawValue), .text(body.type.verb.rawValue),
                 target.map { .text($0.type.rawValue) } ?? .null, target.map { .text($0.id.rawValue) } ?? .null,
-                .blob(operation.canonicalBytes), .text(source.rawValue), .integer(waits.missing.isEmpty ? 1 : 0),
-                waits.review.map { .text($0) } ?? .null, .integer(receivedMilliseconds), .integer(order),
+                .blob(retired ? Data() : operation.canonicalBytes), .text(source.rawValue),
+                .integer(waits.missing.isEmpty ? 1 : 0), waits.review.map { .text($0) } ?? .null,
+                .integer(receivedMilliseconds), .integer(order), retired ? .integer(receivedMilliseconds) : .null,
             ])
         for (dependency, digest) in named {
             _ = try session.query(
