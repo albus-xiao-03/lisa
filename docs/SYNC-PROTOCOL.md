@@ -2013,7 +2013,9 @@ routes, and `HostCoreRecovery.swift` in `LisaHost` the owner's side. R2-DEC-34 r
   - `POST /v2/recovery/evidence`: the exact signed `recovery_evidence`, of at most Core's control bound (524,288
     bytes, the batch bound), answered with the `recovery_evidence_answer`;
   - `POST /v2/recovery/credential`: the exact signed `recovery_credential`, of at most 4 KiB, answered with the
-    `recovery_credential_answer`.
+    `recovery_credential_answer`;
+  - from M3e6c, `POST /v2/recovery/reanchor`, which serves the proof of a re-anchor ("Re-anchoring at the device
+    (M3e6c)", below).
 - **The held gate's only exceptions.** `CoreDeviceAPI.handle` answers the recovery routes before it applies the held
   gate, and every other route keeps it: while a restore holds Core, a member's route, a candidate's and a path Core
   does not serve, even one beside the recovery routes, answer `temporarily_unavailable` before anything of the request
@@ -2068,8 +2070,9 @@ A returning device runs its side of a recovery through `DeviceRecovery` in `Lisa
 §6, §10 F-03). As for enrollment (M3d4), the platform supplies the protected store, the transport, the engine and the
 roster signing key. R2-DEC-35 records why each rule was chosen.
 
-- **The link.** `HTTPRecoveryLink` posts to the three routes with `Accept` and `Content-Type: application/json` and no
-  `Authorization` header: the restore retired the credential.
+- **The link.** `HTTPRecoveryLink` posts to the three routes, and to the proof route after a re-anchor (M3e6c,
+  below), with `Accept` and `Content-Type: application/json` and no `Authorization` header: the restore retired the
+  credential.
   - Its transport is the one the device's `HTTPCoreLink` uses. It presents the device's client certificate and accepts
     only a server key that the roster pins.
   - An answer must be 200 and JSON, and decodes within the control bound. Anything else is a refusal,
@@ -2088,9 +2091,10 @@ roster signing key. R2-DEC-35 records why each rule was chosen.
   recorded digest, and never both. A credential is 32 bytes. A report is within the control bound and signed for the
   record's dataset, installation, run and epoch. The record's description names the installation, the run and the
   stage, and its reflection shows no field.
-- **A pass.** `recover(engine:signer:lastTrust:transport:)` runs one pass. Calls take turns: a call while another runs
-  is refused (`busy`). Each step that must survive a crash is stored before the step that depends on it, so a new
-  client over the same store continues where the last stopped:
+- **A pass.** `recover(engine:signer:lastTrust:transport:reanchor:)` runs one pass; the owner's re-anchor text,
+  `reanchor`, is M3e6c's (below). Calls take turns: a call while another runs is refused (`busy`). Each step that
+  must survive a crash is stored before the step that depends on it, so a new client over the same store continues
+  where the last stopped:
   1. The membership must exist (`notEnrolled`), the engine must be its installation's (`mismatch`), and a stored
      record must name its dataset and installation (`inconsistentRecords`).
   2. The trust the engine acts under must keep the installation active, or the pass ends `revoked` without a request.
@@ -2218,9 +2222,9 @@ each rule was chosen.
   The caller persists the trust the engine then acts under.
 - **What a re-anchor does not give.** It grants no membership at Core. The device still needs the owner's
   reauthorization and a new credential through the recovery routes (M3e5).
-- **Not yet.** M3e6c: the route that serves the proof and the device's client, end to end. Core's re-anchor run, its
-  release and confirmation, the signed proof and the texts are in the ledger (M3e6b1) and the owner's commands
-  (M3e6b2), below.
+- **Since then.** Core's re-anchor run, its release and confirmation, the signed proof and the texts are in the
+  ledger (M3e6b1) and the owner's commands (M3e6b2), and the route that serves the proof and the device's client in
+  M3e6c, below.
 
 ### Re-anchoring at Core (M3e6b1)
 
@@ -2344,7 +2348,60 @@ was chosen, and `docs/OPERATIONS.md` ("Re-anchoring Core after a lost signing ke
   (`CoreLedger.carryReanchors`), so the installed history keeps the run, and its review goes on with the new key.
 - **The host's start** with a configured key that is not Core's says that a key whose private part is lost for good
   is replaced only by re-anchoring Core, and names `lisa core reanchor --lost-key <key ID>`.
-- **Not yet.** The route that serves the proof and the device's client (M3e6c).
+- **Since then.** M3e6c added the route that serves the proof and the device's client, below.
+
+### Re-anchoring at the device (M3e6c)
+
+Once the owner's review released a re-anchor run (M3e6b1, M3e6b2), a returning device takes Core's new key from the
+owner's text and the proof the text names from Core, and then recovers as after a restore (M3e5).
+`RecoveryRequests.swift` in `LisaCoreAPI` holds the route that serves the proof, `LedgerReanchor.swift` in
+`LisaCoreLedger` the proof it serves, `RecoveryTransport.swift` in `LisaSyncProtocol` the route's request, and
+`RecoveryLink.swift` and `DeviceRecovery.swift` in `LisaCoreLink` the device's side. R2-DEC-39 records why each rule
+was chosen.
+
+- **The route.** `POST /v2/recovery/reanchor` takes a `reanchor_proof_request` (`ReanchorProofRequest`), whose one
+  field is the `installation`, of at most 1 KiB. It answers 200 with the exact bytes of the newest confirmed proof that
+  a release stored, as Core answers every canonical document. It is a recovery route: it reads no bearer credential,
+  is answered before the held gate, and judges the method, the client leaf, the body's bound and the query in that
+  order before the body is read, as M3e5b's routes do. A refusal is logged at debug level with the route's name,
+  `/recovery/reanchor`, and its code.
+- **The ledger** (`CoreLedger.servedReanchorProof(_:transportLeaf:nowMilliseconds:)`) reads and changes nothing. It
+  checks, in order:
+  1. the leaf and the installation, as for a recovery challenge: Core's current roster must bind the leaf, unexpired,
+     to an installation it holds (401 `unauthenticated`), and the installation must be revoked neither in Core's
+     roster nor in a roster a device reported (403 `revoked`). They come first, so that a caller who is not a member
+     learns nothing of Core's state;
+  2. that no restore or run holds Core (503 `temporarily_unavailable`, with the hold's detail): a run's proof exists
+     only once its release confirmed it;
+  3. that a re-anchor was confirmed (400 `invalid_value`, "Core was never re-anchored: there is no proof to serve").
+
+  Every member is served the same bytes: the proof names no device, and the owner's text binds it to one. No challenge
+  is spent and nothing is recorded.
+- **The link.** `HTTPRecoveryLink.reanchorProof(installation:)` posts the request as M3e5c's requests are posted. It
+  returns the answer's exact bytes once the answer is 200, JSON and within the control bound, and decodes nothing:
+  the engine checks the bytes against the text's length and SHA-256 before it reads them. A refusal or an unusable
+  answer is read as for the other routes.
+- **The pass.** `recover(engine:signer:lastTrust:transport:reanchor:)` takes the owner's text (`ReanchorStatement`)
+  as the platform parsed it. Without a text, the pass is M3e5c's. With one:
+  1. The text must name the membership's dataset and device (`mismatch`), before any request.
+  2. The evidence challenge and the report are M3e5c's: a report, sent while held or after the release, carries
+     `lastTrust`, the trust the device verified last, from the old lineage.
+  3. Once the challenge says that the release took effect, and before Core's trust is installed:
+     - when the trust the engine acts under already holds the text's key, nothing is asked: a pass installed it;
+     - otherwise the pass asks for the proof. A refusal, a transport failure or an unusable answer ends the pass as
+       M3e5c maps them (`waiting`, `revoked`, `awaitingOwner` or `refused`), and nothing is installed;
+     - the engine re-anchors with the text and the proof (`SyncEngine.reanchorTrust`, M3e6a). A refusal ends the
+       pass with `untrusted`, and nothing is installed.
+  4. Core's trust from the challenge is then installed as M3e5c installs it, now verified from the new key, and the
+     credential is replaced as M3e5c replaces it.
+- **Where a pass stops.** `RecoveryPass.reanchorProof` carries the exact proof that the pass installed, whatever the
+  pass then ends with, and is nil otherwise. The caller keeps it with the text, as it keeps the trust the pass gives.
+- **Without the text,** a released run's trust is signed by the new key, which a device that holds only the old
+  lineage cannot verify: the pass ends with `untrusted`, after the challenge and any report, before any credential is
+  stored. A device learns of the re-anchor from the owner.
+- **A device that missed a re-anchor** cannot verify a later one. Core serves only the newest proof, and each text
+  names it: a second run's proof closes a key that only the first run's proof introduced. Such a device enrolls again
+  (M3e6b1).
 
 ## Verification
 
@@ -2566,6 +2623,22 @@ was chosen, and `docs/OPERATIONS.md` ("Re-anchoring Core after a lost signing ke
     - a copy that submitted a delivery after the ledger's last entry, witnessed and settled, and an entry written after
       the settlement's reading, which refuses the release;
     - a copy that kept the lost key, fenced, whose tail is installed with the run kept;
+  - 9 tests of re-anchoring at the device (M3e6c), against hosts served by their own network server, with devices
+    that enroll with the production client and sync through real replicas and engines over TLS, curl presenting
+    each device's leaf, and the owner's re-anchor run, review, release, reauthorizations and texts through the
+    `lisa` executable:
+    - a phone that reports its evidence while the run holds Core, cannot verify Core after the release without its
+      text, re-anchors with it, waits for the owner's reauthorization, replaces its credential and syncs the new
+      epoch, and whose later passes ask for no proof;
+    - texts of another device or dataset, refused before any request, and texts that differ in their key, epoch,
+      confirmation or proof, which install nothing;
+    - a proof lost, unreachable, not JSON, over the bound, changed, or refused with each code, which installs
+      nothing, after which the next pass re-anchors; and a pass whose Core trust revokes the device after it
+      re-anchored;
+    - a device whose first report follows the release, and a second loss, whose text a device that installed the
+      first re-anchor verifies and one that missed it cannot;
+    - the route's checks in their order while a run holds Core, its answer once released, a revoked member, and a
+      Core never re-anchored;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
