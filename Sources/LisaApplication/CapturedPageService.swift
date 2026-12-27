@@ -22,6 +22,9 @@ import Synchronization
 /// - A page that could not be read leaves the item exactly as it was and keeps nothing from the page. A lasting failure
 ///   is returned as the outcome; a temporary one is thrown as `CapturedPageError.temporarilyUnavailable`.
 /// - Every attempt is audited with its outcome and failure class, never with the address or the page's content.
+///
+/// Its parts are package API for Lisa Core's converter, which reads pages for paired v1 devices by the same rules,
+/// under the same claim, in its own transactions.
 public final class CapturedPageService: Sendable {
     /// Seconds to wait after a temporary failure when the site named no time.
     public static let defaultRetrySeconds = 60
@@ -80,7 +83,7 @@ public final class CapturedPageService: Sendable {
         let item = try store.read { try Self.unread(newsID, in: $0) }
         let page: CapturedPage
         do throws(ConnectorError) {
-            page = try await retrieval.retrieve(capture)
+            page = try await read(capture)
         } catch {
             return try failed(error, capture: capture, item: item, by: principal)
         }
@@ -91,7 +94,7 @@ public final class CapturedPageService: Sendable {
 
     /// Refuses captures whose link is never read: ideas, text and Apple News shares, and captures the owner did not
     /// make.
-    static func checkRetrievable(_ capture: Capture) throws {
+    package static func checkRetrievable(_ capture: Capture) throws {
         switch capture.kind {
         case .link:
             break
@@ -111,18 +114,25 @@ public final class CapturedPageService: Sendable {
     }
 
     /// The news item `id`, provided its page has not been read yet.
-    static func unread(_ id: NewsID, in tx: any RecordReading) throws -> NewsItem {
+    package static func unread(_ id: NewsID, in tx: any RecordReading) throws -> NewsItem {
         guard let item = try tx.get(NewsItem.self, id: id) else { throw CapturedPageError.itemMissing }
         guard item.pageURL == nil else { throw CapturedPageError.alreadyRetrieved }
         return item
     }
 
-    private func claim(_ id: NewsID) -> Bool {
+    /// Claims news item `id` for one read of its page; false while another read holds it.
+    package func claim(_ id: NewsID) -> Bool {
         inFlight.withLock { $0.insert(id).inserted }
     }
 
-    private func release(_ id: NewsID) {
+    /// Ends a read's claim on news item `id`.
+    package func release(_ id: NewsID) {
         _ = inFlight.withLock { $0.remove(id) }
+    }
+
+    /// Reads the page behind `capture`'s link, outside any transaction.
+    package func read(_ capture: Capture) async throws(ConnectorError) -> CapturedPage {
+        try await retrieval.retrieve(capture)
     }
 
     // MARK: - Failure
@@ -133,15 +143,9 @@ public final class CapturedPageService: Sendable {
     {
         let now = clock.now()
         try store.write { tx in
-            try tx.insert(
-                AuditEvent(
-                    action: "capture.page-retrieval-failed", actor: principal, at: now,
-                    affected: [capture.id.rawValue, item.id.rawValue], outcome: .failed,
-                    detail: "class=\(error.errorClass.rawValue)"))
+            try tx.insert(Self.failureEvent(error, capture: capture.id, item: item.id, by: principal, at: now))
         }
-        logger.notice(
-            "captured page not read",
-            ["capture": .public(capture.id.rawValue), "class": .public(error.errorClass.rawValue)])
+        noteFailure(error, capture: capture.id)
         if error.errorClass.isRetryable {
             throw CapturedPageError.temporarilyUnavailable(error, retryAfterSeconds: Self.retrySeconds(error, now: now))
         }
@@ -149,8 +153,24 @@ public final class CapturedPageService: Sendable {
             capture: capture, item: item, failure: error, keptCharacters: 0, textTruncated: false)
     }
 
+    /// The audit record of an attempt whose page could not be read: its outcome and failure class, never the address.
+    package static func failureEvent(
+        _ error: ConnectorError, capture: CaptureID, item: NewsID, by principal: Principal, at now: Date
+    ) -> AuditEvent {
+        AuditEvent(
+            action: "capture.page-retrieval-failed", actor: principal, at: now,
+            affected: [capture.rawValue, item.rawValue], outcome: .failed, detail: "class=\(error.errorClass.rawValue)")
+    }
+
+    /// Logs an attempt whose page could not be read.
+    package func noteFailure(_ error: ConnectorError, capture: CaptureID) {
+        logger.notice(
+            "captured page not read",
+            ["capture": .public(capture.rawValue), "class": .public(error.errorClass.rawValue)])
+    }
+
     /// Seconds until a retry: the site's own `Retry-After` when it gave one, within bounds.
-    static func retrySeconds(_ error: ConnectorError, now: Date) -> Int {
+    package static func retrySeconds(_ error: ConnectorError, now: Date) -> Int {
         guard let retryAfter = error.retryAfter else { return defaultRetrySeconds }
         let seconds = retryAfter.timeIntervalSince(now)
         guard seconds.isFinite else { return defaultRetrySeconds }
@@ -163,7 +183,7 @@ public final class CapturedPageService: Sendable {
     /// transaction fails, the raw page is removed again.
     private func keep(_ page: CapturedPage, capture: Capture, by principal: Principal) throws -> CapturedPageOutcome {
         let text = Self.keptText(page.text)
-        let ref = try raw.put(page.rawContent, kind: Self.rawContentKind, now: page.retrievedAt)
+        let ref = try keepRaw(page)
         let now = clock.now()
         let saved: (item: NewsItem, replacedContent: String?)
         do {
@@ -175,21 +195,34 @@ public final class CapturedPageService: Sendable {
             discard(ref)
             throw error
         }
-        if let replaced = saved.replacedContent, replaced != ref.value { discard(RawContentRef(replaced)) }
-        logger.info(
-            "captured page read",
-            [
-                "capture": .public(capture.id.rawValue), "characters": .count(text.value?.count ?? 0),
-                "mediaType": .public(page.mediaType),
-            ])
+        settle(page, ref: ref, replaced: saved.replacedContent, capture: capture.id, characters: text.value?.count ?? 0)
         return CapturedPageOutcome(
             capture: capture, item: saved.item, failure: nil, keptCharacters: text.value?.count ?? 0,
             textTruncated: page.textTruncated || text.cut)
     }
 
+    /// Keeps a page's raw content, before the transaction whose evidence refers to it.
+    package func keepRaw(_ page: CapturedPage) throws -> RawContentRef {
+        try raw.put(page.rawContent, kind: Self.rawContentKind, now: page.retrievedAt)
+    }
+
+    /// After the transaction that kept a page: removes the raw content its evidence referred to before, and logs the
+    /// read.
+    package func settle(
+        _ page: CapturedPage, ref: RawContentRef, replaced: String?, capture: CaptureID, characters: Int
+    ) {
+        if let replaced, replaced != ref.value { discard(RawContentRef(replaced)) }
+        logger.info(
+            "captured page read",
+            [
+                "capture": .public(capture.rawValue), "characters": .count(characters),
+                "mediaType": .public(page.mediaType),
+            ])
+    }
+
     /// Updates the capture's news item and its evidence, after checking again that the page was not read meanwhile.
     /// Returns the item and the raw-content reference its evidence held before, if any.
-    static func record(
+    package static func record(
         _ page: CapturedPage, text: String?, content: RawContentRef, capture id: CaptureID, by principal: Principal,
         now: Date, in tx: any RecordWriting
     ) throws -> (item: NewsItem, replacedContent: String?) {
@@ -235,7 +268,7 @@ public final class CapturedPageService: Sendable {
 
     /// The page's text as the item keeps it: at most a feed item's length, marked with "…" when cut; `nil` when
     /// the page has no readable text.
-    static func keptText(_ text: String) -> (value: String?, cut: Bool) {
+    package static func keptText(_ text: String) -> (value: String?, cut: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (nil, false) }
         let limit = NewsBatchProcessor.maxTextCharacters
@@ -244,7 +277,7 @@ public final class CapturedPageService: Sendable {
     }
 
     /// Removes raw content that no record refers to; a failure leaves it to retention.
-    private func discard(_ ref: RawContentRef) {
+    package func discard(_ ref: RawContentRef) {
         do {
             try raw.delete(ref)
         } catch {
