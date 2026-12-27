@@ -36,7 +36,7 @@ public enum CoreAdministration {
             journal: journal, contained: status.contained)
     }
 
-    /// The restore that holds Core for review.
+    /// The restore, or the re-anchor run, that holds Core for review.
     static func recovery(_ hold: CoreRecoveryHold) -> CoreRecoveryDTO {
         let source = hold.source
         return CoreRecoveryDTO(
@@ -44,7 +44,8 @@ public enum CoreAdministration {
             sourcePosition: source.position, sourceRosterVersion: source.rosterVersion,
             sourceCreatedAt: date(source.createdMilliseconds), signerKeyID: source.signerKeyID.hex,
             anchorKeyID: source.anchorKeyID.hex, reservedEpoch: hold.reservedEpoch.text,
-            restoredAt: date(hold.restoredMilliseconds), heldScopes: hold.heldScopes.map(\.rawValue))
+            restoredAt: date(hold.restoredMilliseconds), heldScopes: hold.heldScopes.map(\.rawValue),
+            reanchorRun: hold.isReanchorRun)
     }
 
     /// The current roster's installations in roster order, each with its latest replication report of the current
