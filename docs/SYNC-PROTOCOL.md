@@ -231,8 +231,11 @@ keys never travel as device operations.
   - Origins are `https://` with a lower-case DNS name, a canonical dotted IPv4 address or a bracketed RFC 5952 IPv6
     address, and an optional port without leading zeros.
   - Every check runs before anything is sent, so a refused text discloses no token.
-- **`lisa-reanchor:2:`.** Re-anchors after loss of Core's signing key. It grants no membership and changes no TLS
-  pin.
+- **`lisa-reanchor:2:`.** Re-anchors one device after loss of Core's signing key. It names the device, the dataset,
+  the confirmed epoch, Core's new key with its full fingerprint, the confirmation, the exact digest of the
+  confirmation's head, and the length and SHA-256 of a bounded signed continuity proof. A device checks the proof
+  against the trust it holds before it installs anything ("Re-anchoring after a lost signing key (M3e6a)", below).
+  It grants no membership and changes no TLS pin.
 - **Dynamic Picture.**
   - Frames carry only the version, purpose, display role, session, an increasing frame number, a one-use challenge,
     the expiry and the SHA-256 of the attempt's ephemeral key.
@@ -1350,10 +1353,10 @@ A Core database that a restore installs from a verified backup comes back held f
   is reauthorized is for the review and the recovery routes (M3e3, M3e5).
 - **Since then.** M3e3 added the review that releases scopes and confirms the reserved epoch, in the ledger (M3e3a)
   and in the owner's commands (M3e3b), below. M3e4 added the evidence journal, which a held ledger never writes
-  (M3e4a), and its reading at a restore, which the review settles before a release (M3e4b), below.
-- **Not yet.**
-  - M3e5: devices' recovery routes.
-  - M3e6: re-anchoring.
+  (M3e4a), and its reading at a restore, which the review settles before a release (M3e4b), below. M3e5 added
+  devices' recovery: in the ledger (M3e5a), its routes and the owner's reauthorization (M3e5b), and the device's
+  client (M3e5c). M3e6a added a device's verification of a re-anchor after a lost signing key, below.
+- **Not yet.** Re-anchoring at Core (M3e6b) and the device's re-anchor client (M3e6c).
 
 ### Core restores and the held host (M3e2b)
 
@@ -2134,6 +2137,85 @@ roster signing key. R2-DEC-35 records why each rule was chosen.
   Core must present the key its backup's roster pins, or a configured next pin that the roster carried. Served with
   any other key, no returning device reaches it.
 
+### Re-anchoring after a lost signing key (M3e6a)
+
+Once Core's signing key is lost, no continuity statement can carry its signature over a successor (§4.5), so no trust
+update from Core verifies on a device. The owner's `lisa-reanchor:2:` text vouches for Core's new key instead, and
+names a bounded signed continuity proof that ties the new key to the history the device holds (plan §6 "Lost
+signer"). M3e6a adds the proof (`Reanchor.swift` in `LisaSyncProtocol`), a device's verification
+(`TrustEvaluator.reanchor` in `LisaTrust`) and its installation (`SyncEngine.reanchorTrust`). R2-DEC-36 records why
+each rule was chosen.
+
+- **The text** (`ReanchorStatement`, M1) names the target device, the dataset, the confirmed epoch, Core's new key and
+  its full fingerprint, the confirmation, the confirmation digest (32 bytes) and the proof's length (1 byte to 1 MiB)
+  and SHA-256. `ReanchorStatement(device:proof:)` gives a device's text for a proof. Its key is the proof roster's
+  last key, which must be the proof's signer (`unknownKey`).
+- **The proof** (`reanchor_proof`, canonical) holds `reanchor`, Core's statement signed with the new key
+  (`ReanchorBody`, purpose `lisa-reanchor-v1`), and `trust`, Core's trust update at the re-anchor.
+  - The statement names:
+    - the dataset, and the epoch the re-anchor confirmed with its confirmation;
+    - the lost key (`lost_key_id`), and the position where its validity ends and the new key's begins
+      (`effective_position`);
+    - the epoch the old history ended in (`prior_epoch`, never the new epoch);
+    - the digests of the old history's last rosters, one per version from `prior_rosters_from`. There are 1 to 1024
+      of them, a device's own retention, and the last is the old history's last roster;
+    - the new key's first roster (`roster_version`, after the last prior version, and `roster_digest`), the exact
+      digest of the confirmation's head (`head_digest`), when it was issued, and the new key (`key_id`, never the lost
+      key).
+  - The trust update carries the new key's first roster and the confirmation's head, and the old history's newest
+    eight continuity statements, which a device behind a rotation needs to reach the lost key. The proof is refused
+    when the update does not match the statement:
+    - no head (`missingField`);
+    - a roster of another dataset (`datasetMismatch`);
+    - another epoch or confirmation in the roster or the head (`epochMismatch`);
+    - another roster version, roster digest, signer or head digest (`bindingMismatch`).
+  - The confirmation digest is SHA-256 of the head's exact signed bytes under `lisa-reanchor-confirmation-v1`, and the
+    text carries the same 32 bytes.
+  - The largest proof, naming 1024 rosters, decodes within a device's control bound.
+- **A device's verification** runs these checks in order against the trust it holds, and changes nothing until all
+  pass:
+  1. The text is for the held dataset (`datasetMismatch`) and for this device (`bindingMismatch`). A device that
+     already trusts the text's key answers `current`.
+  2. The proof's bytes have the text's length and SHA-256 (`digestMismatch`) and decode within the control bound. The
+     proof is signed by the text's key, and is for the held dataset. Its epoch, confirmation and head digest are the
+     text's (`bindingMismatch`).
+  3. The device's prior state lies inside the history the proof closes:
+     - its roster is no newer than the old history's last (`divergentVersion`: the device verified a roster the
+       re-anchored history lacks, a fork signed with the old key);
+     - the proof names its roster (`staleTrust` when the device's trust is older than the named rosters: it enrolls
+       again);
+     - every roster digest the device verified and the proof names is the same (`divergentVersion`).
+  4. The roster starts a new epoch (`epochMismatch`) and keeps the policy version (`rollback`).
+  5. Its key history repeats the held one (`rollback`). Its last two keys close the lost key and open the text's key
+     at the statement's position, without a gap (`bindingMismatch`).
+  6. The lost key is held or reached through the proof's continuity statements (`unknownKey`), as is every earlier
+     key of the history.
+  7. The new key signs the roster at a position within its validity (`unknownKey`). The head names the roster, is
+     signed by the same key, and continues or supersedes the held epoch (`epochMismatch`). Every continuity statement
+     is from that lineage (`epochMismatch`).
+  8. Core's origin, TLS pins and export key are the held ones (`bindingMismatch`): a re-anchor changes no pin, and a
+     new TLS key needs independent trusted TLS recovery.
+  9. Members and revocations are kept as for any update:
+     - no member disappears unless the device holds it revoked (`bindingMismatch`);
+     - no installation changes device (`identityConflict`);
+     - no member's key history is rewritten and no revocation is undone (`rollback`).
+
+  The installed trust keeps the roster digests the device verified, adds the new roster's, and keeps as many as its
+  policy retains.
+- **The engine.** `SyncEngine.reanchorTrust(_:proof:)`:
+  - re-anchors only an installation its held trust keeps active (`notAuthorized`);
+  - turns a refusal into `verificationFailed`, and changes nothing then;
+  - installs at once, keeps pending local work, and stops every origin the new roster newly revokes, as `updateTrust`
+    does. It returns how many, or nil when the device already trusted the key.
+
+  The caller persists the trust the engine then acts under.
+- **What a re-anchor does not give.** It grants no membership at Core. The device still needs the owner's
+  reauthorization and a new credential through the recovery routes (M3e5).
+- **Not yet.**
+  - M3e6b: Core's re-anchor run, its release and confirmation, the signed proof, the texts and the route that serves
+    the proof.
+  - M3e6c: the device's client, end to end.
+
 ## Verification
 
 - **M2.**
@@ -2317,6 +2399,16 @@ roster signing key. R2-DEC-35 records why each rule was chosen.
       a record of an earlier restore;
     - the replica's queries for the report: the device's own newest receipts, and the operations sent without a
       decision, waiting ones included, newest first;
+  - 26 tests of re-anchoring on devices (M3e6a), over real Core ledgers whose current key a test treats as lost. Each
+    re-anchor is built from the ledger's rosters with a new software key, as Core will sign it (M3e6b):
+    - the proof's and the text's canonical forms and round trip, the statement's bounds, the largest proof within a
+      device's control bound, every binding between the proof's parts, and the fixed labels;
+    - a device's verification: an installation after a rotation, a confirmed epoch and a revocation; devices behind
+      one and two rotations; every refused text; prior states inside and outside the closed history; every refused
+      roster, head, key placement, continuity lineage, origin, pin and export key; the members a device holds; and
+      the digests its policy retains;
+    - the engine's installation: pending work kept, revocations applied to the replica's operations, refusals that
+      change nothing, and installations that the held roster does not keep active;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
