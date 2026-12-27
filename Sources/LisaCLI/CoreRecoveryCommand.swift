@@ -1,7 +1,9 @@
 // `lisa core recovery`, `lisa core fence` and `lisa core admission`: the owner's review of a Core restore, which releases
 // it once every other copy of the dataset is fenced and its tail imported (R2 plan §6, §8 item 5); the fence of such a
 // copy, run at that copy; and the owner's opening and closing of ordinary admission (R2-DEC-29, R2-DEC-30). After the
-// release the owner reauthorizes each returning device, whose evidence the listing shows (R2-DEC-33). Core mode only.
+// release the owner reauthorizes each returning device, whose evidence the listing shows (R2-DEC-33). A re-anchor run
+// (`lisa core reanchor`, CoreReanchorCommand.swift) is reviewed and released here as a restore is, with the two
+// differences R2-DEC-37 states: its inventory may name no copy, and an attestation settles a copy. Core mode only.
 //
 // Privilege paths. Every subcommand runs while no host runs: it holds the data directory's lock, is refused with code 4
 // while `lisa serve` runs, and refuses while a restore or the install of a tail has not finished. A step that changes
@@ -29,7 +31,9 @@ extension CoreCommand {
                 the deliveries and reminders the restore holds, then release it. The last release confirms Core's new \
                 recovery epoch, and the host serves again from its next start; admission stays closed until you open \
                 it with `lisa core admission open`. The restore retired every device's credential: each device \
-                reports its evidence, and once you reauthorize it after the release it replaces its credential.
+                reports its evidence, and once you reauthorize it after the release it replaces its credential. A \
+                re-anchor run (`lisa core reanchor`) is reviewed and released the same way, except that its \
+                inventory may name no copy, and a copy attested stopped is settled, since it holds only the lost key.
                 """,
             subcommands: [
                 List.self, AddCopy.self, Request.self, Attest.self, ConfirmInventory.self, SettleDeliveries.self,
@@ -176,10 +180,12 @@ extension CoreCommand.Recovery {
         // A copy ID may begin with "-": see `CoreCommand.Revoke`.
         static let configuration = CommandConfiguration(
             commandName: "attest",
-            abstract: "Record that a copy which cannot be fenced is stopped and cannot start. It settles nothing.",
+            abstract: "Record that a copy which cannot be fenced is stopped and cannot start.",
             discussion: """
                 An attestation shows why a copy cannot be fenced, for example a machine that was destroyed. It \
-                cannot prove what the copy did, so it releases nothing: a release still needs every copy fenced.
+                cannot prove what the copy did, so for a restore it releases nothing: a release still needs every \
+                copy fenced. For a re-anchor run it settles the copy, which holds only the lost key and so cannot \
+                extend the signed history.
                 """, helpNames: [.long])
 
         @OptionGroup var host: HostOptions
@@ -238,7 +244,8 @@ extension CoreCommand.Recovery {
                 every copy in it is fenced and its tail imported. cancel-open closes every delivery still open, as \
                 outcome unknown where an attempt may have submitted it, and suppresses every reminder already due. \
                 resume-open states that no copy the restore replaced could have sent them: they stay as they are, and \
-                the host handles them as after any downtime when it starts.
+                the host handles them as after any downtime when it starts. For a re-anchor run, settle them once \
+                every copy in its inventory is fenced or attested stopped.
                 """)
 
         @OptionGroup var host: HostOptions
@@ -312,7 +319,9 @@ extension CoreCommand.Recovery {
                 A release needs a complete chain: the inventory confirmed, every copy in it fenced and its tail \
                 imported, and the deliveries and reminders settled. Once no restore holds Core, the release confirms \
                 the recovery epoch reserved for the review, signed with the configured signing key, and the host \
-                serves again from its next start. Admission stays closed until you open it.
+                serves again from its next start. Admission stays closed until you open it. A re-anchor run's \
+                release opens the configured signing key, the run's new key, where the lost key ends, and signs the \
+                proof that `lisa core reanchor-text` gives each device.
                 """)
 
         @OptionGroup var host: HostOptions
@@ -338,10 +347,11 @@ extension CoreCommand.Recovery {
             commandName: "reauthorize",
             abstract: "Reauthorize a returning device after the release, so that it can replace its credential.",
             discussion: """
-                A restore retired every device's credential. Once the restore that installed this Core is released, \
-                reauthorize each device that is yours and that you still use: it then replaces its credential, once \
-                it has reported its evidence. A reauthorization grants nothing else. Revoke a device you do not \
-                recognize with `lisa core revoke` instead.
+                A restore or a re-anchor run retired every device's credential. Once the restore or run that \
+                installed this Core is released, reauthorize each device that is yours and that you still use: it \
+                then replaces its credential, once it has reported its evidence and, after a re-anchor, installed \
+                its text. A reauthorization grants nothing else. Revoke a device you do not recognize with `lisa \
+                core revoke` instead.
                 """, helpNames: [.long])
 
         @OptionGroup var host: HostOptions
@@ -370,8 +380,8 @@ extension CoreCommand.Recovery {
 /// How `lisa core recovery`, `fence` and `admission` reach Core: offline, through the data directory.
 enum CoreRecoverySession {
     static let restoreHelp = ArgumentHelp(
-        "The restore, as `lisa core recovery` prints it (default: the newest restore that holds Core). An ID that "
-            + "begins with `-` is given as `--restore=-…`.", valueName: "restore")
+        "The restore or re-anchor run, as `lisa core recovery` prints it (default: the newest that holds Core). An ID "
+            + "that begins with `-` is given as `--restore=-…`.", valueName: "restore")
 
     static let copyHelp = ArgumentHelp(
         "The copy's ID, as `lisa core recovery` prints it. An ID that begins with `-` is read as written; after `--`, "
@@ -438,23 +448,32 @@ enum CoreRecoveryText {
         return lines.joined(separator: "\n")
     }
 
-    /// A review as lines: the restore, then its inventory, settlement and what is outstanding, indented.
+    /// A review as lines: the restore or re-anchor run, then its inventory, settlement and what is outstanding,
+    /// indented.
     static func review(_ review: CoreRecoveryReviewSummary) -> [String] {
-        let cut =
+        let run = review.reanchor != nil
+        let name = (run ? "re-anchor run " : "restore ") + review.restore
+        var cut =
             "backup taken \(date(review.sourceCreatedAt)) at position \(review.sourcePosition) (epoch "
             + "\(review.sourceEpoch), roster version \(review.sourceRosterVersion))"
+        if let reanchor = review.reanchor {
+            cut =
+                "Core signing key \(reanchor.lostKeyID), lost, replaced by \(reanchor.newKeyID)"
+                + (reanchor.effectivePosition.map { " from position \($0)" } ?? "") + "; held at position "
+                + "\(review.sourcePosition) (epoch \(review.sourceEpoch), roster version \(review.sourceRosterVersion))"
+        }
         guard !review.released else {
             let released = review.coverage.compactMap(\.releasedAt).max().map { " at \(date($0))" } ?? ""
             let basis = review.coverage.compactMap(\.basis).first.map { ": \($0)" } ?? ""
-            return ["restore \(review.restore): released\(released)\(basis); \(cut)"]
+            return ["\(name): released\(released)\(basis); \(cut)"]
         }
         var lines = [
-            "restore \(review.restore): holds \(review.heldScopes.joined(separator: ", ")) since "
+            "\(name): holds \(review.heldScopes.joined(separator: ", ")) since "
                 + "\(date(review.restoredAt)); \(cut); reserved epoch \(review.reservedEpoch)",
             "  inventory: "
                 + (review.inventoryConfirmedAt.map { "confirmed complete at \(date($0))" } ?? "not confirmed"),
         ]
-        lines += review.copies.map { "  " + copy($0) }
+        lines += review.copies.map { "  " + copy($0, run: run) }
         lines.append(
             "  deliveries and reminders: "
                 + (review.deliverySettlement.map { settlement in
@@ -463,7 +482,7 @@ enum CoreRecoveryText {
         if let witness = review.witness {
             lines += CoreBackupText.witness(witness).filter { !$0.hasPrefix("not held: ") }.map { "  " + $0 }
         }
-        lines.append("  " + outstanding(review.outstanding))
+        lines.append("  " + outstanding(review.outstanding, run: run))
         return lines
     }
 
@@ -474,12 +493,13 @@ enum CoreRecoveryText {
             ? " Core is contained: a device's evidence after the release shows history it lacks, so admission stays "
                 + "closed and no credential is replaced"
             : devices.installations.isEmpty ? " no device is in Core's roster" : ""
-        var lines = ["devices after restore \(devices.restore) (\(devices.state)):" + note]
+        let run = devices.reanchorRun ? "re-anchor run" : "restore"
+        var lines = ["devices after \(run) \(devices.restore) (\(devices.state)):" + note]
         for entry in devices.installations {
             var parts = [entry.status]
             if entry.revokedByEvidence { parts.append("revoked in a roster a device reported") }
             if entry.status == "active", !entry.revokedByEvidence {
-                parts.append(entry.credentialRetired ? "credential retired by the restore" : "credential in use")
+                parts.append(entry.credentialRetired ? "credential retired by the \(run)" : "credential in use")
             }
             parts.append(entry.evidenceReports == 1 ? "1 evidence report" : "\(entry.evidenceReports) evidence reports")
             if let at = entry.reauthorizedAt { parts.append("reauthorized at \(date(at))") }
@@ -513,8 +533,8 @@ enum CoreRecoveryText {
             + ": " + facts.joined(separator: "; ")
     }
 
-    /// A copy in the inventory, in words.
-    static func copy(_ copy: CoreRecoveryCopySummary) -> String {
+    /// A copy in the inventory of a restore, or of a re-anchor run when `run`, in words.
+    static func copy(_ copy: CoreRecoveryCopySummary, run: Bool = false) -> String {
         let head = "copy \(copy.copy) \"\(copy.name)\": "
         switch copy.state {
         case "fenced":
@@ -523,42 +543,51 @@ enum CoreRecoveryText {
                 + (copy.settledAt.map { ", imported at \(date($0))" } ?? "")
         case "attested":
             return head + "attested" + (copy.attestedAt.map { " at \(date($0))" } ?? "")
-                + (copy.attestation.map { ": \($0)" } ?? "") + " (an attestation settles nothing)"
+                + (copy.attestation.map { ": \($0)" } ?? "")
+                + (run ? " (settled: it holds only the lost key)" : " (an attestation settles nothing)")
         default:
-            return head + "not fenced"
+            return head + (run ? "neither fenced nor attested stopped" : "not fenced")
         }
     }
 
-    /// What keeps a release from taking effect, or that nothing does.
-    static func outstanding(_ outstanding: [String]) -> String {
+    /// What keeps a release of a restore, or of a re-anchor run when `run`, from taking effect, or that nothing does.
+    static func outstanding(_ outstanding: [String], run: Bool = false) -> String {
         outstanding.isEmpty
-            ? "nothing is outstanding: `lisa core recovery release` releases the restore"
+            ? "nothing is outstanding: `lisa core recovery release` releases the " + (run ? "re-anchor run" : "restore")
             : "outstanding: " + outstanding.joined(separator: "; ")
     }
 
     static func request(_ request: CoreFenceRequestSummary, added: Bool) -> String {
         let copy = "copy \(request.copy) \"\(request.name)\""
+        let name = (request.reanchorRun ? "re-anchor run " : "restore ") + request.restore
         return [
             added
-                ? "added \(copy) to the inventory of restore \(request.restore)"
-                : "the fence request of \(copy) in the inventory of restore \(request.restore)",
+                ? "added \(copy) to the inventory of \(name)"
+                : "the fence request of \(copy) in the inventory of \(name)",
             "Carry this fence request to the copy and run `lisa core fence <request> --output <directory>` there, with "
-                + "that copy's configuration:",
+                + "that copy's configuration"
+                + (request.reanchorRun
+                    ? "; a copy that cannot be fenced is settled once you attest that it is stopped with `lisa core "
+                        + "recovery attest`:"
+                    : ":"),
             request.request,
         ].joined(separator: "\n")
     }
 
     static func attestation(_ attested: CoreRecoveryAttestationSummary) -> String {
-        "recorded for restore \(attested.restore): " + copy(attested.copy)
-            + "; the release still needs the copy fenced"
+        attested.reanchorRun
+            ? "recorded for re-anchor run \(attested.restore): " + copy(attested.copy, run: true)
+            : "recorded for restore \(attested.restore): " + copy(attested.copy)
+                + "; the release still needs the copy fenced"
     }
 
     static func confirmed(_ review: CoreRecoveryReviewSummary) -> String {
         let count = review.copies.count
+        let run = review.reanchor != nil
         return [
-            "the inventory of restore \(review.restore) is confirmed complete: \(count) "
+            "the inventory of \(run ? "re-anchor run" : "restore") \(review.restore) is confirmed complete: \(count) "
                 + (count == 1 ? "copy" : "copies"),
-            outstanding(review.outstanding),
+            outstanding(review.outstanding, run: run),
         ].joined(separator: "\n")
     }
 
@@ -568,17 +597,19 @@ enum CoreRecoveryText {
             ? "\(settled.deliveriesCancelled) deliveries cancelled, \(settled.deliveriesOutcomeUnknown) outcome "
                 + "unknown and never resent, \(settled.remindersSuppressed) reminders already due suppressed"
             : "they stay as they are, and the host handles them as after any downtime when it starts"
+        let run = settled.review.reanchor != nil
         var lines = [
-            "settled the deliveries and reminders of restore \(settled.review.restore) as \(settled.settlement): "
-                + effect
+            "settled the deliveries and reminders of \(run ? "re-anchor run" : "restore") \(settled.review.restore) "
+                + "as \(settled.settlement): " + effect
         ]
         if settled.witnessedOutcomeUnknown + settled.witnessedClosed + settled.witnessedAbsent > 0 {
             lines.append(
-                "deliveries the evidence journal witnessed being submitted after the backup was taken: "
+                "deliveries the evidence journal witnessed being submitted after "
+                    + (run ? "the ledger's last entry: " : "the backup was taken: ")
                     + "\(settled.witnessedOutcomeUnknown) outcome unknown and never resent, \(settled.witnessedClosed) "
                     + "closed already, \(settled.witnessedAbsent) not in this database")
         }
-        lines.append(outstanding(settled.review.outstanding))
+        lines.append(outstanding(settled.review.outstanding, run: run))
         return lines.joined(separator: "\n")
     }
 
@@ -609,13 +640,22 @@ enum CoreRecoveryText {
     }
 
     static func release(_ release: CoreRecoveryReleaseSummary) -> String {
-        var lines = ["released restore \(release.review.restore): \(release.basis)"]
+        let reanchor = release.review.reanchor
+        let run = reanchor == nil ? "restore" : "re-anchor run"
+        var lines = ["released \(run) \(release.review.restore): \(release.basis)"]
         if let epoch = release.confirmedEpoch {
             lines.append(
                 "confirmed recovery epoch \(epoch)"
                     + (release.confirmation.map { ", confirmation \($0)" } ?? "")
                     + (release.epochStart.map { ", from position \($0)" } ?? "")
-                    + ": no restore holds Core now, and the host serves again from its next start")
+                    + (reanchor == nil ? ": no restore holds Core now" : ": no review holds Core now")
+                    + ", and the host serves again from its next start")
+            if let reanchor {
+                lines.append(
+                    "Core signing key \(reanchor.newKeyID) replaces lost key \(reanchor.lostKeyID)"
+                        + (reanchor.effectivePosition.map { " from position \($0)" } ?? "")
+                        + ": give each device that is yours its text with `lisa core reanchor-text <installation>`")
+            }
             lines.append("admission stays closed until you open it with `lisa core admission open`")
         } else {
             lines.append(
@@ -624,12 +664,12 @@ enum CoreRecoveryText {
         }
         if let adopted = release.journalAdopted {
             lines.append(
-                "evidence journal: this Core continues the journal its restore read, from entry \(adopted), the last "
+                "evidence journal: this Core continues the journal its \(run) read, from entry \(adopted), the last "
                     + "the review read")
         }
         if let new = release.newJournal {
             lines.append(
-                "evidence journal: its restore did not read journal \(release.replacedJournal ?? "?"), so this Core "
+                "evidence journal: its \(run) did not read journal \(release.replacedJournal ?? "?"), so this Core "
                     + "begins journal \(new) in its place, which names it through entry "
                     + "\(release.replacedSequence ?? 0)")
         }
@@ -662,10 +702,14 @@ enum CoreRecoveryText {
     }
 
     static func reauthorization(_ reauthorized: CoreReauthorizationSummary) -> String {
-        reauthorized.changed
-            ? "reauthorized installation \(reauthorized.installation) after restore \(reauthorized.restore): once it "
-                + "has reported its evidence, its device replaces the credential the restore retired"
-            : "installation \(reauthorized.installation) was already reauthorized after restore "
+        let run = reauthorized.reanchorRun ? "re-anchor run" : "restore"
+        return reauthorized.changed
+            ? "reauthorized installation \(reauthorized.installation) after \(run) \(reauthorized.restore): once it "
+                + (reauthorized.reanchorRun
+                    ? "has installed its re-anchor text and reported its evidence, its device replaces the credential "
+                        + "the re-anchor run retired"
+                    : "has reported its evidence, its device replaces the credential the restore retired")
+            : "installation \(reauthorized.installation) was already reauthorized after \(run) "
                 + "\(reauthorized.restore) at \(date(reauthorized.reauthorizedAt)); nothing changed"
     }
 
