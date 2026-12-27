@@ -215,6 +215,26 @@ extension CoreLedger {
 
     static let reanchorRecordPurpose = SigningPurpose(fixed: "lisa-reanchor-run-v1")
 
+    /// Carries the re-anchor runs that the restored database, read through `live`, records into the staged tail's,
+    /// written through `session`, keeping what the tail already records: a run that holds the restored database stays
+    /// a re-anchor run once the tail of a copy that still held the lost key is installed in its place, and its last
+    /// release opens its new key there.
+    static func carryReanchors(from live: SQLiteSession, into session: SQLiteSession) throws {
+        for row in try live.query(
+            """
+            SELECT restore_id, lost_key_id, new_key, new_key_id, held_ms, effective_position, proof, confirmed_ms
+            FROM ledger_reanchors ORDER BY rowid
+            """)
+        {
+            try session.query(
+                """
+                INSERT INTO ledger_reanchors (restore_id, lost_key_id, new_key, new_key_id, held_ms,
+                    effective_position, proof, confirmed_ms)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (restore_id) DO NOTHING
+                """, row)
+        }
+    }
+
     // MARK: Reading re-anchors
 
     /// Every re-anchor the ledger records, newest first.
