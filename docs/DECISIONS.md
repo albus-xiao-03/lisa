@@ -6109,3 +6109,140 @@ Requirement IDs are R2 requirements unless marked R1.
     through the ledger's decision, with admission and the domain projection's rules.
   - MIG-03 in part: a v1 request converts deterministically; a refused child keeps nothing, and the steps before it
     convert again to the same identities and bytes.
+
+## R2-DEC-42 — M3f3a: agenda actions and notification receipts through Core's converter
+
+- **Origin.**
+  - Plan §5.2 (O-4) lists plan blocks, event proposals, reminders, notification actions and receipts among the frozen
+    v1 requests that Core's converter turns into ledger work. M3f2 converted tasks, ideas, captures and preferences
+    (R2-DEC-41). This record covers the first part of the third step of `notes/m3f-design.md` (§10, §11), decided on
+    27 December 2026: a paired device's actions on plan blocks, reminders, notifications and event proposals, and its
+    notification receipts. M3f3b adds the brief's regeneration and captured-page retrieval as guarded Core jobs, and
+    M3f4 opens v1 to legacy devices on the device listener, which answers them `426` until then (R2-DEC-17).
+  - No third-party dependency changes. `LisaSyncProtocol` gains the purpose `lisa-legacy-plan-review-v1`, its digest
+    `AgendaDigests.legacyPlanReview(plan:revision:)` and the resolvable members of the agenda types; `LisaCoreLedger`
+    reads a planning child's register; `LisaCoreDomain` gains the agenda children's builders and shares
+    `DomainProjection.suggestionFacts`, taken unchanged out of the rejection's rule; `LisaAPI` gains the five
+    families and the converter's owner settings, and now depends on the package's `LisaPlanning` (R1's move rules)
+    and `LisaDelivery` (R1's receipts); `LisaHost` gives the converter its configured owner settings.
+  - `docs/SYNC-PROTOCOL.md` ("Legacy agenda families at Core (M3f3a)" and the table of digests), `docs/SECURITY.md`
+    ("Legacy agenda actions (M3f3a)") and `docs/API.md` (Core mode) state the rules.
+- **Decided.**
+  - **A v1 agenda action is schema 1's agenda verb, and Core's projection makes its effects.** A planning action, a
+    reminder occurrence's action and a proposal decision are the verbs enrolled devices use (M3b2, R2-DEC-13), so
+    Core replans, schedules reminders, settles disputes and audits by the device as it does for them. The converter
+    writes only what schema 1 cannot carry.
+  - **Every fact the action reviews is Core's at the decision.** A v1 request names its record and what to do, never
+    what it saw. The plan, its revision and the plan review digest, the work and its record's revision, the
+    suggestion fingerprint of the work's agreed planning facts, the register's candidates and the block's state, the
+    reminder's occurrence and a snooze's end, and the proposal's review digest are in the decision's resolution
+    (R2-DEC-40). Only the verb, a move's `change` and a proposal decision's `revision` come from the request; the
+    agenda types' resolvable members say so in the protocol.
+  - **The plan review digest is over the plan's identifier and revision** (`lisa-legacy-plan-review-v1`): a v1
+    device reviewed Core's stored plan at the revision it named and nothing more, and Core made that plan (`producer`
+    `core`). The child's precondition holds the request to that revision.
+  - **One block is one part of its work's register.** A planning child's segment is the block alone: its identifier
+    as the lineage and its whole minutes, 1 to 1440. An action on one part of a split task never releases another
+    through the register's supersession.
+  - **The register is read where the reducer keeps it.** The ledger reads a planning child's register on its work, at
+    the key that a first merge view of the child gives (`MergeRouting`), and observes all its candidates as `intent`.
+    More than one is a dispute that waits for the owner (M3b2), not a conflict record, and the child is refused
+    `conflicted` (`426`): a v1 app cannot see the dispute. The builder lists at most 32 candidates, so a larger
+    register is still refused as `conflicted` rather than failing the payload's schema.
+  - **R1's checks, their order and R1's texts are kept,** through R1's own error values and move rules over Core's
+    plan, calendar and effective settings: a block's body rules, the plan, its revision, the block, a calendar event,
+    then a move's rules, the owner's zone before a past day; a reminder, its revision, a finished reminder; the
+    notification; at most 200 receipts; a match's occurrence identifier, the proposal, its revision, the occurrence,
+    R1's transition rules.
+  - **The owner's effective settings are the host's configured ones with Core's preferences over them,** read in the
+    conversion's transaction (`EffectiveSettings.overlay`), as `DomainProjection` reads them. The host gives the
+    converter its configured settings.
+  - **What schema 1 cannot carry stays at Core, in the same step:** a completed reminder's R1 state (audited
+    `reminder.complete`), a confirmed match with its occurrence (`proposal.reviewed`; calendar occurrences never leave
+    Core), the device's receipt, recorded before a notification's action and kept when the action is refused, another
+    subject's acknowledgement with R1's resolution and audit, and a batch of receipts in one transaction.
+  - **A completed reminder completes its task in a second step** while the task is active, with R1's transition rule
+    first; a refusal keeps the reminder's action, as R1's separate transaction did.
+  - **A block of deleted work is `404` "the task was deleted" (or idea),** before any child: Core holds no work to act
+    on. A block, reminder or proposal whose identifiers schema 1 cannot carry, an occurrence key over 128 bytes and a
+    correction of an event proposal, which schema 1 lacks, are `426`.
+  - **Agenda answers are not recorded.** A plan shows calendar events, and a reminder, a notification result or a
+    proposal shows an event's or a proposal's title; their deletions at Core are local and clear no recorded answer.
+    A retry renders the current plan, reminder, notification result or proposal, or `404` once the record is gone.
+    Refusals keep their bodies, which hold only R1's texts. A batch of receipts answers `204` again; added after
+    review, its retry renders that answer rather than replaying a recorded empty body, which only Foundation's
+    handling of an empty value kept from reading as a cleared body and answering a deletion's `404`.
+- **Deliberate differences from R1** (stated in `docs/SYNC-PROTOCOL.md` and `docs/API.md`):
+  - A block action on today's or a later plan plans the day again at once, as Core does for enrolled devices
+    (R2-DEC-13): a rejected block leaves the plan and a deferred one returns as a suggestion, as R1's next computation
+    would have done.
+  - A rejection is remembered only when no planning fact of the work is in conflict, as for enrolled devices.
+  - A completed reminder's occurrence is closed canonically as acknowledged, and Core's record keeps R1's `completed`
+    state: two audits.
+  - A confirmed match is an acceptance canonically, then R1's match at Core: the proposal's revision advances by two,
+    with two audits. Dismissing a dismissed proposal, or confirming the same match again, changes nothing at Core.
+  - A snooze ends at the latest end that any of the owner's devices chose, by the merge rule.
+  - A correction of an event proposal and an action on a disputed block are `426`; an action on a block of deleted
+    work is `404`.
+- **Rejected.**
+  - A plan review digest over the plan's content: a v1 device saw only the rundown, which carries no digest, and its
+    request names the plan's identifier and revision, which the precondition holds.
+  - Taking reviewed facts from the request: a v1 request carries none, and a device must not bind a fact it did not
+    see.
+  - The work's whole register for the date, without a segment: accepting a second part of a split task would release
+    the first.
+  - Recording agenda answers with the items they show: they show calendar events and event proposals, whose
+    deletions are local to Core and clear nothing.
+  - Answering a disputed block `409`: a v1 client reloads and retries on `409`, and would retry indefinitely.
+- **Recorded limitations.**
+  - Only in-process callers reach the converter until M3f4: the device listener answers v1 with `426` (R2-DEC-17).
+  - Brief regeneration and captured-page retrieval answer `426` until M3f3b, and the device's push, status,
+    preference and removal routes until M3f4.
+  - Snooze minutes come only from the host's configuration, as in R1: no preference sets them.
+  - Everything ran on Linux with synthetic data and an R1 device paired in process. No Apple platform, R1 app or
+    physical device took part.
+- **Obligations on later milestones.**
+  - M3f3b: the brief's regeneration and captured-page retrieval as guarded Core jobs.
+  - M3f4: v1 for legacy devices on the device listener, the device's push, status, preference and removal routes, and
+    R1's `LisaClient` end to end.
+  - M3h: harness cases and matrix rows (API-01, MIG-03) for the agenda families.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, over
+  real Core databases through the production host, converter, ledger and domain projection, with a v1 device paired
+  in process by R1's own pairing. No Apple platform, R1 app, physical device, live provider or external network took
+  part.
+  - The four agenda families built without warnings (log 4281); lint found one long line (log 4282), wrapped before
+    anything ran (log 4283). The receipts family, which the design's steps place in M3f3 and its first split had left
+    out, then built without warnings (log 4284), with lint clean (log 4285). After review, a retry of a batch of
+    receipts renders its `204` again ("Agenda answers are not recorded" above): built without warnings (log 4286),
+    with lint clean (log 4287), on the sources of `notes/m3f3a-working-tree-01.sha256`.
+  - `legacy-agenda-tests-01/` built with one warning of its own (log 4288) and failed 1 of its 30 tests in both runs
+    (logs 4289, 4290), whose expectation was wrong: Core records planning intents that disagree as a dispute that
+    waits for the owner, never as a conflict record, so a member's operation concurrent with the device's earlier one
+    is accepted. `legacy-agenda-tests-02/` expects that and checks the dispute, its audit and the block returned to a
+    suggestion; it built without warnings (log 4291) and passed 30 tests in 5 suites twice (logs 4292, 4293).
+  - Mutation checks of the ten files, each mutation alone, in `package` mode; every source was restored with its
+    digest (`notes/m3f3a-mutations.md`):
+    - `mutations-65/` (logs 4294–4395, from 12:10:35Z to 12:29:36Z): 102 mutations against `legacy-agenda-tests-02/`.
+      94 failed a test and 8 survived, since no test reached what they change (summary in log 4396). `-03/` adds a
+      test for each and did not build (log 4397): a test compared a proposal's match state with a case that carries
+      the time of the report. `legacy-agenda-tests-04/` compares the state's name; it built without warnings (log
+      4398) and passed 36 tests in 6 suites twice (logs 4399, 4400). Its tests of the plan review digest compare it
+      with `notes/m3f3a-plan-review-vectors.txt`, computed with Python's hashlib apart from the Swift code.
+    - `mutations-66/` (logs 4401–4408, from 12:34:23Z to 12:36:01Z): the eight survivors against
+      `legacy-agenda-tests-04/`. Each failed the test written for it (summary in log 4409), so all 102 fail a test.
+  - The regression (`regression-m3f3a/run.sh`, logs 4410–4482, from 12:36:21Z to 13:11:04Z), on the sources of
+    `notes/m3f3a-working-tree-01.sha256`: the ten sources and the four documents it records had the same digests
+    before and after (log 4410); lint (log 4411), the build with 0 warnings (log 4412), the R1 suite of 376 tests in
+    66 suites (log 4413) and the harness, 28 PASS (logs 4414–4415, `harness-42/`). 33 suites built without warnings
+    and passed 965 tests: `legacy-agenda-tests-04/` (36), `legacy-routes-tests-05/` (41), which is `-04/` with its
+    one converter given the host's configured owner settings, and the other 31 of M3f2's regression, each passing as
+    many tests as there (888). By the owner's instruction of 27 December 2026 nothing was removed: each suite's build
+    output was kept, and the free space of both volumes after each suite is in log 4482; 62,230 MB stayed free under
+    `.tmp/`, and 909 MB on the repository's volume.
+  - `Package.resolved` had the same digest before and after.
+- **Requirements:**
+  - API-01 in part: a paired device's agenda actions reach Core's records only through the ledger's decision, with
+    admission and the domain projection's rules; its receipts only through R1's delivery rules, for its own
+    deliveries.
+  - MIG-03 in part: a v1 agenda action converts deterministically, with every reviewed fact Core's at the decision; a
+    refused child keeps nothing, and the steps before it convert again to the same identities and bytes.
