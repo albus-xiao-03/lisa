@@ -7,10 +7,13 @@ it. It never upgrades a result beyond its evidence.
 
 - **Where it lives.** The harness is three targets under `Harness/Sources`: `LisaVerifyKit` (runs, ledger, guards,
   reports), `LisaVerifyCases` (the cases) and the `lisa-verify` command. No product app links them.
-- **No network or accounts.** The harness uses only the Swift toolchain, Foundation, swift-crypto through
-  `LisaCrypto`, and the OpenSSL command line for one cross-check. It opens no network connection and uses no account
-  or credential.
-- **Status at M1.**
+- **No network or accounts.** The harness adds no dependency of its own. It uses the Swift toolchain, Foundation,
+  Lisa's own modules with what they already link, and the OpenSSL command line for one cross-check: swift-crypto
+  through `LisaCrypto`, and the system SQLite through the replica's store; from M3, through Lisa's host, also the
+  package's pinned swift-nio and swift-nio-ssl and the system libcurl and libxml2. It opens no network connection and
+  uses no account or credential: the M3 cases open Lisa's host in process without starting a listener, and give it no
+  HTTP client.
+- **Status at M3.**
   - Every case is a fixture-mode case over synthetic data.
   - Live modes, controlled servers, platform runners and owner-operated device sessions are added by the milestones
     that need them (plan §10).
@@ -91,6 +94,45 @@ disk exhaustion.
 
 Run them alone with `swift run lisa-verify run --session M2-REPLICAS --revision "$(git rev-parse HEAD)"`. Each
 case keeps its databases in its run directory as evidence.
+
+## Cases at M3
+
+The M3 cases run Lisa Core as Lisa's own host in Core mode, opened in process from a synthetic configuration inside
+each case's run directory, with synthetic signing, export and device keys and synthetic certificates.
+- **Devices.** The production enrollment, introduction, sync, recovery and re-anchor clients, over real replicas on
+  SQLite files. They reach Core's `/v2` through the production `CoreDeviceAPI` over the host's ledger. Each request
+  first passes the pin policy that every real connection passes, then carries the client certificate that a TLS
+  server would hand Core.
+- **The owner.** The host's owner transport, the import of a local mail directory that `lisa import` runs, and the
+  offline functions that `lisa core` runs: backup, restore, fence, tail import, settlement, release, admission,
+  reauthorization, journal verification and re-anchoring.
+- **Legacy apps.** A v1 client that speaks R1's API to the host's in-process device transport, which authenticates
+  R1's credentials as the device listener does.
+- **Nothing leaves the machine.** No listener starts and the host has no HTTP client. A call that Core places is
+  only recorded in the data directory's dry-run captures. Core's review of messages uses the deterministic rules
+  model, so no model service takes part.
+
+These cases are fixture evidence of the integrated product on one machine. They do not exercise the TLS handshake,
+the listeners' sockets, the `lisa` command line's parsing, Apple platforms, physical devices, live providers or
+deployment.
+
+| Session | Case | Checks | Level |
+|---|---|---|---|
+| M3-CORE | M3-PREFLIGHT | The owner text's preflight: expiry, device class and an altered text (S-04). The pin policy on every connection: Core's leaf on Core's host, another host, a leaf that matches no pin, an authorized next pin, and ca mode without its digest (S-05). A refused preflight or a challenge not signed by the named Core key sends no request and no token byte, and stores nothing. The token goes only after Core's challenge | fixture-pass |
+| | M3-ENROLL | A lost committed reply, then the identical retry: Core answers both with its result, and one installation and one membership follow (S-04). Other signed bytes for the used invitation answer `409`. Core refuses a used invitation (`409`) and a cancelled one (`403`) at the challenge, before any token is sent. A certificate valid for longer than Core binds a device's is refused. The owner's never-seen review and invitation states. The member's credential authenticates. No invitation token in any file of Core's data directory. One runtime per data directory (D07) | fixture-pass |
+| | M3-INTRODUCE | Introductions (F-02). The presenter's and the candidate's refusals before sending. A waiting device whose credential authenticates nothing. The owner's review of the comparison code. Decisions that name another request or pending version are refused. Approval, delegation, rejection, withdrawal, revocation of the presenter, and a policy older than the current delegation. Only the approved and the delegated introductions enroll devices | fixture-pass |
+| | M3-AUTHORITY | Core decides each member operation once, across a lost reply (L14), a relayed duplicate (L04) and a restart (L28). Other content under a recorded operation ID is deferred as an identity conflict (L05). An operation sent before its dependency waits (L06). Forged and foreign work is never decided. A revoked origin's later work is rejected, its credential refused, and older trust refused as a rollback (L16) | fixture-pass |
+| | M3-LEGACY | An app paired by R1's pairing keeps v1, and its changes are decided in Core's ledger and reach members (API-01, MIG-03). Replay marked `Lisa-Replayed`, `422` for another body under a request ID (API-02), and `426 upgrade_required` for a field whose versions conflict. Plan-block actions and brief regeneration through the converter. While admission is closed, changes and pairing answer `503` with Retry-After 5 and reads are served (MIG-02). An app that removes itself is refused at once | fixture-pass |
+| | M3-CLEANUP | Raw cleanup after a committed deletion (S-19, F-01). Members' deletes held until Core decides them. No file of either replica, or of Core after its cycle, holds the deleted tasks' canaries, also after readers delayed the truncating checkpoints. The owner's replayed creation answers `404`, marked `Lisa-Replayed`. Unsent edits are kept as recoverable edits, never sent, and leave the files once discarded | fixture-pass |
+| | M3-INGEST | Core's review of a message imported as `lisa import` imports it makes a task, which a member corrects. Core marks the member's change as the owner's correction. A second review of the same message keeps the corrected title and priority and adds no task, at Core and in the member's replica (L08). Nothing starts that second review in R1, so the case queues the message again through Core's record store. A message from an unknown sender tells Lisa to approve a device, revoke the member, add its address, replace Core's key and grant it permissions. Its lines become unconfirmed tasks for the owner's review, also the one marked confirmed. Core's roster, signer, TLS pins, devices, invitations, admission, pending introductions and preferences, and the member's verified trust, are unchanged (L34) | fixture-pass |
+| M3-RECOVERY | M3-BACKUP | A signed offline backup (D08). Refused while a host runs and inside the data directory, writing nothing. It names Core's dataset, epoch, position, roster and decisions, holds no credential or private key, and leaves the data directory unchanged. It verifies from Core's key and from the owner's key ID, and refuses another key, no anchor, and a copy altered by one byte | fixture-pass |
+| | M3-RESTORE | A restore held for review under a reserved epoch (L29, CORE-06). `/v2`, v1 and owner changes are refused while held, and the held host's cycle does no outbound work. The device's receipt beyond the cut keeps it held until the fenced original's tail is imported. The settlement cancels the call still open at the cut, and no call is placed again after the release (D12, NOT-06). The release confirms the epoch, and devices recover: evidence, reauthorization and a new credential, the retired one refused (F-03) | fixture-pass |
+| | M3-JOURNAL | Core's evidence journal (N-A): it verifies from Core's key and ends at the ledger's head. Core refuses a journal inside its data directory, writable by others, or on the data directory's volume without the owner's acceptance. A rewound copy of the database is refused. A restore reads the journal its backup names, a held Core writes nothing to it, the fence is appended before the tail, and the released Core continues it. A restore whose journal cannot be read is refused unless the owner restores it unwitnessed (F-03) | fixture-pass |
+| | M3-REANCHOR | Re-anchoring after the loss of Core's signing key (S-09/10). The run holds Core and only the new key releases it. Core no longer starts with the lost key. Each device gets its own text. A device refuses Core's new trust without its text, with another's, or with the proof altered. With its own text and the proof, it trusts the new key, waits for the owner's reauthorization and syncs | fixture-pass |
+
+Run a session alone with `swift run lisa-verify run --session M3-CORE --revision "$(git rev-parse HEAD)"` (or
+`M3-RECOVERY`). Each case keeps Core's data directories, backups, journals and the devices' replicas in its run
+directory as evidence.
 
 ## Statuses and evidence levels
 
