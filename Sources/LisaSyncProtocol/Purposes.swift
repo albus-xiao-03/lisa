@@ -75,4 +75,18 @@ extension SigningPurpose {
     public static let planningSuggestion = SigningPurpose(fixed: "lisa-planning-suggestion-v1")
     /// The content of an event proposal the owner reviewed (a proposal action's `digest`).
     public static let proposalReview = SigningPurpose(fixed: "lisa-proposal-review-v1")
+    /// The digest that names a frozen v1 request at Core: its dataset, its caller's scope and its request ID.
+    public static let legacyParent = SigningPurpose(fixed: "lisa-legacy-parent-v1")
+    /// The derivation of a dataset's synthetic legacy origin, which no roster ever names.
+    public static let legacyOrigin = SigningPurpose(fixed: "lisa-legacy-origin-v1")
+    /// The derivation of the writer incarnation of one v1 request's children.
+    public static let legacyIncarnation = SigningPurpose(fixed: "lisa-legacy-incarnation-v1")
+    /// The derivation of a legacy child's operation identity from its parent, route and ordinal.
+    public static let legacyOperation = SigningPurpose(fixed: "lisa-legacy-operation-v1")
+    /// The derivation of the identity of an item a legacy child creates.
+    public static let legacyEntity = SigningPurpose(fixed: "lisa-legacy-entity-v1")
+    /// A legacy child's replay identity: the digest of its deterministic body, which nobody signs.
+    public static let legacyChild = SigningPurpose(fixed: "lisa-legacy-child-v1")
+    /// Core's signed decision on a legacy child, which binds the child's digest and its resolution.
+    public static let legacyDecision = SigningPurpose(fixed: "lisa-legacy-decision-v1")
 }
