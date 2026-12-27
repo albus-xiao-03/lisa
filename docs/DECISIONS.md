@@ -5727,3 +5727,111 @@ Requirement IDs are R2 requirements unless marked R1.
     gives each active device the text of the proof Core verified.
   - CORE-06 in part: a run's release confirms a new epoch through the owner's review, with admission closed and
     credentials retired until the owner reauthorizes each device, as after a restore.
+
+## R2-DEC-39 — M3e6c: re-anchoring at the device
+
+- **Origin.**
+  - R2-DEC-36 left M3e6c the device's client: it fetches the proof a text names, calls `reanchorTrust`, persists the
+    trust, then takes a new credential through the recovery routes (M3e5), end to end over TLS. R2-DEC-38 moved here
+    the recovery route that serves the newest proof to a TLS leaf the roster binds to the installation named, with no
+    bearer credential. This record covers M3e6c, decided on 27 December 2026 (`notes/m3e6-design.md`, "M3e6c plan").
+  - No dependency or module changes. `LisaSyncProtocol` gains `ReanchorProofRequest` (`RecoveryTransport.swift`),
+    `LisaCoreLedger` gains `CoreLedger.servedReanchorProof` (`LedgerReanchor.swift`), `LisaCoreAPI` gains the route
+    (`RecoveryRequests.swift`), and `LisaCoreLink` gains `HTTPRecoveryLink.reanchorProof` (`RecoveryLink.swift`) and
+    the pass's re-anchor step with `RecoveryPass.reanchorProof` (`DeviceRecovery.swift`).
+  - `docs/SYNC-PROTOCOL.md` ("Re-anchoring at the device (M3e6c)") states the rules, `docs/API.md` the route,
+    `docs/OPERATIONS.md` (the sixth step of "Re-anchoring Core after a lost signing key (R2)") what the owner's text
+    does on the device, and `docs/SECURITY.md` ("Trust") the guarantee.
+- **Decided.**
+  - **A recovery route serves the proof.** `POST /v2/recovery/reanchor` reads no bearer credential: the run retired
+    every credential, and a device needs the proof before it can replace its own. Its body names the installation, in
+    at most 1 KiB, and the connection's TLS client leaf must be one that Core's current roster binds, unexpired, to
+    that installation, which must be active and revoked in no roster a device reported, as for a recovery challenge.
+    It is answered before the held gate, and judges the method, the leaf, the body's bound and the query before the
+    body is read, as the other recovery routes do.
+  - **The leaf is judged before Core's state,** so that a caller Core does not authenticate learns neither whether a
+    run holds Core nor whether Core was re-anchored.
+  - **Nothing is served while a restore or a run holds Core:** a run's proof exists only once its release confirmed
+    it. A Core never re-anchored answers `invalid_value`.
+  - **The newest proof, as stored.** Every member is served the same bytes, the newest confirmed proof as its release
+    stored it: the proof names no device, and each device's text binds it to one. Nothing is decoded or written, and
+    no challenge is spent.
+  - **The link decodes nothing.** It returns the answer's exact bytes once the answer is 200, JSON and within the
+    control bound. The engine checks them against the text's length and SHA-256 before it reads them, so the check is
+    made once, where the trust is decided.
+  - **The text is an input of a pass.** `recover(engine:signer:lastTrust:transport:reanchor:)` takes the text as the
+    platform parsed it, and refuses one for another dataset or device before any request.
+  - **The re-anchor comes after the evidence and before Core's trust.** The step runs once the challenge says that
+    the run was released. Before it, the report carries the trust the device verified last, from the old lineage,
+    which is what Core's review compares; after it, Core's current trust, signed by the new key, can verify.
+  - **A key held already asks for nothing.** When the engine's trust holds the text's key, no proof is fetched: the
+    pass after the owner's reauthorization needs none, nor does a device that enrolled after the re-anchor.
+  - **Failures end the pass as for the other requests.** A refused or failed fetch ends it as M3e5c maps refusals and
+    failures, with nothing installed. A proof that does not verify ends it with `untrusted`, as any trust that does
+    not verify, before any credential is stored.
+  - **The pass gives the proof it installed** (`RecoveryPass.reanchorProof`), with every result after the step, an
+    end as `revoked` included, for the caller to keep with the text: a re-anchored trust is vouched for by the text
+    and the proof, never by the key that the device's enrollment named.
+- **Rejected.**
+  - A member route behind the device's credential: the run retired it, and the device needs the proof first.
+  - Serving the newest confirmed proof while a run or a restore holds Core: the run's own proof does not exist before
+    its release, and while held Core answers a device only with what the review needs, its evidence (R2-DEC-34).
+  - A proof per device: the proof names no device, and the text already binds it to one.
+  - Checking the proof in the link: the engine checks it against the text before it reads it.
+  - Re-anchoring before the evidence: the report would carry a trust the device did not hold when the key was lost.
+  - Fetching the proof on every pass with a text: a held key needs none, and every pass would send one request more.
+- **Recorded limitations.**
+  - The device learns of the re-anchor from the owner. Without its text, a pass after the release ends `untrusted`,
+    as for any trust that does not verify, and asks for no credential.
+  - A device that missed an earlier re-anchor cannot verify a later one, since Core serves only the newest proof: it
+    enrolls again (R2-DEC-37).
+  - Only the pass that installed the re-anchor gives the proof. A pass that installed it and then failed, as when the
+    store refused the credential, gives no pass, and a later pass with the same text finds the key held and fetches
+    nothing; the platform can ask the route for the proof again.
+  - The membership keeps the Core key that the device's enrollment named. Persisting the re-anchored trust with the
+    text and the proof that vouched for it, so that it is established again after a restart, and the entry of the
+    text are the platform's (M5); the tests keep them in memory.
+  - Device-facing details still say "restore" during and after a run (R2-DEC-38): "Core is held for review after a
+    restore" and "a restore of Core retired this device credential". Devices act on the codes.
+  - Core's limit of four unused challenges per installation and purpose, for two minutes (R2-DEC-33), applies to
+    passes with a text: a device that retries at once, as after a lost proof, waits with `coreBusy`.
+  - The route's refusal while a restore, rather than a run, holds Core goes through the same check as a run's and is
+    not exercised on its own.
+  - Everything ran on Linux with synthetic data. No Apple platform built or ran it.
+- **Obligations on later milestones.**
+  - M3h: harness cases and matrix rows for the device's re-anchor, with those of R2-DEC-36 to R2-DEC-38.
+  - M5: the platform's entry of the text, and persisting the re-anchored trust with the text and the proof.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys, data and
+  certificates, through the production host, ledger, API and clients over real loopback TLS. No Apple platform,
+  physical device, live provider or external network took part.
+  - On the sources `notes/m3e6c-working-tree-01.sha256`: they built without warnings (log 3654) and lint was clean
+    (log 3655).
+  - `reanchor-client-tests-03/` built without warnings (log 3660) and passed 8 tests in 3 suites (log 3661). Its two
+    earlier copies failed by faults of the tests, each recorded in its package's header: `-01/` did not build (log
+    3656), comparing log positions with integers, and a type-check of every file together found no other error (log
+    3657); `-02/` built (log 3658) and failed 2 of its 8 tests (log 3659), making more passes at one time of Core's
+    clock than its limit on unused challenges answers.
+  - Mutation checks on the five sources, each mutation alone, in `package` mode, since only the test process runs the
+    code they change; every source was restored with its digest (`notes/m3e6c-mutations.md`):
+    - `mutations-58/` (logs 3662–3694): 32 mutations against `reanchor-client-tests-03/`. 31 failed a test. The one
+      that survived, d13, drops the proof from a pass that ends `revoked` after its re-anchor, a path no test reached,
+      since Core refuses a revoked installation's challenge.
+    - `reanchor-client-tests-04/` adds a test that reaches it, with a released challenge that carries Core's trust
+      after the owner revoked the phone, and the proof the ledger stored: built without warnings (log 3695), it passed
+      9 tests in 4 suites (log 3696).
+    - `mutations-59/` (logs 3697–3698): d13 again, against `reanchor-client-tests-04/`, failed the test written for it
+      and no other. So all 32 mutations fail a test.
+  - The regression (`regression-m3e6c/run-02.sh`, logs 3699–3765, from 06:09:40Z to 06:39:37Z), on the same sources:
+    the five sources and the three documents it records had the same digests before and after (log 3699); lint (log
+    3700), the build with 0 warnings (log 3701), the R1 suite of 376 tests in 66 suites (log 3702) and the harness, 28
+    PASS with its case list unchanged (logs 3703–3704, `harness-39/`). 30 suites built without warnings and passed 862
+    tests: `reanchor-client-tests-04/` (9) and the 29 suites of M3e6b2's regression, each unchanged and passing as
+    many tests as there (853). Each suite's build output was removed after its run, and that of the superseded
+    `reanchor-client-tests-01/` to `-03/` at the end (log 3765); 108,899 MB stayed free under `.tmp/`. The script's
+    first copy, `run.sh`, was only checked for syntax: its header named another regression, which `run-02.sh` corrects.
+  - `Package.resolved` had the same digest before and after the regression.
+- **Requirements:**
+  - TRUST-03 in part: a device installs Core's new key only from the owner's text and the proof Core serves, verified
+    against the trust it holds, end to end over TLS; a text or a proof that does not verify installs nothing.
+  - CORE-06 in part: after a re-anchor run's release, a device recovers as after a restore: its evidence carries the
+    trust it verified before the loss, and its credential is replaced only after the owner's reauthorization.
