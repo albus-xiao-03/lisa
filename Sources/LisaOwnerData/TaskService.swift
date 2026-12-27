@@ -166,7 +166,9 @@ public final class TaskService: Sendable {
         }
     }
 
-    static func validTitle(_ title: String) throws -> String {
+    /// R1's title rule: trimmed, 1 to `maxTitleCharacters` characters. Core's converter of frozen v1 changes applies it
+    /// too.
+    package static func validTitle(_ title: String) throws -> String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= maxTitleCharacters else {
             throw DomainError.invalidValue(field: "title", reason: "must be 1 to \(maxTitleCharacters) characters")
@@ -174,7 +176,7 @@ public final class TaskService: Sendable {
         return trimmed
     }
 
-    static func validateMinutes(_ minutes: Int?) throws {
+    package static func validateMinutes(_ minutes: Int?) throws {
         if let minutes, !(1...1440).contains(minutes) {
             throw DomainError.invalidValue(field: "estimatedMinutes", reason: "must be between 1 and 1440")
         }
