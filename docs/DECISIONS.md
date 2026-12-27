@@ -6511,3 +6511,194 @@ Requirement IDs are R2 requirements unless marked R1.
     and a paired device's change reaches Core's records only through the converter, with admission.
   - MIG-03 in part: R1's frozen client pairs, reads and flushes its queue against Core, with conflicts, terminal
     failures and pending `401` and `503`.
+
+## R2-DEC-45 — M3g: raw cleanup after a committed deletion
+
+- **Origin.**
+  - Plan §3.4: "Bound physical cleanup, use secure deletion and WAL checkpoint/truncation with reader monitoring.
+    Distinguish logical suppression, raw cleanup and storage outside Lisa's control", with recoverable edits retained
+    separately "before retiring dependent payloads including entire signed envelopes that cannot be redacted in
+    place", and "Do not promise retroactive erasure of inaccessible copies."
+  - R2-DEC-10's M3 obligation: a replica keeps a deleted item's signed envelopes and its search index keeps the
+    item's terms; M3 must retire the envelopes, keeping the owner's recoverable edits separately with minimal decision
+    metadata, purge the index terms (FTS5 `secure-delete`, else a bounded `optimize`), and schedule truncating
+    checkpoints with reader monitoring. R2-DEC-11's: "M3g and maintenance. Schedule truncating checkpoints after
+    deletions." R2-DEC-40 left R1's replay records of the owner's v1 in Core mode, which keep response bodies after a
+    deletion of an item a body shows, to "M3g or M4".
+  - This record covers M3g, as `notes/m3g-design.md` planned it from a read-only survey and a probe of SQLite 3.46.1
+    (log 4827), decided on 27 December 2026. It discharges those three obligations and decides R2-DEC-40's open item:
+    M3g.
+  - No third-party dependency changes. The replica's schema moves to 2, by an append-only migration from 1; Core's
+    schema does not change. `LisaSQLite` gains a bounded truncating checkpoint (`SQLiteCheckpoint.swift`);
+    `LisaReplicaStore` raw cleanup (`ReplicaCleanup.swift`) and the changes to schema, installation, storage,
+    projection and queries it needs; `LisaSyncEngine` the cleanup passes; `LisaCoreLedger` Core's cleanup marks,
+    deleted identifiers and log truncation (`LedgerMaintenance.swift`); `LisaAPI` the owner's replay guard and rewrite
+    (`OwnerReplays.swift`, `APIRouter.swift`); and `LisaHost` the cycle's cleanup (`HostCore.swift`).
+  - `docs/SYNC-PROTOCOL.md` ("Raw cleanup after a committed deletion (M3g)"), `docs/REPLICA.md`, `docs/SECURITY.md`
+    ("Raw cleanup after a deletion (M3g)"), `docs/OPERATIONS.md` and `docs/API.md` (Core mode) state the rules.
+- **Decided.**
+  - **Three stages, kept apart.** Logical suppression stays first and unchanged: a verified tombstone hides the item
+    at once and for good (M2). Raw cleanup removes the item's content from the database and its write-ahead log, in
+    bounded steps. Storage outside Lisa's control (backups taken before the deletion, devices not yet synchronized,
+    exports, and what the file system or the storage device keeps of freed pages) is beyond it, and the documents say
+    so; no retroactive erasure is promised.
+  - **A retired envelope keeps its row.** Retiring empties the signed bytes and sets `retired_ms`; identity, digest,
+    dependencies, ranges and decision stay, so replay identity holds: a copy delivered again stays a duplicate instead
+    of bringing its bytes back. `signed` stays NOT NULL, so a retired row holds an empty blob, which no signed
+    envelope can be. A delete keeps its envelope: it carries no content, and holds and relay need it.
+  - **Bounded passes in the engine.** `cleanUpDeletions` retires at most `maximumOperations` envelopes per
+    transaction (256 by default; at least one), with as many bases, and reports whether work remains. The engine runs
+    it after installing and releasing, at most `cleanupPasses` (4) passes of `cleanupBatch` (256) per reconciliation,
+    yielding between passes; passes left over set `remainingWork`. Every step is durable on its own, so a restart
+    resumes where it stopped.
+  - **Recoverable edits, apart and local.** An envelope that holds the owner's edit left without effect is copied to
+    `recoverable_edits` in the transaction that retires it: local work, other than a delete, that Core never decided,
+    rejected, or decided only after the deletion took the item. It keeps the entity, the verb, the payload as signed,
+    the deletion and the times saved and kept: the minimal decision metadata R2-DEC-10 asked for. Received work is not
+    kept, since its origin keeps its own, and work that took effect went with the item. Recoverable edits are never
+    indexed, projected or sent, and stay until the owner discards one.
+  - **Nothing a tombstone covers is stored again.** Installing a tombstone removes the item's base from every
+    generation, a staging one included, where it removed only the installing generation's; a state of the item that
+    arrives later, such as one on a snapshot page cut before the deletion, is skipped; and work received for the item
+    after its deletion is stored already retired, without its content. Retired rows are never read: the view, the
+    references it follows, `signedOperation`, travel to peers and submission to Core all skip them.
+  - **Index terms leave at the deletion.** The replica uses FTS5 `secure-delete` where the library has it. It does
+    not rely on a version number: it asks for the option at creation, at migration and at every open while the
+    library has refused it, and records the outcome. A refusal is SQLite's generic error (code 1); any other failure
+    propagates. Without the option, each deletion that removes index rows makes an `optimize` due, and a migrated
+    replica has one due for rows deleted under schema 1.
+  - **The index's first secure delete commits with the option.** `raw-cleanup-tests-01` found, and probes confirmed
+    (below), that on SQLite 3.46.1 a first secure delete in a transaction that rolls back leaves the index's format
+    version at 4 in the database while the connection keeps 5 in memory, so its later deletes write secure-delete's
+    layout under version 4, which SQLite's integrity check reports as a malformed index. The transaction that turns
+    the option on therefore adds and deletes a throwaway row, so the first secure delete commits with it, at creation,
+    at migration and when a later open takes the option. The mechanism is as observed, not read from SQLite's source.
+  - **Truncating checkpoints that a reader delays but cannot cancel.** Every step that removes content marks a
+    truncating checkpoint due. The storage step runs a due `optimize`, then `PRAGMA wal_checkpoint(TRUNCATE)` with the
+    connection's busy timeout lowered to the step's bound (100 ms by default) and restored after. A blocked checkpoint
+    stays due, and the replica keeps when readers first blocked it and how many steps they have, which its status
+    reports; the engine's report says that readers blocked it, and a later step tries again.
+  - **Deletion states.** `held`, `suppressed` and `cleaned` say where a deletion stands on a replica. `cleaned` is
+    reported only when no envelope, base, view, index row or due step of the item remains, so it covers the replica's
+    files and nothing outside them.
+  - **Core truncates its log after its deletions.** Core's deciding transaction already clears the item from the
+    ledger's tables (M3a), and `secure_delete` zeroes the pages it frees once they reach the database file. The host
+    truncates Core's write-ahead log after every cycle in which the ledger changed since its last truncation, waiting
+    at most 100 ms for readers; a blocked truncation is the cycle's problem, logged without content, and the next
+    cycle tries again. Truncating after every cycle in which the ledger changed, not only after deletions, also covers
+    a preference's removed values and late work decided on a deleted item, which the ledger clears too; a cycle in
+    which nothing changed tries nothing, so a reader then delays nothing.
+  - **The owner's v1 answers after a deletion (R2-DEC-40: M3g).** §3.4 names nested replay replies, and an owner's
+    v1 creation otherwise keeps the item's text in Core's database for the retention days after its deletion, where
+    M2's and M3g's canaries would find it. In Core mode an answer that shows an item Core holds as deleted is never
+    replayed: a retry is answered as the converter answers a change to a deleted item, `404` "the item was deleted",
+    marked `Lisa-Replayed`, never with an empty success. In the first cycle after a start and after each newer
+    deletion, the host rewrites such records to that answer, 256 per transaction, keeping the key, fingerprint and
+    expiry, so a retry is still not applied again. An answer shows an item when it is a success whose body names the
+    item's identifier whole; R1's identifiers are lower-case UUIDs, and every entity type is checked. R1 and the
+    converter give every item they create such an identifier, as does `EntityReference.random()`; one of another
+    shape is not looked for (below). R1 mode is unchanged.
+- **Rejected.**
+  - Always purging terms with `optimize` instead of `secure-delete`: it rewrites the whole index after every deletion.
+    It stays the path where the library lacks the option, and committing the first secure delete removes the defect
+    that made it tempting.
+  - Deleting a retired operation's row: replay identity, dependencies, ranges and decisions use it, and a copy
+    delivered again would be stored with its bytes.
+  - Rebuilding `operations` to let `signed` be NULL: one unbounded transaction rewriting every row.
+  - Storing received work for a deleted item with its bytes until a pass retires them: its content would reach the
+    files first.
+  - Waiting the connection's busy timeout (5 seconds) for readers at each checkpoint.
+  - For the owner's answers: an index of the items each recorded answer shows, written with it (a store migration and
+    changes to R1's router for a rare event); deleting the records (a retry of a creation would create the item
+    again); keeping the bodies until they expire; looking up a body's JSON string values instead of scanning it for
+    whole identifiers (one inside a longer string would be missed, and a value that merely equals an identifier of
+    any shape, such as a title, would answer an unrelated retry as deleted).
+- **Recorded limitations.**
+  - Storage outside the replica and Core: backups taken before a deletion, devices not yet synchronized, exports, and
+    what the file system or the storage device keeps of freed pages. No retroactive erasure is promised.
+  - The refusal of `secure-delete` by a library without it is not exercised: SQLite 3.46.1, the library here, takes
+    the option. Apple platforms use the system SQLite, whose FTS5 was not checked for the option or for the first
+    secure delete's behaviour (platform-dependent, unverified; M5).
+  - A recorded answer that changed after the rewrite read it, or that a request racing the deletion recorded after the
+    rewrite, keeps its body until the next deletion or start of the host, or until it expires. It is never replayed
+    meanwhile: the guard reads Core's deletions at each retry.
+  - An item that another client created over `/v2` under an identifier that is not a lower-case UUID is not looked
+    for in the owner's recorded answers: an answer showing it keeps its body until it expires (30 days by default),
+    and a retry replays it. Only tasks, ideas and captures can be deleted, and R1, the converter and
+    `EntityReference.random()` give them lower-case UUIDs.
+  - Retired work never goes to Core, not even where another item's undecided work depends on it. Lisa's engine
+    signs such a dependency only when an intent names one, which no caller does today, but a crafted or foreign
+    peer may: that work then waits at Core as on any dependency Core lacks.
+  - Recoverable edits have no screen and no retention period yet; both are M5's.
+  - A replica's cleanup runs when its engine reconciles; how often an app reconciles is M5's.
+  - Everything ran on Linux with synthetic data. No Apple platform, physical device or R1 app took part.
+- **Obligations on later milestones.**
+  - M3h: harness cases and matrix rows (SYNC-07; S-19 and F-01, the replica's and Core's raw cleanup).
+  - M5: the recoverable edits' screen and retention; FTS5 `secure-delete` and the first secure delete on Apple's
+    SQLite; excluding the replica's file from device backups; scheduling reconciliation, and with it cleanup, on
+    devices.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with SQLite 3.46.1, the library Swift
+  links here, and synthetic identities and data, over real SQLite files: members' replicas through the production store
+  and engine against Core's durable ledger, and Core through the production host, router and ledger. No Apple platform,
+  R1 app, physical device or external network took part.
+  - The design's probe of the library (`probe-fts-01/`, log 4827) and the M2 replica used as a fixture (log 4835)
+    are in `notes/m3g-design.md`.
+  - `raw-cleanup-tests-01/` (build 4836, run 4837) found a defect of the uncommitted sources: `cleanUpDeletions`
+    read Core's decision without joining it; fixed, built (log 4838), lint clean (log 4839). Its second run (build
+    4840, run 4841) found the first secure delete's behaviour above, traced with SQLite's integrity check of the
+    failing replica (log 4842), a replay on Python's own connections that did not reproduce it (`probe-fts-02/`,
+    log 4843), the index's terms and records (logs 4844, 4847), a comparison of a failing and a passing file (log
+    4848), and two probes through the product (`probe-fts-03/`, logs 4845–4846; `probe-fts-04/`, logs
+    4849–4850).
+  - The sources (`notes/m3g-working-tree-01.sha256`) built without warnings (log 4851), with lint clean (log
+    4852).
+  - `raw-cleanup-tests-02/` built without warnings (log 4853) and passed 14 tests in 2 suites (log 4854): the
+    store's schema 2 and the migration of a real schema-1 replica written by M2, staged and restored snapshots,
+    both ways of purging the index, deletion states, restarts, recoverable edits, the bounded checkpoint and
+    travel; and cleanup through the engine against Core's ledger, with canaries looked for in every table and
+    file. `core-cleanup-tests-03/` built without warnings (log 4859) and passed 5 tests (log 4860): Core's marks
+    and deleted identifiers, the owner's answers before and after the cycle's rewrite, which answers show a
+    deleted item, R1 mode, and Core's truncation with a reader. Its copies 01 and 02 (logs 4855–4858) failed on
+    mistakes of the tests only, which each copy's `Package.swift` states.
+  - Mutation checks of the thirteen files, each mutation alone, in `package` mode; every source was restored with
+    its digest (`notes/m3g-mutations.md`, which also says what was not mutated and why).
+    - `mutations-70/` (logs 4861–4953, from 18:15:59Z to 18:44:33Z; summary 4954): 93 mutations, 72 failed a test
+      and 21 survived. No replica that M2's runs kept (5,297 files) holds a deleted item's base (log 4955), so the
+      test of such bases puts them back by hand. Copies with tests for 17 of the survivors, nothing else changed:
+      `raw-cleanup-tests-03/` (19 tests in 4 suites; logs 4956–4957) and `core-cleanup-tests-04/` (9 tests in 2
+      suites; logs 4958–4959), both built without warnings and passed.
+    - `mutations-71/` (logs 4960–4980, from 18:50:00Z to 18:56:59Z; summary 4981): the 21 survivors against those
+      copies; the 17 failed the tests written for them. Four stay. s03 swaps which failure of `secure-delete` counts
+      as the library's refusal, which this library never gives (platform-dependent). p01 and q02 drop filters of
+      retired work that are redundant in every reachable state: only work on a deleted item is retired, and both
+      paths already leave such work out. c24 drops a clause of the deletion state that is redundant as this SQLite
+      plans a retired generation's removal, item by item in key order (log 4990, on the 39 replicas of run 4983
+      below; log 4989, the probe's first copy, stopped at a Core ledger). SQL does not promise that order, so the
+      clause stays.
+    - Reading the sources for the note found three rules no mutation had checked: the engine's floor of one cleanup
+      pass, the order of recoverable edits (oldest set aside first), and the digits of an identifier in a recorded
+      answer, which may name an item whose identifier is not a lower-case UUID. Copies with their tests, nothing else
+      changed: `raw-cleanup-tests-04/` (21 tests in 6 suites; logs 4982–4983) and `core-cleanup-tests-05/` (10 tests
+      in 3 suites; logs 4992–4993), both built without warnings and passed. `mutations-72/` (logs 4984–4987, from
+      19:05:20Z to 19:06:48Z; summary 4988) and `mutations-73/` (logs 4994–4995, from 19:12:48Z to 19:13:13Z;
+      summary 4996) ran six mutations of those rules, and each failed its test.
+    - A probe of the library (log 4991) found that SQLite stores a negative busy timeout as 0, so the checkpoint's
+      floor of 0 on its wait changes nothing and was not mutated.
+  - The regression (`regression-m3g/run.sh`, logs 5001–5085, from 19:28:35Z to 19:45:40Z), on the sources of
+    `notes/m3g-working-tree-01.sha256`: the thirteen sources and the six documents that the run records had the same
+    digests before and after (log 5001); lint (log 5002), the build with 0 warnings (log 5003), the R1 suite of 376
+    tests in 66 suites (log 5004) and the harness, 28 PASS (logs 5005–5006, `harness-45/`). 39 suites built without
+    warnings and passed 1,081 tests: `raw-cleanup-tests-04/` (21), `core-cleanup-tests-05/` (10), M2's `store-tests-02/`
+    (32) and `deletion-tests-01/` (4), and the 35 of M3f4's regression, each passing as many tests as there (1,014;
+    `notes/m3f4-cmp-m3f4.txt` and `notes/m3g-cmp-m3g.txt` hold the two counts). M2's two suites, under
+    `.tmp/r2/20261224-m2/`, test the replica's store, which M3g changes and which M3's earlier regressions ran only
+    through M2's `engine-tests-01/`; both had built and passed on these sources before the regression (logs 4997–5000).
+    M2's `merge-tests-01/` builds only on modules that M3g does not change and was not run. By the owner's instruction
+    of 27 December 2026 nothing was removed: each suite's build output was kept, and the free space of both volumes
+    after each suite is in log 5085; 30,909 MB stayed free under `.tmp/` (33,564 MB before the suites), and 886 MB on
+    the repository's volume.
+  - `Package.resolved` had the same digest before and after.
+- **Requirements:**
+  - SYNC-07 in part: after a committed deletion, the replica's and Core's files no longer hold the item's content,
+    apart from the owner's recoverable edits, and the owner's recorded answers no longer show it where its
+    identifier is a lower-case UUID.
