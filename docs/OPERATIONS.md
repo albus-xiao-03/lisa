@@ -35,6 +35,7 @@ Once a day, retention and request-ledger pruning also run.
 
 In Core mode (R2), each cycle also applies, between steps 1 and 2, the follow-up work of devices' decided changes that is still pending: notifications, reminders and the plan. Once per maintenance interval it also compacts Core's expired history (`docs/SYNC-PROTOCOL.md`).
 
+- **Cleanup after deletions (Core mode, M3g).** Last in Core's part of each cycle, the host cleans up after Core's deletions. In the first cycle after a start and after each newer deletion, it rewrites the owner's recorded v1 answers that show a deleted item to the answer for a deleted item, keeping each record's key, fingerprint and expiry. After every cycle in which Core's ledger changed, it truncates Core's write-ahead log, waiting at most 100 ms for readers, so neither the log nor the database file keeps what deletions freed. A reader on another connection, such as a long inspection of `lisa.sqlite`, can keep the log from being truncated: the cycle then reports "a reader keeps Core's write-ahead log from being truncated, so it may still hold what deletions freed; the next cycle tries again", and the next cycle after the reader closes truncates it. Nothing of a deleted item is logged.
 - **Persisted schedules.** Schedules are kept in `runtime-state.json`, so a restart keeps each source's next run time and failure count.
 - **Backoff.** A failing source backs off exponentially, with jitter, from 1 minute to 1 hour. It is never retried before a provider's retry-after time.
 - **Shutdown.** `SIGINT` and `SIGTERM` stop the loop after the current cycle.
@@ -214,6 +215,7 @@ When the host opens, it reconciles before doing anything else:
 | Logs | 3 files × 5 MB | `limits.logMaxBytes`, `limits.logKeepFiles` |
 
 - **Never expire.** Records the owner created (tasks, ideas, captures, preferences) never expire. They are removed only by deleting them.
+- **Deleted items in Core mode (M3g).** A recorded answer of the owner's v1 that shows an item Core holds as deleted is never replayed: a retry is answered `404` "the item was deleted", and the host rewrites the record to that answer, keeping its expiry. Devices' replicas remove a deleted item's content from their own files (`docs/REPLICA.md`). Backups taken before a deletion still hold the item, and so do exports and devices not yet synchronized.
 - **Disabling a source.** Disabling a source states whether imported records are kept. If they are not, they are deleted with their raw content.
 
 ## Backups and restore
