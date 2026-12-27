@@ -23,10 +23,15 @@ public struct DomainProjection: CoreDomainEffects {
         self.configured = configured
     }
 
+    public func admits(_ effect: LedgerEffect, origin: InstallationID, records: any RecordReading) -> Bool {
+        admits(effect, actor: .member(origin), records: records)
+    }
+
     /// Refuses what Core cannot use: a preference value outside the device-writable keys or the values the owner
     /// settings accept, a channel choice that turns on a channel the host has off, and an agenda action whose work,
     /// reminder occurrence or reviewed proposal Core does not hold (`admitsAgenda`). Every other effect is admitted.
-    public func admits(_ effect: LedgerEffect, origin: InstallationID, records: any RecordReading) -> Bool {
+    /// The same rules hold for a member's change and a legacy device's.
+    public func admits(_ effect: LedgerEffect, actor: LedgerActor, records: any RecordReading) -> Bool {
         guard case .entity(let key, _, let state, _, let operation) = effect else { return true }
         guard key.type == .preference else { return admitsAgenda(key, operation, records: records) }
         guard ProjectionAllowlist.deviceMayWrite(preferenceKey: key.id.rawValue) else { return false }
@@ -67,33 +72,46 @@ public struct DomainProjection: CoreDomainEffects {
     public func apply(
         _ effect: LedgerEffect, origin: InstallationID, records: any RecordWriting, nowMilliseconds: Int64
     ) throws -> [Data] {
+        try apply(effect, actor: .member(origin), records: records, nowMilliseconds: nowMilliseconds)
+    }
+
+    public func apply(
+        _ effect: LedgerEffect, actor: LedgerActor, records: any RecordWriting, nowMilliseconds: Int64
+    ) throws -> [Data] {
         let now = WireValues.date(nowMilliseconds)
+        let principal = Self.principal(actor)
         let changes: [DomainChange]
         switch effect {
         case .entity(let key, _, let state, let previous, let operation):
             let fields = FieldChanges(state: state, previous: previous)
             if operation.type.entity == .planBlock {
                 // A planning action belongs to the work it places; it changes Core's plan, not the work's fields.
-                changes = try planning(operation, state, previous, origin, records, now)
+                changes = try planning(operation, state, previous, principal, records, now)
             } else {
                 switch key.type {
                 case .task: changes = try task(key, state, fields, records, now)
                 case .idea: changes = try idea(key, state, fields, records, now)
-                case .capture: changes = try capture(key, state, origin, records, now)
+                case .capture: changes = try capture(key, state, principal, records, now)
                 case .preference: changes = try preference(key, state, fields, records, now)
-                case .reminder: changes = try reminder(key, state, operation, origin, records, now)
-                case .proposal: changes = try proposal(key, state, fields, origin, records, now)
+                case .reminder: changes = try reminder(key, state, operation, principal, records, now)
+                case .proposal: changes = try proposal(key, state, fields, principal, records, now)
                 case .planBlock, .conflict: changes = []
                 }
             }
         case .tombstone(let key, _):
-            changes = try delete(key, by: Self.principal(origin), records, now)
+            changes = try delete(key, by: principal, records, now)
         }
         return try changes.map(CoreFollowUps.encode)
     }
 
-    /// The principal Core's audit records name for a member installation.
-    static func principal(_ origin: InstallationID) -> Principal { .pairedDevice(DeviceID(origin.text)) }
+    /// The principal Core's audit records name for whoever made a change: a member installation by its origin, a
+    /// legacy device by the identifier v1 gave it.
+    static func principal(_ actor: LedgerActor) -> Principal {
+        switch actor {
+        case .member(let origin): .pairedDevice(DeviceID(origin.text))
+        case .legacyDevice(let device): .pairedDevice(DeviceID(device))
+        }
+    }
 
     // MARK: Tasks
 
@@ -292,7 +310,7 @@ public struct DomainProjection: CoreDomainEffects {
     /// A device's capture becomes Core's record once: an original never changes. Shared items also become the news
     /// item R1 makes for them; an idea capture's idea is the device's own `idea.create`.
     func capture(
-        _ key: EntityKey, _ state: EntityState, _ origin: InstallationID, _ records: any RecordWriting, _ now: Date
+        _ key: EntityKey, _ state: EntityState, _ principal: Principal, _ records: any RecordWriting, _ now: Date
     ) throws -> [DomainChange] {
         let id = CaptureID(key.id.rawValue)
         guard state.exists, try records.get(Capture.self, id: id) == nil else { return [] }
@@ -302,7 +320,7 @@ public struct DomainProjection: CoreDomainEffects {
         else { return [] }
         var capture = Capture(
             id: id, kind: kind, text: fields.text("text", keeping: nil), url: fields.text("url", keeping: nil),
-            channel: channel, principal: Self.principal(origin), requestID: nil, now: now)
+            channel: channel, principal: principal, requestID: nil, now: now)
         if let captured = fields.value("captured_ms", keeping: nil), case .integer(let milliseconds) = captured {
             capture.capturedAt = WireValues.date(milliseconds)
         }
