@@ -218,6 +218,19 @@ deliver and verify them.
   - Agenda answers show calendar events and event proposals, so they are never stored: a retry renders what Core
     holds then, and a deleted record is not shown again.
   - A v1 app cannot see a dispute between the owner's devices, so it cannot settle one (`426`).
+- **Legacy jobs (M3f3b).**
+  - A paired device's brief regeneration and page retrieval run at Core only through the converter, with admission,
+    R1's principal rule and R1's checks. Neither writes anything that replicates.
+  - A captured link is read only for the owner's own captures, once, under the claim that the owner's reads share,
+    by the host's reader for connectors. Nothing from the page is kept when it could not be read.
+  - Core never asks a site twice for one request. An attempt is recorded before the site is asked, and an attempt
+    that may have asked it and was never answered is answered `409` without asking again. Only a new request, under
+    a new request ID, reads again.
+  - The recorded answers keep no page text, title or address: a regeneration's holds the brief's identifier, a
+    retrieval's the characters kept, whether the text was cut, and a failure's class and summary. The summary is the
+    text R1 answers the device with: its transport detail is scrubbed of secrets, as R1's is, and may name the site.
+    A retry renders what Core holds then, so a deleted brief, capture or item is not shown again.
+  - Audit records name the capture and its item, never the address or the page's content.
 - **Harness.**
   - `lisa-verify` uses synthetic data only, and in fixture mode it opens no network connection.
   - It refuses protected, unknown and changed targets, records every action's intent before acting, and never
