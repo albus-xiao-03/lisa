@@ -231,6 +231,20 @@ deliver and verify them.
     text R1 answers the device with: its transport detail is scrubbed of secrets, as R1's is, and may name the site.
     A retry renders what Core holds then, so a deleted brief, capture or item is not shown again.
   - Audit records name the capture and its item, never the address or the page's content.
+- **Legacy devices on v1 (M3f4).**
+  - In Core mode the device listener serves v1 to apps paired by R1's pairing. Every change such an app makes reaches
+    Core's records only through the converter, with admission: while admission is closed, a change and a pairing are
+    refused (`503`) before anything is written, and a pairing before its code is checked.
+  - A legacy device is not a member. Pairing gives it R1's credential only: no roster entry, transport leaf, member
+    credential or capability. v1 takes no member credential and grants nothing for a client certificate, and `/v2`
+    takes no v1 credential.
+  - Of the devices' registrations, each device changes only its own: its push token, its notification status and
+    preferences, and its removal. Removing another device stays the owner's (`403`). A removal revokes the
+    registration and cancels its pending deliveries in one transaction, so nothing more is sent to it and its
+    credential stops at once.
+  - Only the app identifiers and environments that the host's configuration allows are registered, and a token only
+    for the paired app's own identifier. Refusals come from fixed templates and never repeat the identifier or
+    category the app sent.
 - **Harness.**
   - `lisa-verify` uses synthetic data only, and in fixture mode it opens no network connection.
   - It refuses protected, unknown and changed targets, records every action's intent before acting, and never
