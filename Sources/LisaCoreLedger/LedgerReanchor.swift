@@ -414,6 +414,29 @@ extension CoreLedger {
         ).first?[0].blob
     }
 
+    /// The proof of Core's newest re-anchor, as the recovery route serves it to a device: the exact bytes every
+    /// `lisa-reanchor:2:` text names by its length and SHA-256 (``reanchorProof()``). The connection's TLS client leaf
+    /// `spkiDigest` must be one that Core's current roster binds, unexpired, to the active installation `request`
+    /// names, as for a recovery challenge. The leaf is judged first, so that a caller it does not authenticate learns
+    /// nothing of Core's state. Nothing is written.
+    ///
+    /// - Throws: ``CoreLedgerError/unauthenticated(_:)`` or ``CoreLedgerError/revoked`` when the leaf does not
+    ///   authenticate an active installation; ``CoreLedgerError/recoveryHeld`` while a restore or a re-anchor run holds
+    ///   the ledger, since a run's proof exists only once its release confirms it; and
+    ///   ``CoreLedgerError/invalidRequest(_:)`` when Core was never re-anchored.
+    public func servedReanchorProof(
+        _ request: ReanchorProofRequest, transportLeaf spkiDigest: Data, nowMilliseconds now: Int64
+    ) throws -> Data {
+        try storage.ledgerRead { session, _ -> Data in
+            _ = try recoveryMember(session, request.installation, transportLeaf: spkiDigest, nowMilliseconds: now)
+            try requireNotHeld(session)
+            guard let proof = try Self.newestReanchorProof(session) else {
+                throw CoreLedgerError.invalidRequest("Core was never re-anchored: there is no proof to serve")
+            }
+            return proof
+        }
+    }
+
     /// The `lisa-reanchor:2:` text for `device`, an active member of Core's current roster, naming the proof of the
     /// newest confirmed re-anchor (R2 plan §6). The owner gives each device its own text, out of band; a text grants
     /// nothing at Core, where the device still needs the owner's reauthorization and a new credential.
