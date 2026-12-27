@@ -30,6 +30,24 @@ public struct MergeOperation: Hashable, Sendable {
         observed = Dictionary(uniqueKeysWithValues: body.observed.map { ($0.field, $0.versions) })
     }
 
+    /// Reads a legacy child with the resolution its decision binds (R2 plan §5.2): the effective operation, which
+    /// carries the child's identity and digest, the child's payload with the resolution's added, and the versions the
+    /// resolution observed.
+    ///
+    /// - Throws: a ``ProtocolError`` when the child and the resolution do not make a valid payload of the child's type
+    ///   under operation schema 1.
+    public init(legacyChild child: LegacyChildBody, resolution: LegacyResolution) throws {
+        guard case .object(let fields) = try child.effectivePayload(with: resolution) else {
+            throw ProtocolError(.wrongType, at: "legacy_child.payload", "expected an object")
+        }
+        id = child.operationID
+        digest = child.digest
+        type = child.type
+        entity = child.entityID
+        payload = fields
+        observed = Dictionary(uniqueKeysWithValues: resolution.observed.map { ($0.field, $0.versions) })
+    }
+
     /// The versions this operation observed for `field`.
     func observedVersions(of field: String) -> [OperationID] { observed[field] ?? [] }
 
