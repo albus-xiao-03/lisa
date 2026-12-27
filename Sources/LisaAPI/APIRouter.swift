@@ -119,8 +119,13 @@ public final class APIRouter: Sendable {
         let fingerprint = Self.fingerprint(request)
         switch try application.lookupRequest(scopedKey: scopedKey, fingerprint: fingerprint) {
         case .replay(let statusCode, let body):
+            // In Core mode an answer that shows an item Core holds as deleted is not replayed (R2-DEC-45).
+            let deleted =
+                try legacy.map { try OwnerReplays.showsDeletedItem(status: statusCode, body: body, ledger: $0.ledger) }
+                ?? false
             var replayed = APIResponse(
-                status: statusCode, headers: Self.headers(contentType: "application/json"), body: body)
+                status: deleted ? OwnerReplays.deletedStatus : statusCode,
+                headers: Self.headers(contentType: "application/json"), body: deleted ? OwnerReplays.deletedBody : body)
             replayed.headers["Lisa-Replayed"] = "true"
             return replayed
         case .mismatch:
