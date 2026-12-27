@@ -19,7 +19,7 @@ public struct Migration: Hashable, Sendable {
 public enum Migrations {
     public static let all: [Migration] = [
         version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
-        version11, version12, version13, version14, version15, version16,
+        version11, version12, version13, version14, version15, version16, version17,
     ]
 
     /// The newest schema version this build understands.
@@ -753,5 +753,47 @@ public enum Migrations {
                 CHECK ((proof IS NULL) = (confirmed_ms IS NULL))
             ) STRICT
             """
+        ])
+
+    /// Core's converter of frozen v1 requests (R2 plan §5.2): one row per request, its parent, keyed by the digest of
+    /// its dataset, caller scope and request ID. The row keeps the request's frozen fingerprint and route, how many
+    /// of its children are decided and the last of them, which the next one names, and once answered the v1 status
+    /// and body. The children themselves are rows of `ledger_operations` under the dataset's derived legacy origin.
+    /// The items a stored answer shows are listed, so that a committed deletion clears the answers that show the
+    /// item; the status stays, so a retry is still answered without converting the request again.
+    static let version17 = Migration(
+        version: 17, summary: "R2 legacy v1 conversion",
+        statements: [
+            """
+            CREATE TABLE ledger_legacy_parents (
+                parent BLOB PRIMARY KEY CHECK (length(parent) = 32),
+                scope TEXT NOT NULL,
+                request_id TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                route TEXT NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('converting', 'converted', 'answered')),
+                children INTEGER NOT NULL CHECK (children >= 0),
+                last_operation BLOB CHECK (last_operation IS NULL OR length(last_operation) = 16),
+                last_digest BLOB CHECK (last_digest IS NULL OR length(last_digest) = 32),
+                status INTEGER CHECK (status IS NULL OR status BETWEEN 100 AND 599),
+                response BLOB,
+                created_ms INTEGER NOT NULL,
+                updated_ms INTEGER NOT NULL,
+                UNIQUE (scope, request_id),
+                CHECK ((children = 0) = (last_operation IS NULL)),
+                CHECK ((last_operation IS NULL) = (last_digest IS NULL)),
+                CHECK ((state = 'answered') = (status IS NOT NULL)),
+                CHECK (response IS NULL OR status IS NOT NULL)
+            ) STRICT
+            """,
+            """
+            CREATE TABLE ledger_legacy_replies (
+                parent BLOB NOT NULL REFERENCES ledger_legacy_parents (parent),
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                PRIMARY KEY (parent, entity_type, entity_id)
+            ) STRICT
+            """,
+            "CREATE INDEX ledger_legacy_replies_entity ON ledger_legacy_replies (entity_type, entity_id)",
         ])
 }
