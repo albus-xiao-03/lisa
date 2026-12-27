@@ -3,7 +3,10 @@
 // restore holds Core or was released; it reports its evidence once per run, the exact report stored before it is sent
 // and only ever sent again byte for byte; once Core is released, it verifies Core's trust through its engine before
 // anything else, and only then registers a new credential, stored before the request is sent and kept for every
-// request of the run, and switches to it after Core confirms. The platform supplies the protected store, the
+// request of the run, and switches to it after Core confirms. After Core's signing key was lost and a re-anchor run
+// replaced it (R2 plan §6, R2-DEC-36, R2-DEC-37), the owner gives the device a `lisa-reanchor:2:` text: once the run is
+// released, the pass fetches the proof the text names and installs it through the engine, which verifies it against
+// the trust the device holds, before it offers Core's current trust. The platform supplies the protected store, the
 // transport, the engine and the signing key. Nothing here logs, and the new credential never leaves the device: Core
 // receives its SHA-256 verifier.
 
@@ -52,10 +55,15 @@ public struct RecoveryPass: Hashable, Sendable {
     /// the pass installed it or the engine held it already. The caller persists it, as it persists every update the
     /// engine installs, and gives it as `lastTrust` from then on. Nil when the pass did not reach Core's trust.
     public let trust: Data?
+    /// The exact proof of Core's re-anchor that the pass installed through the owner's text, or nil. The caller keeps
+    /// it with the text: a trust that a re-anchor installed is verified from the text and this proof, never from the
+    /// key that the device's enrollment named.
+    public let reanchorProof: Data?
 
-    public init(_ progress: RecoveryProgress, trust: Data? = nil) {
+    public init(_ progress: RecoveryProgress, trust: Data? = nil, reanchorProof: Data? = nil) {
         self.progress = progress
         self.trust = trust
+        self.reanchorProof = reanchorProof
     }
 }
 
@@ -87,9 +95,9 @@ public enum DeviceRecoveryError: Error, Hashable, Sendable, CustomStringConverti
     }
 }
 
-/// One device's recovery after restores of Core, over its protected store. Calls take turns; a call made while another
-/// runs is refused with ``DeviceRecoveryError/busy``. Every step that must survive a crash is stored before the step
-/// that depends on it, so a new instance over the same store continues where the last one stopped.
+/// One device's recovery after restores and re-anchors of Core, over its protected store. Calls take turns; a call made
+/// while another runs is refused with ``DeviceRecoveryError/busy``. Every step that must survive a crash is stored
+/// before the step that depends on it, so a new instance over the same store continues where the last one stopped.
 public actor DeviceRecovery {
     let vault: any RecoveryVault
     let clock: any WallClock
@@ -119,7 +127,8 @@ public actor DeviceRecovery {
     // MARK: Recovering
 
     /// One pass of the recovery: asks Core where its recovery stands, reports this device's evidence once per run,
-    /// and once Core is released, verifies Core's trust and replaces the credential a restore retired.
+    /// and once Core is released, re-anchors the engine's trust with the owner's text when one is given, verifies
+    /// Core's trust and replaces the credential a restore or a re-anchor run retired.
     ///
     /// - Parameters:
     ///   - engine: This membership's engine. Core's trust after the release is offered to it and installed only if it
@@ -129,8 +138,14 @@ public actor DeviceRecovery {
     ///     report carries it.
     ///   - transport: A transport to Core's origin that presents this device's client certificate and accepts only a
     ///     server key the roster pins: the transport of the device's `HTTPCoreLink`.
+    ///   - reanchor: The owner's `lisa-reanchor:2:` text for this device, as the platform read it, once Core's signing
+    ///     key was lost and a re-anchor run replaced it (R2 plan §6). It must name this membership's dataset and
+    ///     device. Once the run is released, after the evidence, the pass fetches the proof the text names unless the
+    ///     engine trusts the text's key already, and the engine installs it only if it verifies against the trust the
+    ///     engine holds; Core's current trust is offered after that. A refused proof installs nothing.
     public func recover(
-        engine: SyncEngine, signer: any P256SigningKeyHandle, lastTrust: Data, transport: any APITransport
+        engine: SyncEngine, signer: any P256SigningKeyHandle, lastTrust: Data, transport: any APITransport,
+        reanchor: ReanchorStatement? = nil
     ) async throws -> RecoveryPass {
         guard !running else { throw DeviceRecoveryError.busy }
         running = true
@@ -138,6 +153,9 @@ public actor DeviceRecovery {
         guard let membership = try membership() else { throw DeviceRecoveryError.notEnrolled }
         guard engine.store.dataset == membership.dataset, engine.store.installation == membership.installation else {
             throw DeviceRecoveryError.mismatch("the engine is another installation's")
+        }
+        if let reanchor, reanchor.dataset != membership.dataset || reanchor.device != membership.device {
+            throw DeviceRecoveryError.mismatch("the re-anchor text is for another dataset or device")
         }
         let stored = try record()
         if let stored, stored.dataset != membership.dataset || stored.installation != membership.installation {
@@ -178,11 +196,20 @@ public actor DeviceRecovery {
         guard let offered = challenge.trust else {
             throw DeviceRecoveryError.invalidAnswer("a released run's challenge carries Core's trust")
         }
+        var proof: Data?
+        if let reanchor {
+            switch try await reanchorTrust(reanchor, membership, engine: engine, link: link, run: challenge.run) {
+            case .stopped(let stop): return RecoveryPass(stop)
+            case .installed(let bytes): proof = bytes
+            case .trusted: break
+            }
+        }
         let trust = try await install(offered, epoch: challenge.epoch, engine: engine)
         guard try await isActive(engine: engine, installation: membership.installation, signer: signer) else {
-            return RecoveryPass(.revoked, trust: trust)
+            return RecoveryPass(.revoked, trust: trust, reanchorProof: proof)
         }
-        return RecoveryPass(try await replace(&current, membership, signer: signer, link: link), trust: trust)
+        return RecoveryPass(
+            try await replace(&current, membership, signer: signer, link: link), trust: trust, reanchorProof: proof)
     }
 
     // MARK: Steps
@@ -300,6 +327,38 @@ public actor DeviceRecovery {
             update.roster.body.digest == held.digest
         else { throw DeviceRecoveryError.mismatch("the last trust is not the trust the engine acts under") }
         return update
+    }
+
+    /// What the re-anchor step of a pass did.
+    enum ReanchorStep {
+        /// The engine trusted the text's key already: nothing was fetched.
+        case trusted
+        /// The engine verified and installed the proof, whose exact bytes these are.
+        case installed(Data)
+        /// The proof could not be fetched, and the pass stops here with nothing installed.
+        case stopped(RecoveryProgress)
+    }
+
+    /// Re-anchors the engine's trust with the owner's text `statement`: unless the engine trusts the text's key
+    /// already, fetches the proof of Core's newest re-anchor, which the engine installs only if it is the proof the
+    /// text names and verifies against the trust the engine holds (`SyncEngine.reanchorTrust`).
+    func reanchorTrust(
+        _ statement: ReanchorStatement, _ membership: EnrolledMembership, engine: SyncEngine, link: HTTPRecoveryLink,
+        run: SyncID<RestoreKind>
+    ) async throws -> ReanchorStep {
+        if await engine.trust.core.signingKeys.contains(where: { $0.key == statement.coreKey }) { return .trusted }
+        let proof: Data
+        do {
+            proof = try await link.reanchorProof(installation: membership.installation)
+        } catch {
+            return .stopped(try progress(after: error, run: run))
+        }
+        do {
+            _ = try await engine.reanchorTrust(statement, proof: proof)
+        } catch SyncEngineError.verificationFailed(let reason) {
+            throw DeviceRecoveryError.untrusted(reason)
+        }
+        return .installed(proof)
     }
 
     /// Offers Core's trust after the release to the engine, which installs it only if it verifies against the trust
