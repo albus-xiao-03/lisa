@@ -139,6 +139,7 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
   - v1 answers only `GET /v1/health`. Every other v1 request answers `503` `unavailable` with v1's error body and `Lisa-API-Version`, naming the hold. This holds in process and on the owner listener. There the answer comes after the check that the caller is on this machine and before the credential is checked.
   - Core's administration answers its reads, and `GET /admin/core/status` carries `recovery` (absent when nothing holds Core). A revocation or a delegation answers `409`, naming the hold, and an invitation answers `409` because admission is closed.
   - A host stays so until it stops, even once a review releases the hold.
+  - A re-anchor run (`lisa core reanchor`, once Core's signing key is lost) holds Core in the same way, with the same answers, which word the hold as a restore's. In `GET /admin/core/status`, `recovery.reanchorRun` is `true` for a run and `false` for a restore; an earlier host's answer omits it.
 - **Follow-up work.**
   - When a device's change is decided, Core's agenda follows it as R1 follows its own changes: notifications, reminders and the plan.
   - `lisa serve` applies this work right after the submission. `lisa run-once` and the Mac app's embedded host apply it in each runtime cycle.
