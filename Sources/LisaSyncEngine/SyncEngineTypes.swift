@@ -78,12 +78,19 @@ public struct SyncEngineLimits: Hashable, Sendable {
     public var maximumGapBackoffMilliseconds: Int64
     /// Received operations stored between yields while taking an offer.
     public var intakeYieldInterval: Int
+    /// Raw cleanup passes after committed deletions per reconciliation; the engine yields between passes.
+    public var cleanupPasses: Int
+    /// Envelopes retired, and bases removed, per cleanup pass.
+    public var cleanupBatch: Int
+    /// How long the truncating checkpoint after a deletion waits for readers before it is left due.
+    public var checkpointWaitMilliseconds: Int
 
     public init(
         settlePasses: Int = 64, catchUpPages: Int = 256, batchRecords: Int = 100, submissionRounds: Int = 16,
         preparationAttempts: Int = 8, dispositionLookups: Int = 16, relay: Bool = true,
         gapBackoffMilliseconds: Int64 = 30_000, maximumGapBackoffMilliseconds: Int64 = 3_600_000,
-        intakeYieldInterval: Int = 16
+        intakeYieldInterval: Int = 16, cleanupPasses: Int = 4, cleanupBatch: Int = 256,
+        checkpointWaitMilliseconds: Int = 100
     ) {
         self.settlePasses = settlePasses
         self.catchUpPages = catchUpPages
@@ -95,6 +102,9 @@ public struct SyncEngineLimits: Hashable, Sendable {
         self.gapBackoffMilliseconds = gapBackoffMilliseconds
         self.maximumGapBackoffMilliseconds = maximumGapBackoffMilliseconds
         self.intakeYieldInterval = intakeYieldInterval
+        self.cleanupPasses = cleanupPasses
+        self.cleanupBatch = cleanupBatch
+        self.checkpointWaitMilliseconds = checkpointWaitMilliseconds
     }
 }
 
@@ -158,6 +168,12 @@ public struct ReconcileReport: Hashable, Sendable {
     public internal(set) var dispositions = 0
     /// Held deletes whose outcome stays unknown, marked for review.
     public internal(set) var holdsNeedingReview = 0
+    /// Envelopes of work on deleted items that raw cleanup retired (R2-DEC-45).
+    public internal(set) var retired = 0
+    /// Of those, the owner's edits the deletion left without effect, kept apart as recoverable.
+    public internal(set) var recoverable = 0
+    /// Readers kept the truncating checkpoint due after a deletion from completing; a later call tries again.
+    public internal(set) var checkpointBlocked = false
     /// Bounded work remains; call again.
     public internal(set) var remainingWork = false
 
