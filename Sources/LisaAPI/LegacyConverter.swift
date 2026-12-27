@@ -8,10 +8,12 @@
 // and writes what schema 1 cannot carry, or stops the request with a definite answer before deciding anything. A child
 // Core refuses ends the transaction; the request is then converted again with the steps before it, which take the same
 // identities and bytes, and the refusal's answer is recorded with them. After a conversion Core's follow-up work runs,
-// then v1's answer is rendered from Core's records and recorded with the items it shows (a second transaction).
+// then v1's answer is rendered from Core's records and recorded with the items it shows (a second transaction). A
+// brief's regeneration and a captured page's retrieval are Core's guarded jobs (LegacyJobs.swift).
 
 import Foundation
 import LisaAPIContract
+import LisaApplication
 import LisaCoreLedger
 import LisaDomain
 import LisaLogging
@@ -29,23 +31,27 @@ public final class LegacyConverter: Sendable {
     let clock: any WallClock
     let logger: Logger
     let configured: OwnerSettings
+    let pages: CapturedPageService?
     let followUps: @Sendable () async -> Void
 
     /// - Parameters:
     ///   - store: Core's records, read to render answers again.
     ///   - configured: the host's configured owner settings; Core's effective settings overlay its preferences on
     ///     them, as R1's did.
+    ///   - pages: the host's reader of captured links, which the owner's reads share; without it a captured page's
+    ///     retrieval is `503`, as R1 answers on a host that cannot read links.
     ///   - followUps: applies Core's pending follow-up work (replanning, reminders); v1 answers with the record as
     ///     stored after it, so it runs before an answer is rendered.
     public init(
         ledger: CoreLedger, store: any RecordStore, clock: any WallClock, logger: Logger, configured: OwnerSettings,
-        followUps: @escaping @Sendable () async -> Void
+        pages: CapturedPageService? = nil, followUps: @escaping @Sendable () async -> Void
     ) {
         self.ledger = ledger
         self.store = store
         self.clock = clock
         self.logger = logger
         self.configured = configured
+        self.pages = pages
         self.followUps = followUps
     }
 
@@ -67,10 +73,24 @@ public final class LegacyConverter: Sendable {
                         // An earlier attempt converted it and stopped before its answer: answer it, without converting.
                         return try await answer(request, replayed: true)
                     case .converting:
-                        throw LegacyConverterError.incomplete
+                        // Only a retrieval leaves its attempt recorded while it reads the page.
+                        guard case .retrieval = request.family else { throw LegacyConverterError.incomplete }
+                        if let response = try uncertain(request) { return response }
+                        continue
                     }
                 }
-                switch try convert(request) {
+                if case .retrieval(let id) = request.family {
+                    if let response = try await retrieve(request, capture: id) { return response }
+                    continue
+                }
+                let outcome: Outcome
+                do {
+                    outcome = try convert(request)
+                } catch let failure as LegacyBriefFailure {
+                    recordFailure(failure)
+                    throw failure.error
+                }
+                switch outcome {
                 case .answered(let answer): return Self.response(answer, replayed: false)
                 case .converted: return try await answer(request, replayed: false)
                 case .recorded: continue
@@ -170,7 +190,7 @@ public final class LegacyConverter: Sendable {
             return Self.response(LegacyAnswer(status: status, body: body), replayed: true)
         }
         let answer = try store.read { records in
-            try request.family.replay(status: status, records, request: request, parent: parent.digest)
+            try request.family.replay(status: status, body: body, records, request: request, parent: parent.digest)
         }
         return Self.response(answer, replayed: true)
     }
@@ -213,9 +233,12 @@ struct LegacyAnswer: Sendable {
     var showing: [EntityKey] = []
     /// Whether the body is recorded for replay; a preferences answer is rendered again instead.
     var keepsBody = true
+    /// What is recorded in place of the body, when that differs: a captured page retrieval's outcome, without the
+    /// item's content.
+    var recorded: Data?
 
     /// The body to record.
-    var stored: Data { keepsBody ? body : Data() }
+    var stored: Data { recorded ?? (keepsBody ? body : Data()) }
 
     /// A v1 error. Its text comes from a template: it never echoes what the caller sent.
     static func error(_ body: APIErrorBody) -> LegacyAnswer {
