@@ -113,6 +113,8 @@ public struct CoreUnheldFact: Hashable, Sendable {
         case .fence(let restore, let copy, let position):
             "the fence of copy \(copy.text) for restore \(restore.text) at position \(position)"
         case .restore(let restore, _, _, _, _): "restore \(restore.text)"
+        case .reanchor(_, let lost, let key, let position):
+            "the re-anchor of Core signing key \(lost.hex) to \(KeyID(key).hex) from position \(position)"
         case .start, .writer, .submission: event.kind
         }
     }
@@ -128,6 +130,7 @@ public struct CoreUnheldFact: Hashable, Sendable {
         case "deletion": "deletions"
         case "fence": "fences"
         case "restore": "restores"
+        case "reanchor": "re-anchors"
         default: "\(kind) events"
         }
     }
@@ -157,7 +160,11 @@ public struct CoreRestoreWitness: Hashable, Sendable {
     public var witnessedDeliveries: Set<String> { Set(submissions.map(\.delivery.rawValue)) }
 
     /// What the unheld facts keep from a release: one reason for each kind of fact, in the journal's order.
-    public var outstanding: [String] {
+    public var outstanding: [String] { unheldReasons(after: "the backup's cut") }
+
+    /// What the unheld facts keep from a release, saying what the journal's entries came `after`: the backup's cut for
+    /// a restore, the ledger's last entry for a re-anchor run (LedgerReanchor.swift).
+    func unheldReasons(after cut: String) -> [String] {
         var kinds = [String]()
         var facts = [String: [CoreUnheldFact]]()
         for fact in unheld {
@@ -168,10 +175,10 @@ public struct CoreRestoreWitness: Hashable, Sendable {
             guard let all = facts[kind], let first = all.first else { return nil }
             if all.count == 1 {
                 return "the history does not hold \(first.description), which the evidence journal witnessed in entry "
-                    + "\(first.sequence) after the backup's cut"
+                    + "\(first.sequence) after \(cut)"
             }
             return "the history does not hold \(all.count) \(CoreUnheldFact.plural(kind)) that the evidence journal "
-                + "witnessed after the backup's cut, the first \(first.description) in entry \(first.sequence)"
+                + "witnessed after \(cut), the first \(first.description) in entry \(first.sequence)"
         }
     }
 }
@@ -278,13 +285,17 @@ extension CoreLedger {
     /// journal record is the backup's prefix the reading names. The record stays as it is while a restore holds the
     /// ledger: the last release adopts the journal the restore read (``adoptWitnessedJournal(_:nowMilliseconds:)``)
     /// or, when the owner restored without reading it, begins a new one in its place
-    /// (``replaceUnwitnessedJournal(_:nowMilliseconds:)``).
+    /// (``replaceUnwitnessedJournal(_:nowMilliseconds:)``). A re-anchor run's reading names the ledger's own record
+    /// as its prefix (``readReanchorWitness(storage:journal:nowMilliseconds:)``), which must not have moved since.
     func recordWitness(
-        _ session: SQLiteSession, restore: RestoreID, reading: CoreRestoreWitnessReading, nowMilliseconds now: Int64
+        _ session: SQLiteSession, restore: RestoreID, reading: CoreRestoreWitnessReading, reanchor: Bool = false,
+        nowMilliseconds now: Int64
     ) throws {
         let record = try journalRecord(session)
         let mismatch = CoreLedgerError.invalidRequest(
-            "the database's record of its evidence journal is not the prefix the backup's manifest names")
+            reanchor
+                ? "the ledger's record of its evidence journal changed after the witness was read: read it again"
+                : "the database's record of its evidence journal is not the prefix the backup's manifest names")
         if let prefix = reading.prefix {
             guard reading.mode != .noJournal, let record, record.journal == prefix.journal,
                 record.sequence == prefix.sequence, record.digest == prefix.digest
@@ -466,6 +477,12 @@ extension CoreLedger {
                     .blob(restore.bytes), .blob(copy.bytes), .integer(position), .blob(restore.bytes),
                     .blob(copy.bytes), .integer(position),
                 ])
+        case .reanchor(let run, let lost, let key, let position):
+            return try exists(
+                """
+                SELECT 1 FROM ledger_reanchors
+                WHERE restore_id = ? AND lost_key_id = ? AND new_key = ? AND effective_position = ?
+                """, [.blob(run.bytes), .text(lost.hex), .blob(key.spkiDER), .integer(position)])
         case .restore(let restore, let manifest, let sourceEpoch, let sourcePosition, let reserved):
             return try exists(
                 """
