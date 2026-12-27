@@ -191,6 +191,19 @@ public final class DeviceService: DeviceTokenFeedback {
     public func registerPushToken(
         deviceID: DeviceID, token: String, environment: APNsEnvironment, topic: String, policy: PushRegistrationPolicy
     ) throws -> DeviceRegistration {
+        let cleaned = try Self.pushToken(token, environment: environment, topic: topic, policy: policy)
+        let now = clock.now()
+        return try store.write { tx in
+            try Self.registerPushToken(
+                deviceID: deviceID, token: cleaned, environment: environment, topic: topic, now: now, in: tx)
+        }
+    }
+
+    /// The checks of a push registration before any record is read: the token's form, then the topic and the
+    /// environment `policy` allows. Returns the token as it is stored.
+    package static func pushToken(
+        _ token: String, environment: APNsEnvironment, topic: String, policy: PushRegistrationPolicy
+    ) throws -> String {
         // ASCII hexadecimal bytes; Apple says not to assume a token length, so only an upper bound applies.
         let cleaned = token.lowercased().filter { !$0.isWhitespace }
         guard !cleaned.isEmpty, cleaned.count <= 1_024, cleaned.count % 2 == 0,
@@ -202,28 +215,33 @@ public final class DeviceService: DeviceTokenFeedback {
         guard policy.allowedEnvironments.contains(environment) else {
             throw DeviceError.environmentNotAllowed(environment.rawValue)
         }
-        let now = clock.now()
-        return try store.write { tx in
-            var device = try tx.require(DeviceRegistration.self, id: deviceID)
-            guard device.state == .active else { throw DeviceError.revoked }
-            guard device.appBundleID == topic else { throw DeviceError.topicNotForApp(topic) }
-            if device.pushToken?.token.revealed == cleaned, device.pushToken?.state == .active { return device }
-            if var previous = device.pushToken {
-                previous.state = .replaced
-                previous.stateChangedAt = now
-                device.tokenHistory = Array(([previous] + device.tokenHistory).prefix(5))
-            }
-            device.pushToken = PushTokenRecord(
-                token: cleaned, environment: environment, topic: topic, registeredAt: now)
-            device.environment = environment
-            device.updatedAt = now
-            let saved = try tx.update(device)
-            try tx.insert(
-                AuditEvent(
-                    action: "device.push-token-registered", actor: .pairedDevice(deviceID), at: now,
-                    affected: [deviceID.rawValue], outcome: .succeeded, detail: "environment=\(environment.rawValue)"))
-            return saved
+        return cleaned
+    }
+
+    /// Binds a token that `pushToken` returned to the registration, in the caller's transaction. Lisa Core's converter
+    /// registers a paired v1 device's token with it.
+    package static func registerPushToken(
+        deviceID: DeviceID, token cleaned: String, environment: APNsEnvironment, topic: String, now: Date,
+        in tx: any RecordWriting
+    ) throws -> DeviceRegistration {
+        var device = try tx.require(DeviceRegistration.self, id: deviceID)
+        guard device.state == .active else { throw DeviceError.revoked }
+        guard device.appBundleID == topic else { throw DeviceError.topicNotForApp(topic) }
+        if device.pushToken?.token.revealed == cleaned, device.pushToken?.state == .active { return device }
+        if var previous = device.pushToken {
+            previous.state = .replaced
+            previous.stateChangedAt = now
+            device.tokenHistory = Array(([previous] + device.tokenHistory).prefix(5))
         }
+        device.pushToken = PushTokenRecord(token: cleaned, environment: environment, topic: topic, registeredAt: now)
+        device.environment = environment
+        device.updatedAt = now
+        let saved = try tx.update(device)
+        try tx.insert(
+            AuditEvent(
+                action: "device.push-token-registered", actor: .pairedDevice(deviceID), at: now,
+                affected: [deviceID.rawValue], outcome: .succeeded, detail: "environment=\(environment.rawValue)"))
+        return saved
     }
 
     /// Records the notification permission and settings a device reports.
@@ -232,23 +250,33 @@ public final class DeviceService: DeviceTokenFeedback {
     ) throws -> DeviceRegistration {
         let now = clock.now()
         return try store.write { tx in
-            var device = try tx.require(DeviceRegistration.self, id: deviceID)
-            guard device.state == .active else { throw DeviceError.revoked }
-            let changed = device.authorization != authorization
-            device.authorization = authorization
-            device.authorizationReportedAt = now
-            device.reportedSettings = settings.filter { $0.key.count <= 40 && $0.value.count <= 40 }
-            device.lastSeenAt = now
-            device.updatedAt = now
-            let saved = try tx.update(device)
-            if changed {
-                try tx.insert(
-                    AuditEvent(
-                        action: "device.notification-permission", actor: .pairedDevice(deviceID), at: now,
-                        affected: [deviceID.rawValue], outcome: .succeeded, detail: authorization.rawValue))
-            }
-            return saved
+            try Self.reportNotificationStatus(
+                deviceID: deviceID, authorization: authorization, settings: settings, now: now, in: tx)
         }
+    }
+
+    /// Records the permission and settings a device reports, in the caller's transaction. Lisa Core's converter
+    /// records a paired v1 device's report with it.
+    package static func reportNotificationStatus(
+        deviceID: DeviceID, authorization: NotificationAuthorization, settings: [String: String], now: Date,
+        in tx: any RecordWriting
+    ) throws -> DeviceRegistration {
+        var device = try tx.require(DeviceRegistration.self, id: deviceID)
+        guard device.state == .active else { throw DeviceError.revoked }
+        let changed = device.authorization != authorization
+        device.authorization = authorization
+        device.authorizationReportedAt = now
+        device.reportedSettings = settings.filter { $0.key.count <= 40 && $0.value.count <= 40 }
+        device.lastSeenAt = now
+        device.updatedAt = now
+        let saved = try tx.update(device)
+        if changed {
+            try tx.insert(
+                AuditEvent(
+                    action: "device.notification-permission", actor: .pairedDevice(deviceID), at: now,
+                    affected: [deviceID.rawValue], outcome: .succeeded, detail: authorization.rawValue))
+        }
+        return saved
     }
 
     /// Replaces a device's notification preferences, checking the revision the caller saw.
@@ -257,36 +285,52 @@ public final class DeviceService: DeviceTokenFeedback {
     ) throws -> DeviceRegistration {
         let now = clock.now()
         return try store.write { tx in
-            var device = try tx.require(DeviceRegistration.self, id: deviceID)
-            if let expectedRevision, expectedRevision != device.revision {
-                throw StoreError.conflict(
-                    collection: DeviceRegistration.collectionName, id: deviceID.rawValue, expected: expectedRevision,
-                    actual: device.revision)
-            }
-            device.preferences = preferences
-            device.updatedAt = now
-            return try tx.update(device)
+            try Self.updatePreferences(
+                deviceID: deviceID, preferences: preferences, expectedRevision: expectedRevision, now: now, in: tx)
         }
+    }
+
+    /// Replaces a device's notification preferences in the caller's transaction, checking the revision the caller saw.
+    /// Lisa Core's converter changes a paired v1 device's preferences with it.
+    package static func updatePreferences(
+        deviceID: DeviceID, preferences: DeviceNotificationPreferences, expectedRevision: Revision?, now: Date,
+        in tx: any RecordWriting
+    ) throws -> DeviceRegistration {
+        var device = try tx.require(DeviceRegistration.self, id: deviceID)
+        if let expectedRevision, expectedRevision != device.revision {
+            throw StoreError.conflict(
+                collection: DeviceRegistration.collectionName, id: deviceID.rawValue, expected: expectedRevision,
+                actual: device.revision)
+        }
+        device.preferences = preferences
+        device.updatedAt = now
+        return try tx.update(device)
     }
 
     /// Revokes a device: its credential stops working and its token is removed. Pending deliveries are cancelled by
     /// the application facade.
     public func revoke(deviceID: DeviceID, by principal: Principal) throws -> DeviceRegistration {
         let now = clock.now()
-        return try store.write { tx in
-            var device = try tx.require(DeviceRegistration.self, id: deviceID)
-            device.state = .revoked
-            device.revokedAt = now
-            device.pushToken = nil
-            device.credentialVerifier = "revoked:\(device.id.rawValue):\(now.millisecondsSince1970)"
-            device.updatedAt = now
-            let saved = try tx.update(device)
-            try tx.insert(
-                AuditEvent(
-                    action: "device.revoked", actor: principal, at: now, affected: [deviceID.rawValue],
-                    outcome: .succeeded, detail: ""))
-            return saved
-        }
+        return try store.write { tx in try Self.revoke(deviceID: deviceID, by: principal, now: now, in: tx) }
+    }
+
+    /// Revokes a device in the caller's transaction. Lisa Core's converter removes a paired v1 device at its own
+    /// request with it.
+    package static func revoke(deviceID: DeviceID, by principal: Principal, now: Date, in tx: any RecordWriting) throws
+        -> DeviceRegistration
+    {
+        var device = try tx.require(DeviceRegistration.self, id: deviceID)
+        device.state = .revoked
+        device.revokedAt = now
+        device.pushToken = nil
+        device.credentialVerifier = "revoked:\(device.id.rawValue):\(now.millisecondsSince1970)"
+        device.updatedAt = now
+        let saved = try tx.update(device)
+        try tx.insert(
+            AuditEvent(
+                action: "device.revoked", actor: principal, at: now, affected: [deviceID.rawValue],
+                outcome: .succeeded, detail: ""))
+        return saved
     }
 
     /// Applies provider feedback about a token. An "unregistered" report counts only when the provider's timestamp is
