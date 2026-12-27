@@ -55,15 +55,24 @@ public struct APIErrorBody: Codable, Hashable, Sendable, Error {
     public var retryAfterSeconds: Int?
     /// The entity's current revision when a revision check failed.
     public var currentRevision: Int64?
+    /// An optional machine reason that refines `code` (R2): `upgrade_required` when Lisa Core refuses a change this
+    /// client's version cannot make safely. It is omitted when absent, so every client decodes every body.
+    public var lisaCode: String?
 
     public init(
         code: APIErrorCode, message: String, field: String? = nil, retryAfterSeconds: Int? = nil,
-        currentRevision: Int64? = nil
+        currentRevision: Int64? = nil, lisaCode: String? = nil
     ) {
         self.code = code
         self.message = message
         self.field = field
         self.retryAfterSeconds = retryAfterSeconds
         self.currentRevision = currentRevision
+        self.lisaCode = lisaCode
     }
+}
+
+extension APIErrorBody {
+    /// The machine reason of a change Lisa Core refuses from this client's version (`426`).
+    public static let upgradeRequired = "upgrade_required"
 }
