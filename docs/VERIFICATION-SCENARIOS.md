@@ -208,23 +208,23 @@ Rows are added as scenarios are implemented and run. A dash (—) means no run i
 
 | Scenario | Stage (plan §§9–10) | Executor | Status | Run records |
 |---|---|---|---|---|
-| S-01–03 frozen typed client, queue file and CLI against every §5 route | M3/M9 | Agent (Linux) with M0-08/10/11 inputs | — | — |
-| S-04/05 enrollment preflight, retry and cancellation | M1/M3, X2, X4 | Agent, then owner | M1 contract portion PASS (fixture-pass, agent, Linux). M3, X2 and X4 open | §6 M1-06: M1-CRYPTO, M1-OWNER-TEXT, M1-MESSAGES |
-| S-06–08 concurrent snapshots, cursor races, zone changes, 3 MiB note | M2/M3/M5 | Agent | M2 replica portion PASS (component, agent, Linux). A paged snapshot install interrupted by a relaunch or a process kill keeps the previous view and pending local work. It then resumes the same cut, or abandons a cut Core no longer serves and fetches again. The published view equals the ledger's cut, with the pending save kept over it. A batch that skips past the cursor and an older cut are refused. A peer delete during a snapshot swap stays held in both views. Open (M3/M5): the other S-06–08 cases (Core decisions during snapshots, a reviewed set and its operation in both orders across epochs, multi-day overlaps, zone changes crossing midnight, stale empty proofs, unseen edits, the 3 MiB note) and the stall measurements | §8 M2-06: M2-INSTALL; §8 M2-09: store InstallTests and CrashTests, engine ReconcileTests |
-| S-09/10 and N-A restore with witnesses, fencing and re-anchoring | M3/M4, M8, X7 | Agent, rootless environment, owner | Open. The trust and recovery-head contract vectors it relies on PASS (fixture-pass, agent, Linux); no restore has run | §6 M1-06: M1-TRUST, M1-MESSAGES |
-| S-11/12 claims at backup cut and handoff interruptions (KF-1/KF-2 observations) | M3/M8 | Agent | — | — |
+| S-01–03 frozen typed client, queue file and CLI against every §5 route | M3/M9 | Agent (Linux) with M0-08/10/11 inputs | M3 portion PASS (agent, Linux): R1's frozen typed client and its queue file against Core over loopback TLS, with conflicts, terminal failures and pending `401` and `503` (component); v1's route families through the converter, replay marked `Lisa-Replayed`, another body under a request ID answered `422`, a deleted item's recorded replies, titles in both directions and a change queued across a closed admission (fixture-pass in M3-LEGACY and M3-CLEANUP, and component). Not among M3's records: the command line against every route, 50 ordered changes and a crash between a partial receipt and its reply (R2-DEC-46). Open: reverse relay (M6) and the M9 portion with the M0 inputs | §9 M3-05 (M3-LEGACY, M3-CLEANUP), M3-10 (`legacy-ledger-tests-07/`, `legacy-routes-tests-06/`, `legacy-agenda-tests-05/`, `legacy-jobs-tests-02/`, `legacy-device-tests-01/`); R2-DEC-40 to R2-DEC-46 |
+| S-04/05 enrollment preflight, retry and cancellation | M1/M3, X2, X4 | Agent, then owner | M1 contract portion PASS (fixture-pass, agent, Linux). M3 portion PASS in pin mode (fixture-pass and component, agent, Linux): preflight refusals before any enrollment request or token byte, the pin policy, the identical retry after a lost committed reply with one membership, used and cancelled invitations refused at the challenge, the never-seen review, and the separate-consent variant through introductions (F-02). `ca` mode with a CA-issued pin waits for P-08 (§9 M3-18). X2 and X4 open | §6 M1-06: M1-CRYPTO, M1-OWNER-TEXT, M1-MESSAGES; §9 M3-05 (M3-PREFLIGHT, M3-ENROLL, M3-INTRODUCE), M3-10 (`enrollment-tests-08/`, `enrollment-routes-tests-02/`, `core-invitations-tests-09/`, `enrollment-client-tests-08/`, `introduction-tests-07/`, `introduction-routes-tests-03/`, `introduction-client-tests-06/`); R2-DEC-19 to R2-DEC-25 |
+| S-06–08 concurrent snapshots, cursor races, zone changes, 3 MiB note | M2/M3/M5 | Agent | M2 replica portion PASS (component, agent, Linux). A paged snapshot install interrupted by a relaunch or a process kill keeps the previous view and pending local work. It then resumes the same cut, or abandons a cut Core no longer serves and fetches again. The published view equals the ledger's cut, with the pending save kept over it. A batch that skips past the cursor and an older cut are refused. A peer delete during a snapshot swap stays held in both views. M3 portion PASS at Core (component, agent, Linux; temporary suites only): an expired cursor recovers from a snapshot of Core's ledger and keeps pending local work (L13). Not among M3's records, and open (R2-DEC-46): the other S-06–08 cases (Core decisions during snapshots, a reviewed set and its operation in both orders across epochs, multi-day overlaps, zone changes crossing midnight, stale empty proofs, unseen edits, the 3 MiB note) and the stall measurements | §8 M2-06: M2-INSTALL; §8 M2-09: store InstallTests and CrashTests, engine ReconcileTests; §9 M3-10: `ledger-engine-tests-03/`, `ledger-tests-06/`, `link-tests-10/` |
+| S-09/10 and N-A restore with witnesses, fencing and re-anchoring | M3/M4, M8, X7 | Agent, rootless environment, owner | M3 portable portion PASS (fixture-pass and component, agent, Linux): a restore held for review under a new epoch; the fenced original's tail imported, with a device's receipt beyond the cut holding the restore until the tail holds it; Core's journal, the fence before the tail and the refusal of a rewound copy (N-A); devices' recovery after the release; and re-anchoring after the loss of Core's signing key, with each device's own text and Core's proof, and another text, an altered one or none refused. Open: the container portion (M4), the repeat with device scheduling and a delegated firing (M8), and X7. The trust and recovery-head contract vectors PASS (M1) | §6 M1-06: M1-TRUST, M1-MESSAGES; §9 M3-05 (M3-BACKUP, M3-RESTORE, M3-JOURNAL, M3-REANCHOR), M3-10 (the backup, held, restore, review, recovery, journal, witness, device-recovery and re-anchor suites); R2-DEC-26 to R2-DEC-39 |
+| S-11/12 claims at backup cut and handoff interruptions (KF-1/KF-2 observations) | M3/M8 | Agent | M3: a restore settles R1's deliveries at the cut. The owner's settlement cancels or resumes the open ones, and a delivery the journal witnessed as submitted after the cut is settled as outcome unknown and never resent (component, agent, Linux; temporary suites); Core's calls across a restore (fixture-pass, M3-RESTORE). Open: the claims at a backup cut and every handoff interruption, which are §8's (M8; R2-DEC-12, R2-DEC-13, R2-DEC-46) | §9 M3-05 (M3-RESTORE), M3-10 (`restore-tests-06/`, `recovery-tests-10/`, `witness-tests-04/`); R2-DEC-29, R2-DEC-30, R2-DEC-32 |
 | S-13 and N-B frozen startup, encrypted exports and rollback guards | M5/M9, X7 | Agent, owner | — | — |
 | S-14/15 destination suite and actual publication | M7/X5, M4 | Agent, owner, operator | — | — |
-| S-16/17 limits and real disk full | M1–M3/M6 | Agent, rootless environment (E-4) | S-16 M1 contract portion PASS (fixture-pass, agent, Linux): encoded bounds at and one over their limits, invalid UTF-8 and malformed encodings. Allocation was not measured. S-16 M2 portion PASS (component, agent, Linux): 300 waiting dependents released in bounded passes while interactive saves continue, staging interrupted by kills, abandoned cuts, and WAL growth under a pinned reader. The measured values are in §8 M2-11. S-17 M2 portion PASS (component): a page-limited replica refuses a save it cannot keep and reports none, and bulk intake stops at the reserve while local saves continue. Real disk full (E-4) is BLOCKED_PERMISSION, pending O-3 (§8 M2-13). M3 and M6 portions open | §6 M1-06: M1-CODEC, M1-MESSAGES, M1-L32; §8 M2-06: M2-REPLICA; §8 M2-09, M2-11, M2-13 |
-| S-18/19 duplicate intent and deletion canaries | M2/M3/M5/M7–M9 | Agent | S-19 suppression at M2 PASS (component, agent, Linux). Synthetic canaries in a committed title and an unsent edit leave no read, search, exchange or submission while held, once committed or after a restart. A tombstoned item's view keeps no content. Reported, not passed: after a truncating checkpoint the deleted text remains in the signed envelopes and the search index's segments. Raw cleanup is due at M3 (R2-DEC-10). S-18, and S-19 from M3 (index purge, nested responses, generated artifacts, snapshots and rollback copies), open | §8 M2-06: M2-MERGE; §8 M2-10, M2-12 |
-| S-20 heartbeat, lock, volume and signal | M3/M4 | Agent, rootless environment | — | — |
-| S-21–24 controlled request counts and owner-harness checks | M1 onward | Agent, owner | S-24 PASS at M1 and again at M2 (harness-ready, agent, Linux; 14 cases). The owner's own S-24 run (§7) and S-21–23 (M7–M8) open | §6 M1-06, M1-07, M1-08; §8 M2-06, M2-07, M2-08 |
-| F-01, F-01a provisional deletion and final non-application | M2/M3, M5/M6/M8/M9 | Agent, owner (X) | F-01 M2 replica portion PASS (component, agent, Linux; simulated Core). A valid peer delete during a snapshot swap stays held in both views. Process kills on both sides of hold persistence, publication and disposition leave the state before or after the step, and retries complete it once. On rejection the only unsent edit is restored once. A revoked origin's unseen delete is released only by a verified final non-application proof. A delete accepted before the revocation stays effective. Without a proof the item stays suppressed for review. Independent holds are released one by one. Open: the Core ledger and authenticated lookup (M3), relay paths (M6), and the M5, M8 and M9 repeats. F-01a: only its replica stage ran, in the temporary suites (not owner-harness evidence). Its M3 and M6 stages are open | §8 M2-09: store InstallTests and DeletionTests, engine RevocationTests; §8 M2-12 |
-| F-02 separate consent and pending enrollment | M3/M5/M6 | Agent, owner (X2–X4) | — | — |
-| F-03 unwitnessed restores | M3/M4, M8, X7 | Agent, rootless environment, owner | — | — |
+| S-16/17 limits and real disk full | M1–M3/M6 | Agent, rootless environment (E-4) | S-16 M1 contract portion PASS (fixture-pass, agent, Linux): encoded bounds at and one over their limits, invalid UTF-8 and malformed encodings. Allocation was not measured. S-16 M2 portion PASS (component, agent, Linux): 300 waiting dependents released in bounded passes while interactive saves continue, staging interrupted by kills, abandoned cuts, and WAL growth under a pinned reader. The measured values are in §8 M2-11. S-17 M2 portion PASS (component): a page-limited replica refuses a save it cannot keep and reports none, and bulk intake stops at the reserve while local saves continue. Real disk full (E-4) is BLOCKED_PERMISSION, pending O-3 (§8 M2-13). S-16 M3 portion PASS (component, agent, Linux): Core's `/v2` route and body bounds, the devices' link's answer bounds, and a certificate's lifetime bound (fixture-pass, M3-ENROLL). Not among M3's records, and open: decompression, cycles and fan-out, delayed chunks and bursts at Core (R2-DEC-46). S-17 at Core: E-4 BLOCKED_PERMISSION (§9 M3-15). M6 portion open | §6 M1-06: M1-CODEC, M1-MESSAGES, M1-L32; §8 M2-06: M2-REPLICA; §8 M2-09, M2-11, M2-13; §9 M3-05 (M3-ENROLL), M3-10 (`router-tests-05/`, `link-tests-10/`), M3-15 |
+| S-18/19 duplicate intent and deletion canaries | M2/M3/M5/M7–M9 | Agent | S-19 suppression at M2 PASS (component, agent, Linux). Synthetic canaries in a committed title and an unsent edit leave no read, search, exchange or submission while held, once committed or after a restart. A tombstoned item's view keeps no content. Reported, not passed: after a truncating checkpoint the deleted text remains in the signed envelopes and the search index's segments. S-19 at M3 PASS (fixture-pass and component, agent, Linux): after a committed deletion no file of either replica, or of Core after its cycle, holds the deleted tasks' canaries. The search index is purged, the owner's recorded v1 answers are rewritten to answer a retry as deleted, stored plans and their notes drop the item (M3h-F2), and an unsent edit is kept apart as a recoverable edit until the owner discards it (M3-CLEANUP; R2-DEC-45, R2-DEC-46). R2-DEC-45's recorded limitations stand: backups taken before a deletion, devices not yet synchronized, exports and the freed pages that storage keeps. Open: S-18 (R2-DEC-46), S-19's delayed relay (M6) and the M5 and M7–M9 repeats | §8 M2-06: M2-MERGE; §8 M2-10, M2-12; §9 M3-05 (M3-CLEANUP), M3-10 (`raw-cleanup-tests-04/`, `core-cleanup-tests-05/`, `plan-cleanup-tests-03/`, M2's `store-tests-02/` and `deletion-tests-01/`), M3-13 |
+| S-20 heartbeat, lock, volume and signal | M3/M4 | Agent, rootless environment | M3 portion PASS (fixture-pass, agent, Linux): a second runtime cannot open a data directory that a runtime holds, an offline command refuses it, and a backup is refused while a host holds it. Open (M4; R2-DEC-46): a stale process heartbeat, a swapped volume, signals, a reboot and the refusal of production fault injection | §9 M3-05 (M3-ENROLL, M3-BACKUP); R2-DEC-46 |
+| S-21–24 controlled request counts and owner-harness checks | M1 onward | Agent, owner | S-24 PASS at M1, M2 and M3 (harness-ready, agent, Linux; 14 cases), with the catalogue at 14, 28 and 39 cases. The owner's own S-24 run (§7) and S-21–23 (M7–M8) open | §6 M1-06, M1-07, M1-08; §8 M2-06, M2-07, M2-08; §9 M3-05, M3-09 |
+| F-01, F-01a provisional deletion and final non-application | M2/M3, M5/M6/M8/M9 | Agent, owner (X) | F-01 M2 replica portion PASS (component, agent, Linux; simulated Core). A valid peer delete during a snapshot swap stays held in both views. Process kills on both sides of hold persistence, publication and disposition leave the state before or after the step, and retries complete it once. On rejection the only unsent edit is restored once. A revoked origin's unseen delete is released only by a verified final non-application proof. A delete accepted before the revocation stays effective. Without a proof the item stays suppressed for review. Independent holds are released one by one. F-01 at Core PASS (fixture-pass, agent, Linux): a member's deletes are held until Core decides them, then committed and cleaned; the receiving member never sends its offline edit on the item and keeps it as a recoverable edit; the edit's text never reaches Core or the other member (M3-CLEANUP); a lost decision is recovered by the next reconciliation (L14, M3-AUTHORITY). F-01a's Core stage ran in the temporary suites only (not owner-harness evidence): Core answers a lookup with the recorded decision, or issues a final non-application proof only under R2-DEC-11's conditions, read-only, and a revoked member's unseen delete is released only by a verified proof. Open: the relay paths and F-01a's relay stage (M6), and the M5, M8 and M9 repeats | §8 M2-09: store InstallTests and DeletionTests, engine RevocationTests; §8 M2-12; §9 M3-05 (M3-CLEANUP, M3-AUTHORITY), M3-10 (`ledger-engine-tests-03/`, `ledger-tests-06/`, `router-tests-05/`, `link-tests-10/`); R2-DEC-11, R2-DEC-15, R2-DEC-45 |
+| F-02 separate consent and pending enrollment | M3/M5/M6 | Agent, owner (X2–X4) | M3 portion PASS (fixture-pass and component, agent, Linux): an introduction waits for the owner's decision, answered `202` and retried identically; the owner reviews the comparison code and the request it would enroll; a decision naming another request or version is refused; approval or the current delegation enrolls one device, and the identical request then recovers Core's result; rejection, withdrawal and the presenter's revocation enroll none; nothing is granted while it waits (M3-INTRODUCE). Open: X2–X4 (M5/M6) | §9 M3-05 (M3-INTRODUCE), M3-10 (`introduction-tests-07/`, `introduction-routes-tests-03/`, `introduction-client-tests-06/`); R2-DEC-23 to R2-DEC-25 |
+| F-03 unwitnessed restores | M3/M4, M8, X7 | Agent, rootless environment, owner | M3 portable portion PASS (fixture-pass and component, agent, Linux). While held, a restored Core answers `/v2` `503`, v1 only its health check, and invitations and revocations `409`; the device reports its evidence and waits; a device's receipt beyond the cut keeps the restore held until the imported tail holds it. Once released, the device verifies Core's trust and waits for the owner's reauthorization, then replaces its credential while the retired one stays refused (M3-RESTORE). The restore reads the journal its backup names, and one whose journal cannot be read is refused unless the owner restores it unwitnessed (M3-JOURNAL). Open: the container portion (M4), the repeat with scheduling (M8) and recovery at X7 | §9 M3-05 (M3-RESTORE, M3-JOURNAL), M3-10 (the restore, review, recovery, journal, witness and device-recovery suites); R2-DEC-27 to R2-DEC-35 |
 | F-04a/F-04b R1 rollback replay and schedule regeneration | M9, X7 | Agent with M0 inputs, owner | — | — |
 | F-05 trust-only refresh and peer repair | M6 | Agent, owner (X4) | — | — |
-| F-06 concurrent planning intent | M2/M3/M5/M6, M8/M9 | Agent, owner (X3/X4) | The M2 causal portion passes in the temporary merge suites only (not owner-harness evidence). An accept and a move of one proposal on two devices both survive, equivalent placements collapse and independent split parts merge. Mismatched proposal bindings are refused, and a resolution keeps an unseen concurrent candidate. Open: Core, clients, relay and the M8/M9 integration | §8 M2-09: merge RuleTests |
+| F-06 concurrent planning intent | M2/M3/M5/M6, M8/M9 | Agent, owner (X3/X4) | The M2 causal portion passes in the temporary merge suites only (not owner-harness evidence). An accept and a move of one proposal on two devices both survive, equivalent placements collapse and independent split parts merge. Mismatched proposal bindings are refused, and a resolution keeps an unseen concurrent candidate. M3 at Core in part (component, agent, Linux; temporary suites only): a device's accept or move is decided against the block the owner acted on, and a new suggestion is never promoted to an accepted block (R2-DEC-13). Open: F-06's other Core cases (R2-DEC-46), clients, relay and the M8/M9 integration | §8 M2-09: merge RuleTests; §9 M3-10: `authority-tests-08/` |
 | L36/DEL-02 three-client partition demonstration | M6/M9 | Agent | — | — |
 | LIMIT-03 performance evidence | M2/M5/M6/M9, X4/X7 | Agent, owner | Open. M2 component latencies are recorded at small scale only (`docs/REPLICA.md`); they are not a §10 result. The §10 method (10,000 records, 100,000 operations, three clients, 200 trials, nearest-rank p95) is due by M5 | §8 M2-11 |
 
@@ -504,3 +504,146 @@ Repeat steps 1–6 with these changes. The M1 steps stay valid for their own com
   - `harness-regression-01/` (28 PASS on the uncommitted M2 work, `logs/85-harness-all.log`);
   - `harness-final-01/` to `-05/` (M2-15);
   - `harness-m2f-01/`, `harness-m2f-mutation-01/` and `harness-mutation-01/` (M2-10).
+
+## 9. M3 Core — run `20261224-m3`
+
+**Revision**
+- Branch `feature/distributive`. M3's commits follow M2's records: from `5d781a3d` (M3a's first) to `8b78e5dd` (the
+  checkpoint after M3g), then M3h's: the product's two files, `Package.swift`, the harness and its README from
+  `86dff868` to `37cd660b`, then the documents with this section, and the checkpoint. Each step's decision
+  (R2-DEC-11 to R2-DEC-46) gives the runs that checked its code before its commits.
+- The formal regression below (M3-01 to M3-10) ran before M3h's commits, on `8b78e5dd` with M3h's changes in the
+  working tree: the 39 files of `notes/m3h-working-tree-02.sha256`. They are the product's two changed files,
+  `Package.swift`, every harness source, the harness README and the seven documents. Their digests were the same
+  before and after the run. M3h's commits hold the product and harness files with those digests: read back from
+  the commits, all 32 match. Four documents changed after the run: `docs/API.md` and `docs/SYNC-PROTOCOL.md` for
+  M3h-F2's effect on v1 (M3-10), R2-DEC-46 with the run's results, and the requirements matrix's rows that waited
+  for them. This register gained §5's rows and this section.
+- Tree fingerprint `3397afc85b414b1d9bd73e2b24446f3ee325f3d9807751c8f2750856a9642ceb`, 1,042 files, the same before
+  and after the run (the files of §1's command, listed with `-prune`).
+- `Package.resolved` is unchanged (`9608e8e0…`). M3 added no third-party dependency. Its new targets
+  (`LisaCoreLedger`, `LisaCoreDomain`, `LisaCoreAPI`, `LisaCoreLink`) and the harness use Lisa's own modules and
+  the pinned packages.
+
+**Toolchain:** as in §2, plus OpenSSL 3.5.10 and curl 8.14.1, which the temporary TLS suites use to make
+certificates and as a client.
+
+**Executor:** the agent, in the existing Linux sandbox.
+- Owner harness: fixture mode, with synthetic identities and data, real SQLite files in run directories, and Lisa
+  Core as Lisa's own host in process. The harness opens no network connection (R2-DEC-46).
+- Temporary suites: synthetic keys, certificates and data, real Core databases, and TLS over loopback where a suite
+  says so. No external network was used.
+- No account, credential, Apple platform, physical device, live provider, R1 app or deployment took part.
+
+**Evidence categories.**
+- **Implemented and locally verified (Linux):** Core's ledger and domain projection, the `/v2` router, the devices'
+  HTTPS link, Core mode in the host and `lisa core`, enrollment and introductions, backup, restore and its review,
+  the evidence journal, devices' recovery, re-anchoring, the v1 converter, raw cleanup after a deletion, and the
+  eleven M3 harness cases.
+- **Integration over loopback TLS (Linux):** the device listener with client leaves, the devices' link,
+  enrollment, introductions, recovery and re-anchoring end to end, and R1's frozen client against Core. curl stands
+  in for URLSession, which refuses a custom server trust on Linux (R2-DEC-44).
+- **Substituted at named boundaries:** the harness's own self-signed certificates; manual clocks; the
+  deterministic rules model in place of a model service; Core's calls as dry-run captures; and in M3-INGEST, the
+  second review queued through Core's record store (D-33).
+- **Not run:**
+  - E-2 for the M3 modules (M3-16), and X2, E-3 and A08's device portions (M3-17): Apple platforms and devices;
+  - E-4, and the development image and verification Compose (M3-15, M3-19): O-3;
+  - P-08's production issuer, full certificate checks and `ca` mode (M3-18);
+  - the parts of plan §10's scenarios that §5 and R2-DEC-46 list as not among M3's records;
+  - live providers, owner-operated sessions and deployment.
+
+| ID | Purpose | Command | Expected | Observed | Evidence (under `.tmp/r2/20261224-m3/`) |
+|---|---|---|---|---|---|
+| M3-01 | Inputs unchanged during the run | The tree's state before and after: `git status`, §1's fingerprint, `sha256sum Package.resolved`, `swift --version`, and `sha256sum -c` of `notes/m3h-working-tree-02.sha256` | The note's 39 files match before and after; lockfile unchanged | **PASS.** The note's 39 files matched before and after. The fingerprint (1,042 files) and the 24 lines of `git status` were the same. Lockfile `9608e8e0…` | `logs/5232-m3h-tree-state-before.log`, `logs/5327-m3h-tree-state-after.log` |
+| M3-02 | Lint | `swift format lint --strict --configuration .swift-format -r Sources Apps Tests Harness` | 0 findings | **PASS**: 0 findings, exit 0 | `logs/5233-m3h-lint.log` |
+| M3-03 | Incremental debug build | `swift build --force-resolved-versions --build-tests -j 6` | Exit 0, no warnings | Exit 0 in 16.67 s, 0 warnings | `logs/5234-m3h-debug-build.log` |
+| M3-04 | R1 suite on the M3 tree (R2-L02) | `<products>/LisaTests-test-runner --testing-library swift-testing` | 376 tests in 66 suites pass | **PASS** from the incremental debug build and from both the M3-07 and M3-08 builds | `logs/5235-…`, `logs/5239-…`, `logs/5242-…` |
+| M3-05 | Owner harness, every case: M1 contracts, S-24, M2 and M3 | `lisa-verify run --state <new directory> --executor agent --revision 8b78e5dd…+m3h-uncommitted`, then `report` | 39 PASS | **PASS** in all four runs (the incremental debug build, the M3-07 and M3-08 builds, and the M3-09 build). Each run: 10 contract, 4 M2 and 11 M3 cases at fixture-pass, and 14 S-24 cases at harness-ready. Case list digest `7ac36d08…` | `logs/5236-…`, `logs/5240-…`, `logs/5243-…`, `logs/5245-…`; `harness-46/` to `harness-49/` |
+| M3-06 | Preflight writes and sends nothing | `lisa-verify preflight --state <absent directory>` | Exit 0; nothing created | Exit 0. The state directory was not created | `logs/5237-m3h-preflight-absent.log` |
+| M3-07 | Whole package from an empty build directory, debug (R2-L01) | `swift build --force-resolved-versions --build-tests -j 6 --scratch-path <new directory>` | Exit 0, no warnings | Exit 0 in 107.19 s, 0 warnings | `logs/5238-m3h-clean-debug-build.log`; `regression-m3h/build-clean-debug/` |
+| M3-08 | The same in release (R2-L01) | `swift build --force-resolved-versions --build-tests -c release -j 10 --scratch-path <new directory>` | Exit 0, no warnings | Exit 0 in 196.14 s, 0 warnings | `logs/5241-m3h-clean-release-build.log`; `regression-m3h/build-clean-release/` |
+| M3-09 | Independent harness build | `swift build --force-resolved-versions --product lisa-verify --scratch-path <new directory>` | Exit 0, no warnings | Exit 0 in 65.43 s, 0 warnings | `logs/5244-m3h-harness-alone-build.log`; `regression-m3h/build-harness-alone/` |
+| M3-10 | Temporary suites (not deliverables) | In each of the 40 suites: `swift build --force-resolved-versions --build-tests -j 6`, then `swift test --force-resolved-versions --skip-build --parallel --num-workers 6` | Each builds without warnings and passes: 1,089 tests | **FAIL, then PASS after a test correction.** Every suite built without warnings, and 39 passed: 1,053 tests. In `legacy-agenda-tests-04/`, 1 of 36 tests failed (log 5261). It read a deleted task's locked block from Core's plan after the deletion, a block that M3h-F2's fix now removes (M3-13). The corrected copy, `legacy-agenda-tests-05/`, checks the plan without the block, R1's `409` and then `404` for a v1 device, and the converter's own `404` for a stored block of deleted work. It built without warnings and passed its 36 tests (logs 5328–5329). `legacy-agenda-tests-04/` is kept unchanged | `logs/5246-…` to `logs/5325-…`; free space after each, `logs/5326-m3h-regression-space.log`; `logs/5328-…`, `logs/5329-…`, `legacy-agenda-tests-05/` |
+| M3-11 | Mutation checks: do the tests and cases detect each fault? | One fault at a time in the repository, the original saved, restored and its digest checked: `package` mode against a suite, `harness` mode against the cases | Every fault fails a check, or its survival is classified and answered by a test or recorded as equivalent | M3b to M3g: their decisions give their runs and what survived (R2-DEC-12 to R2-DEC-45; `mutations-01/` to `-73/`). M3a: R2-DEC-11 records none. M3h: 51 distinct faults, 27 in `harness` mode against the cases in their final form and 24 in `package` mode against `plan-cleanup-tests-03/`. All were killed (`mutations-74/` to `-78/`; R2-DEC-46 gives their logs). After the regression, `mutations-79/` ran 3 faults against `legacy-agenda-tests-05/`, two of them new: all killed (logs 5330–5333) | `notes/m3*-mutations*.md`; R2-DEC-11 to R2-DEC-46 |
+| M3-12 | M3h-F1: a pairing code and a closed admission | M3-LEGACY, run `harness-m3h-dev-09/` | — | **Documentation defect, corrected.** A code refused while admission is closed does not pair once admission opens: pairing codes live in the running host's memory, and admission opens only while no host runs. R2-DEC-44 said the code was kept. `docs/API.md` and `docs/SYNC-PROTOCOL.md` now say the owner creates a new code, and the case checks that (R2-DEC-46) | `logs/5112-…`, `logs/5114-…`; `notes/m3h-findings.md` |
+| M3-13 | M3h-F2: a deleted item in stored plans | M3-CLEANUP; two diagnostics; `plan-cleanup-tests-01/` to `-03/` in R1 mode and through Core's projection | — | **R1's product defect, carried into Core mode, fixed.** A deleted task's title stayed in Core's day plan, in the change note its replanning wrote, which v1 serves in the rundown. `DeletionService.removeFromPlans` now drops a deleted task or idea from every stored plan, with the notes and warnings that quote its title (R2-DEC-46). After the fix `plan-cleanup-tests-03/` (8 tests in 2 suites) and M3-CLEANUP pass, and 26 faults of the fix were killed. M3h's formal regression then found what the fix changes for v1: a device acting on a deleted item's block meets R1's `409`, then `404`, and the converter's `404` "the task was deleted" stays for a stored block of deleted work (M3-10). `docs/API.md` and `docs/SYNC-PROTOCOL.md` now say so (R2-DEC-46) | `logs/5119-…` to `logs/5132-…`; `mutations-74/`, `mutations-79/` |
+| M3-14 | R2-DEC-18's R1 defect | `lisa serve` while `lisa` commands in client mode read the owner endpoint | — | **R1's defect, fixed in R2 (M3c5b).** `OwnerEndpointFile.read()` removed staging directories as an interrupted write's leftovers, so a reader removed `lisa serve`'s write in progress and `lisa serve` failed to start with exit 1. Only the writer, under the lock, removes leftovers now. The R1 evidence in the matrix's §4 is unchanged; its ARCH-03 row notes the finding | R2-DEC-18's Evidence |
+| M3-15 | E-4: real disk exhaustion at Core | — | — | **BLOCKED_PERMISSION** (O-3), as M2-13 | — |
+| M3-16 | E-2: the M3 modules on Apple platforms | §7, with the M3 modules | — | **NOT_RUN_ENVIRONMENT.** It needs the owner's Mac with Xcode | — |
+| M3-17 | X2, and E-3 and A08's device portions | Owner, on Apple platforms and devices | — | **NOT_RUN_ENVIRONMENT.** The X2 harness, its Apple setup, the Keychain adapter and the Apple entry points are not built here (R2-DEC-46) | — |
+| M3-18 | §4's production issuer, full certificate checks and `ca` mode | — | — | **BLOCKED_PERMISSION:** P-08 is pending with the owner. The preflight's refusal of `ca` mode without its digest is checked (M3-PREFLIGHT) | — |
+| M3-19 | The development-only image and verification Compose for the X2 Core | — | — | **BLOCKED_PERMISSION** (O-3) | — |
+
+**Coverage of the M3 work.**
+- **Persistent owner harness (fixture-pass), sessions `M3-CORE` and `M3-RECOVERY`.** Eleven cases drive the product
+  with Core as Lisa's own host in process (`Harness/README.md` lists their checks):
+  - M3-PREFLIGHT: S-04/05's preflight and pins;
+  - M3-ENROLL: S-04/05's bootstrap, exact retry, used and cancelled invitations, L32's certificate bound and D07;
+  - M3-INTRODUCE: F-02 and ADD1-04/05;
+  - M3-AUTHORITY: L04, L05, L06, L14, L16 and L28's decisions;
+  - M3-LEGACY: S-01's legacy portion, API-01/02 and MIG-02/03;
+  - M3-CLEANUP: S-19 and F-01 at Core;
+  - M3-INGEST: L08 and L34 at Core;
+  - M3-BACKUP: D08;
+  - M3-RESTORE: L29, D08, D12 with Core's calls, and F-03;
+  - M3-JOURNAL: N-A and F-03;
+  - M3-REANCHOR: S-09/10.
+
+  They deliver the owner-harness case that §6 assigned to M3 (enrollment preflight and pins), and those that
+  R2-DEC-18 and R2-DEC-21 to R2-DEC-45 left to M3h.
+- **Plan §9's checks for M3.** R2-DEC-46 says where each stands. L13, L17 and L18 at Core are checked in temporary
+  suites only; L15, L28's outbox, L33 at Core, `ca` mode and the M7 parts of L08 and L34 are not M3's.
+- **The agent's temporary suites** (M3-10). These are implementation checks, not owner-harness evidence. Each
+  belongs to the decision that built it:
+  - the ledger and authority: `ledger-tests-06/`, `ledger-engine-tests-03/` and `authority-tests-08/` (R2-DEC-11
+    to R2-DEC-14), with M2's `engine-tests-01/`;
+  - transport and Core mode: `tls-tests-02/`, `router-tests-05/`, `link-tests-10/`, `host-core-tests-05/` and
+    `core-admin-tests-09/` (R2-DEC-15 to R2-DEC-18);
+  - enrollment: `enrollment-tests-08/`, `enrollment-routes-tests-02/`, `core-invitations-tests-09/` and
+    `enrollment-client-tests-08/` (R2-DEC-19 to R2-DEC-22);
+  - introductions: `introduction-tests-07/`, `introduction-routes-tests-03/` and `introduction-client-tests-06/`
+    (R2-DEC-23 to R2-DEC-25);
+  - backup, restore and the journal: `core-backup-tests-07/`, `held-tests-12/`, `restore-tests-06/`,
+    `review-tests-12/`, `recovery-tests-10/`, `journal-tests-06/` and `witness-tests-04/` (R2-DEC-26 to
+    R2-DEC-32);
+  - devices' recovery: `device-recovery-tests-07/`, `recovery-routes-tests-01/` and `recovery-client-tests-06/`
+    (R2-DEC-33 to R2-DEC-35);
+  - re-anchoring: `reanchor-tests-03/`, `reanchor-core-tests-05/`, `reanchor-host-tests-04/` and
+    `reanchor-client-tests-04/` (R2-DEC-36 to R2-DEC-39);
+  - the v1 converter: `legacy-ledger-tests-07/`, `legacy-routes-tests-06/`, `legacy-agenda-tests-04/`,
+    `legacy-jobs-tests-02/` and `legacy-device-tests-01/` (R2-DEC-40 to R2-DEC-44), with
+    `legacy-agenda-tests-05/`, the copy that corrects `-04/`'s test of deleted work (M3-10, R2-DEC-46);
+  - raw cleanup: `raw-cleanup-tests-04/` and `core-cleanup-tests-05/` (R2-DEC-45), with M2's `store-tests-02/` and
+    `deletion-tests-01/`, and `plan-cleanup-tests-03/` (M3h-F2, R2-DEC-46).
+- **Plan §10's scenarios with an M3 stage.** §5 says, row by row, which parts ran at M3 and which did not.
+
+**Failure classification (plan §10).**
+- **The formal regression** found no product defect, and no change in the R1 suite, the builds, lint or the owner
+  harness. One temporary test failed because M3h-F2's fix changed what it read (M3-10). It was corrected in a copy,
+  and the documents now say what a v1 device meets (M3-13, R2-DEC-46).
+- **R1 defects found and fixed in R2:** R2-DEC-18's (M3-14) and M3h-F2 (M3-13). Each fix keeps R1's tests
+  unchanged and passing (M3-04), and each is noted in the matrix's R1 rows.
+- **A documentation defect:** M3h-F1 (M3-12). R2-DEC-44's text is kept as written and corrected by R2-DEC-46.
+- **Defects in the agent's own M3 work, found and fixed before their commits.** Each decision's Evidence records
+  them with their logs: the failed builds and runs, the review findings ("Found in review"), the mutation survivors
+  and the tests that answer them, and the test copies made, each with a reason, where a step changed what an
+  earlier suite expected.
+- **M3h's development runs.** R2-DEC-46 classifies every failed run: errors in the cases' construction or
+  expectations, corrected in the cases; M3h-F1; and M3h-F2. Seven builds failed on the new cases' own compile
+  errors.
+- **Observations recorded as they are** (R2-DEC-46): a backup's read-only connection leaves an empty write-ahead
+  log and its index beside Core's database; without a credential, the devices' transport answers v1's health check
+  `401`, held or not, while the owner's transport answers `200`.
+- **An open minor finding** (R2-DEC-43), put to the owner: `LegacyConverter.milliseconds()` floors the clock's time,
+  so a legacy request's ledger time can be one millisecond short of `Date.millisecondsSince1970`, which rounds.
+- **Agent-side incidents.**
+  - The repository's volume filled twice during M3e1. The second time, a mutation's restore emptied a source file,
+    which was restored from the mutation's copy of the original and checked (log 1367).
+  - Until 26 December the SwiftPM build output (`.build/`) of superseded scratch copies was removed to make room,
+    with their sources, run artifacts and logs kept (`R2-CHECKPOINT.md`). D-1 was then answered by the `.tmp/`
+    mount on other storage. Since the owner's instruction of 27 December nothing has been removed.
+  - Six legacy copies and `device-recovery-tests-06/` were found built without the repository's
+    `Package.resolved`. Their successors carry it, and passed on the pinned versions (`R2-CHECKPOINT.md`, M3f1).
+- Earlier harness runs are kept with their state: `harness-01/` to `harness-45/` (the M3 steps' regressions and
+  checks) and `harness-m3h-dev-01/` to `-31/` (M3h's development), with the mutation runs' states.
