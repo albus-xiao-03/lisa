@@ -19,6 +19,15 @@ public enum LedgerEffect: Hashable, Sendable {
     case tombstone(key: EntityKey, deletion: OperationID)
 }
 
+/// Who made a change that Core projects into its domain records.
+public enum LedgerActor: Hashable, Sendable {
+    /// A member installation, through its signed operation.
+    case member(InstallationID)
+    /// A device paired through v1's legacy exception, named by the identifier v1 gave it, through Core's conversion
+    /// of its request (R2 plan §5.2). It is never a roster member.
+    case legacyDevice(String)
+}
+
 /// Projects the committed effects of devices' operations into Core's domain records. It runs inside the deciding
 /// transaction: a thrown error rolls the decision back, so the ledger and the domain records never disagree. Core's
 /// own operations are never projected: the domain write that produced them is their projection.
@@ -31,6 +40,31 @@ public protocol CoreDomainEffects: Sendable {
     /// payloads Core stores in the same transaction (see ``CoreLedger/pendingFollowUps(limit:)``).
     func apply(_ effect: LedgerEffect, origin: InstallationID, records: any RecordWriting, nowMilliseconds: Int64)
         throws -> [Data]
+
+    /// Whether Core can take the effect of `actor`'s change into its domain records. The ledger asks this form; by
+    /// default a member's change goes to ``admits(_:origin:records:)`` and a legacy device's is refused.
+    func admits(_ effect: LedgerEffect, actor: LedgerActor, records: any RecordReading) -> Bool
+
+    /// Applies an admitted effect of `actor`'s change. The ledger calls this form; by default a member's change goes
+    /// to ``apply(_:origin:records:nowMilliseconds:)`` and a legacy device's is refused.
+    func apply(_ effect: LedgerEffect, actor: LedgerActor, records: any RecordWriting, nowMilliseconds: Int64)
+        throws -> [Data]
+}
+
+extension CoreDomainEffects {
+    public func admits(_ effect: LedgerEffect, actor: LedgerActor, records: any RecordReading) -> Bool {
+        guard case .member(let origin) = actor else { return false }
+        return admits(effect, origin: origin, records: records)
+    }
+
+    public func apply(_ effect: LedgerEffect, actor: LedgerActor, records: any RecordWriting, nowMilliseconds: Int64)
+        throws -> [Data]
+    {
+        guard case .member(let origin) = actor else {
+            throw CoreLedgerError.invalidRequest("these domain effects take no legacy device's change")
+        }
+        return try apply(effect, origin: origin, records: records, nowMilliseconds: nowMilliseconds)
+    }
 }
 
 /// No domain projection: the ledger alone.
@@ -44,6 +78,24 @@ public struct NoDomainEffects: CoreDomainEffects {
     )
         throws -> [Data]
     { [] }
+
+    public func admits(_ effect: LedgerEffect, actor: LedgerActor, records: any RecordReading) -> Bool { true }
+
+    public func apply(_ effect: LedgerEffect, actor: LedgerActor, records: any RecordWriting, nowMilliseconds: Int64)
+        throws -> [Data]
+    { [] }
+}
+
+/// What one decision decides: a signed operation, or a legacy child with the resolution its decision binds.
+struct DecisionSubject {
+    let operationID: OperationID
+    let digest: Digest256
+    let dot: Dot
+    let merge: MergeOperation
+    /// Whose change it is, for the domain projection; nil for Core's own changes, which are never projected.
+    let actor: LedgerActor?
+    /// A legacy child's resolution, whose decision is a legacy decision; nil for an operation, decided by a receipt.
+    let resolution: LegacyResolution?
 }
 
 /// What deciding one operation produced.
@@ -77,13 +129,27 @@ extension CoreLedger {
         _ session: SQLiteSession, _ records: any RecordWriting, _ operation: SignedOperation,
         rejection initial: LedgerRejection?, projecting: Bool, nowMilliseconds now: Int64
     ) throws -> LedgerDecisionResult {
-        let identity = try identity(session)
         let body = operation.body
+        return try decision(
+            session, records,
+            DecisionSubject(
+                operationID: body.operationID, digest: body.digest, dot: body.dot, merge: MergeOperation(body),
+                actor: projecting ? .member(body.dot.origin) : nil, resolution: nil),
+            rejection: initial, nowMilliseconds: now)
+    }
+
+    /// Decides a reserved subject and projects its effect for its actor, if it has one. An operation's decision is a
+    /// signed receipt; a legacy child's is a signed legacy decision that binds its resolution.
+    func decision(
+        _ session: SQLiteSession, _ records: any RecordWriting, _ subject: DecisionSubject,
+        rejection initial: LedgerRejection?, nowMilliseconds now: Int64
+    ) throws -> LedgerDecisionResult {
+        let identity = try identity(session)
         var rejection = initial
         var conflicts = [EntityReference]()
         var effect: LedgerEffect?
         var revision: Int64 = 0
-        let merge = MergeOperation(body)
+        let merge = subject.merge
         let target = try route(session, merge)
         if rejection == nil {
             if let target {
@@ -91,8 +157,8 @@ extension CoreLedger {
                 revision = (entity?.revision ?? 0) + 1
                 if entity?.tombstoned == true {
                     // Deletion defeats stale and concurrent work: the operation joins the history without effect.
-                } else if body.type.verb == .delete {
-                    effect = .tombstone(key: target, deletion: body.operationID)
+                } else if merge.type.verb == .delete {
+                    effect = .tombstone(key: target, deletion: subject.operationID)
                 } else {
                     let reduction = EntityReducer.reduce(
                         target, base: entity?.state, operations: [merge],
@@ -118,7 +184,7 @@ extension CoreLedger {
                 rejection = .unknownTarget
             }
         }
-        if projecting, let proposed = effect, !effects.admits(proposed, origin: body.dot.origin, records: records) {
+        if let actor = subject.actor, let proposed = effect, !effects.admits(proposed, actor: actor, records: records) {
             rejection = .invalidValue
             effect = nil
         }
@@ -129,16 +195,29 @@ extension CoreLedger {
         try appendChange(
             session, epoch: identity.epoch, position: position,
             content: .decision(
-                operation: body.operationID, digest: body.digest, dot: body.dot, outcome: outcome,
+                operation: subject.operationID, digest: subject.digest, dot: subject.dot, outcome: outcome,
                 conflicts: conflicts),
             nowMilliseconds: now)
-        let receipt = try sign(
-            ReceiptBody(
-                dataset: identity.dataset, epoch: identity.epoch, operationID: body.operationID,
-                operationDigest: body.digest, outcome: outcome, position: LogPosition(position), conflicts: conflicts,
-                rejection: rejection?.reason, issuedMilliseconds: now, signerKeyID: signerKeyID(session)),
-            session
-        ).canonicalBytes
+        let receipt: Data
+        if let resolution = subject.resolution {
+            receipt = try sign(
+                LegacyDecisionBody(
+                    dataset: identity.dataset, epoch: identity.epoch, operationID: subject.operationID,
+                    childDigest: subject.digest, outcome: outcome, position: LogPosition(position),
+                    conflicts: conflicts, rejection: rejection?.reason, resolution: resolution,
+                    issuedMilliseconds: now, signerKeyID: signerKeyID(session)),
+                session
+            ).canonicalBytes
+        } else {
+            receipt = try sign(
+                ReceiptBody(
+                    dataset: identity.dataset, epoch: identity.epoch, operationID: subject.operationID,
+                    operationDigest: subject.digest, outcome: outcome, position: LogPosition(position),
+                    conflicts: conflicts, rejection: rejection?.reason, issuedMilliseconds: now,
+                    signerKeyID: signerKeyID(session)),
+                session
+            ).canonicalBytes
+        }
         try session.query(
             """
             UPDATE ledger_operations SET state = 'decided', outcome = ?, reason = ?, epoch = ?, position = ?,
@@ -148,21 +227,22 @@ extension CoreLedger {
             [
                 .text(outcome.rawValue), rejection.map { .text($0.rawValue) } ?? .null, .blob(identity.epoch.bytes),
                 .integer(position), .blob(receipt), .integer(now), target.map { .text($0.type.rawValue) } ?? .null,
-                target.map { .text($0.id.rawValue) } ?? .null, .blob(body.operationID.bytes),
+                target.map { .text($0.id.rawValue) } ?? .null, .blob(subject.operationID.bytes),
             ])
         // A decided operation waits for nothing: a rejection can come before its waits were rechecked.
-        try session.query("DELETE FROM ledger_waits WHERE operation_id = ?", [.blob(body.operationID.bytes)])
+        try session.query("DELETE FROM ledger_waits WHERE operation_id = ?", [.blob(subject.operationID.bytes)])
         if outcome != .rejected, let effect {
             try apply(
-                effect, session, records, epoch: identity.epoch, revision: revision,
-                origin: projecting ? body.dot.origin : nil, nowMilliseconds: now)
+                effect, session, records, epoch: identity.epoch, revision: revision, actor: subject.actor,
+                nowMilliseconds: now)
         }
         if let target, try isTombstoned(session, target) {
             // Work decided on a deleted item keeps no content at Core either, whatever its outcome (R2-DEC-10).
             try session.query(
-                "UPDATE ledger_operations SET envelope = NULL WHERE operation_id = ?", [.blob(body.operationID.bytes)])
+                "UPDATE ledger_operations SET envelope = NULL WHERE operation_id = ?",
+                [.blob(subject.operationID.bytes)])
         }
-        try releaseDependents(session, of: body.operationID, rejected: outcome == .rejected)
+        try releaseDependents(session, of: subject.operationID, rejected: outcome == .rejected)
         return LedgerDecisionResult(
             receipt: receipt, outcome: outcome, rejection: rejection, applied: outcome != .rejected && effect != nil)
     }
@@ -186,11 +266,11 @@ extension CoreLedger {
         ).isEmpty
     }
 
-    /// Writes an effect: its change record at the next position, the entity's row and, for a device's operation
-    /// (`origin` set), the domain projection and the follow-ups it leaves.
+    /// Writes an effect: its change record at the next position, the entity's row and, for a device's change
+    /// (`actor` set), the domain projection and the follow-ups it leaves.
     private func apply(
         _ effect: LedgerEffect, _ session: SQLiteSession, _ records: any RecordWriting, epoch: RecoveryEpoch,
-        revision: Int64, origin: InstallationID?, nowMilliseconds now: Int64
+        revision: Int64, actor: LedgerActor?, nowMilliseconds now: Int64
     ) throws {
         let position = try nextPosition(session)
         switch effect {
@@ -238,9 +318,10 @@ extension CoreLedger {
                 UPDATE ledger_operations SET envelope = NULL
                 WHERE target_type = ? AND target_id = ? AND state = 'decided'
                 """, keyValues)
+            try clearLegacyAnswers(session, showing: key)
         }
-        guard let origin else { return }
-        for payload in try effects.apply(effect, origin: origin, records: records, nowMilliseconds: now) {
+        guard let actor else { return }
+        for payload in try effects.apply(effect, actor: actor, records: records, nowMilliseconds: now) {
             try session.query(
                 "INSERT INTO ledger_followups (payload, created_ms) VALUES (?, ?)", [.blob(payload), .integer(now)])
         }
@@ -305,14 +386,19 @@ extension CoreLedger {
     }
 
     /// What the reducer needs about the operations `merge` references: the operation itself while Core still holds
-    /// its bytes, otherwise its identity and type.
+    /// its bytes, otherwise its identity and type. A legacy child is read with the resolution its decision binds, as
+    /// the effective operation it decided.
     func directory(_ session: SQLiteSession, for merge: MergeOperation) throws -> [OperationID: ReferencedOperation] {
         var entries = [OperationID: ReferencedOperation]()
-        for reference in MergeRouting.references(of: merge) {
+        let references = MergeRouting.references(of: merge)
+        guard !references.isEmpty else { return entries }
+        let legacyOrigin = LegacyDerivation.origin(dataset: try identity(session).dataset)
+        for reference in references {
             guard
                 let row = try session.query(
                     """
-                    SELECT digest, entity_type, verb, target_type, target_id, envelope FROM ledger_operations
+                    SELECT digest, entity_type, verb, target_type, target_id, envelope, origin, receipt
+                    FROM ledger_operations
                     WHERE operation_id = ? AND (outcome IS NULL OR outcome != 'rejected')
                     """, [.blob(reference.bytes)]
                 ).first, let digest = row[0].blob,
@@ -323,7 +409,13 @@ extension CoreLedger {
             if let type = row[3].text.flatMap(SyncEntityType.init(rawValue:)), let id = row[4].text {
                 target = EntityKey(type, try EntityReference(id))
             }
-            if let envelope = row[5].blob {
+            if let envelope = row[5].blob, row[6].blob == legacyOrigin.bytes {
+                guard let decision = row[7].blob else {
+                    throw CoreLedgerError.corrupt("a legacy child is referenced before its decision")
+                }
+                entries[reference] = ReferencedOperation(
+                    try legacyMerge(envelope: envelope, decision: decision), target: target)
+            } else if let envelope = row[5].blob {
                 let operation = try SignedOperation(canonicalBytes: envelope, limits: limits.operationJSON)
                 entries[reference] = ReferencedOperation(MergeOperation(operation.body), target: target)
             } else {
