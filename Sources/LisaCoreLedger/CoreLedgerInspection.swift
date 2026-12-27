@@ -62,6 +62,11 @@ public struct CoreLedgerInspection: CoreLedgerReading {
         try ledger.recoveryReview(restore: restore)
     }
 
+    /// Every re-anchor the ledger records, newest first (LedgerReanchor.swift).
+    public func reanchors() throws -> [CoreReanchor] {
+        try ledger.reanchors()
+    }
+
     /// The fences recorded in this database's ledger, oldest first: an unconsumed one keeps the copy from writing.
     public func fences() throws -> [CoreLedgerFence] {
         try ledger.fences()
