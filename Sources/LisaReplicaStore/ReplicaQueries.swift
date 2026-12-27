@@ -152,18 +152,21 @@ extension ReplicaStore {
             revoked: row[3].integer == 1, review: row[4].text)
     }
 
-    /// The exact signed bytes of an operation held here.
+    /// The exact signed bytes of an operation held here; nil once a committed deletion of its item retired them.
     public func signedOperation(_ operation: OperationID) throws -> Data? {
         try read { session in
-            try session.query("SELECT signed FROM operations WHERE operation_id = ?", [.blob(operation.bytes)]).first?
-                .first?.blob
+            try session.query(
+                "SELECT signed FROM operations WHERE operation_id = ? AND retired_ms IS NULL", [.blob(operation.bytes)]
+            ).first?.first?.blob
         }
     }
 
-    /// The condition an operation `o` must meet to leave this device: its origin is not revoked, it belongs to a
-    /// known item, and it carries no content of a held or deleted item. A delete itself may travel.
+    /// The condition an operation `o` must meet to leave this device: its envelope is held, its origin is not
+    /// revoked, it belongs to a known item, and it carries no content of a held or deleted item. A delete itself may
+    /// travel.
     static let mayTravel = """
-        o.revoked = 0 AND o.target_type IS NOT NULL AND (o.review IS NULL OR o.review != 'item_deleted')
+        o.retired_ms IS NULL AND o.revoked = 0 AND o.target_type IS NOT NULL
+        AND (o.review IS NULL OR o.review != 'item_deleted')
         AND (o.verb = 'delete' OR NOT EXISTS (
             SELECT 1 FROM holds h WHERE h.entity_type = o.target_type AND h.entity_id = o.target_id))
         AND (o.verb = 'delete' OR NOT EXISTS (
@@ -175,7 +178,7 @@ extension ReplicaStore {
     /// those go to Core even though the item is held; Core is the dataset's authority, nothing is published, and
     /// relay to peers stays closed (§3.4: process authorized prerequisites without publishing held content).
     static let maySubmit = """
-        (\(mayTravel) OR (o.revoked = 0 AND o.target_type IS NOT NULL AND o.operation_id IN (
+        (\(mayTravel) OR (o.retired_ms IS NULL AND o.revoked = 0 AND o.target_type IS NOT NULL AND o.operation_id IN (
             WITH RECURSIVE prerequisites(id) AS (
                 SELECT e.dependency FROM holds h JOIN causal_edges e ON e.operation_id = h.deletion
                 WHERE NOT EXISTS (SELECT 1 FROM decisions d WHERE d.operation_id = h.deletion)
