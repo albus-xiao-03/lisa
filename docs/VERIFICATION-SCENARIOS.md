@@ -640,9 +640,11 @@ certificates and as a client.
 - **Agent-side incidents.**
   - The repository's volume filled twice during M3e1. The second time, a mutation's restore emptied a source file,
     which was restored from the mutation's copy of the original and checked (log 1367).
-  - Until 26 December the SwiftPM build output (`.build/`) of superseded scratch copies was removed to make room,
-    with their sources, run artifacts and logs kept (`R2-CHECKPOINT.md`). D-1 was then answered by the `.tmp/`
-    mount on other storage. Since the owner's instruction of 27 December nothing has been removed.
+  - Until the owner's instruction of 27 December, the SwiftPM build output (`.build/`) of superseded scratch copies
+    was removed to make room, with their sources, run artifacts and logs kept (`R2-CHECKPOINT.md`). The `.tmp/`
+    mount on other storage answered D-1 on 26 December. The regressions after it still removed build output, each
+    suite's after its run and that of some superseded copies (logs 2835, 2996, 3174, 3343, 3490, 3651, 3765, 3920,
+    3932 and 4278), the last at 11:12Z on 27 December. Since the owner's instruction nothing has been removed.
   - Six legacy copies and `device-recovery-tests-06/` were found built without the repository's
     `Package.resolved`. Their successors carry it, and passed on the pinned versions (`R2-CHECKPOINT.md`, M3f1).
 - Earlier harness runs are kept with their state: `harness-01/` to `harness-45/` (the M3 steps' regressions and
