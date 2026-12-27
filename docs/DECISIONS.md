@@ -6246,3 +6246,137 @@ Requirement IDs are R2 requirements unless marked R1.
     deliveries.
   - MIG-03 in part: a v1 agenda action converts deterministically, with every reviewed fact Core's at the decision; a
     refused child keeps nothing, and the steps before it convert again to the same identities and bytes.
+
+## R2-DEC-43 — M3f3b: brief regeneration and captured-page retrieval as Core's guarded jobs
+
+- **Origin.**
+  - Plan §5.2 (O-4) lists brief regeneration and captured page retrieval among the frozen v1 requests: "Guarded Core
+    jobs with replay identity and send uncertainty. One daily identity." The plan's rules for possible sends apply:
+    a restart after a possible send is uncertain, with no blind retry, and an explicit new request is the new
+    attempt. This record covers the second part of the third step of `notes/m3f-design.md` (§13, §14), decided on 27
+    December 2026. M3f4 opens v1 to legacy devices on the device listener, which answers them `426` until then
+    (R2-DEC-17).
+  - No third-party dependency changes and no schema change. `LisaAPI` gains `LegacyJobs.swift` and the two families;
+    `LisaAgenda`'s `BriefService` and `LisaApplication`'s `CapturedPageService` give their parts to Core's converter
+    as package API, through which R1's own paths now run unchanged; `LisaCoreLedger` gains
+    `LegacyWriteContext.abandon()`; `LisaHost` gives the converter its page service.
+  - `docs/SYNC-PROTOCOL.md` ("Legacy jobs at Core (M3f3b)"), `docs/SECURITY.md` ("Legacy jobs (M3f3b)") and
+    `docs/API.md` (Core mode) state the rules.
+- **Decided.**
+  - **Both are Core's jobs: parents without children.** Neither writes a record that replicates: briefs, news items,
+    evidence, raw pages and audit records are Core's own, so schema 1 carries nothing of them. Each request is a
+    parent of the device's scope, request ID and R1's fingerprint (M3f2), run by R1's rules at Core with the device
+    as principal, and audited by the device.
+  - **A regeneration composes in the conversion's transaction,** with the owner's effective settings (R2-DEC-42) and
+    R1's template composer, as the next version of the day's one brief, one per local date and zone. It sends
+    nothing, so the brief commits with its request and its answer. `BriefService.compose(_:owner:now:in:)` is R1's
+    composition in the caller's transaction, and R1's own regeneration calls it.
+  - **R1's date and body rules:** a `date` that is not a local date is `400`, recorded; a body that does not decode is
+    ignored, as R1 ignores it, and the day is the owner's local date.
+  - **A regeneration records its brief's identifier, not its body.** A brief shows emails, events and news, whose
+    deletions at Core clear no recorded answer. A retry renders the brief its request composed, as Core holds it
+    then, or `404` "the brief was deleted".
+  - **A composition that fails** keeps nothing of the conversion's transaction. R1's failure is recorded on the day's
+    brief after it (`BriefService.recordFailure(_:zone:reason:now:in:)`, its last good content kept), and the failure
+    is answered as R1 answers it (`500` for a record that cannot be read), recorded nowhere, so a retry composes
+    again.
+  - **A retrieval runs R1's checks in R1's order, then records its attempt before the page is read.** One transaction
+    checks the body's size, a host without a reader, the capture, a link that is never read, the item and the page
+    service's claim, which the owner's reads share, then commits the parent `converting`, without children. Its
+    refusals are recorded as their answers, except the `503`s of a host without a reader and of a read in progress,
+    which R1 never records.
+  - **The page is read outside any transaction, under the claim,** by the host's reader for connectors. One
+    transaction then keeps it by R1's rules (`CapturedPageService.record`, which checks again that the page was not
+    read meanwhile) and records the answer, so a kept page and its answer commit together. The raw page is written
+    first and removed when that transaction fails or R1's check refuses the page.
+  - **A lasting failure is R1's outcome,** recorded: `200` with the failure, and the item unread. **A temporary one**
+    (R1's retryable classes) withdraws the attempt (`abandon()`: only a `converting` parent without children is
+    removed) and answers R1's `503`, so a retry reads again. Both keep R1's audit by the device. The site's wait is
+    counted from the clock's time of the failure, not from the ledger's milliseconds, which are floored from it and
+    can fall one short.
+  - **A retrieval records its outcome's facts, not the page:** the characters kept, whether the text was cut, and a
+    failure's class and summary. A retry renders them over the capture and its item as Core holds them then, or
+    `404` "the capture was deleted" or "the news item was deleted".
+  - **Send uncertainty.** A retrieval found `converting` with no attempt reading for it may have asked the site
+    already: Core stopped, or could not keep what it read, between the attempt's record and its answer. Core never
+    reads the page again for that request. It records and answers `409` `conflict` from a template, marked
+    `Lisa-Replayed`, as the earlier attempt's outcome. Asking again, under a new request ID, is the explicit new
+    attempt.
+  - **Neither job is left converted.** Each records its answer with its last transaction, so a parent of either found
+    `converted` answers `500` and stays as it is.
+- **Deliberate differences from R1** (stated in `docs/SYNC-PROTOCOL.md` and `docs/API.md`):
+  - A regeneration's and a retrieval's `200` are rendered again from Core's records on a retry, where R1 replays the
+    recorded body: the brief as it is then, the outcome over the capture and item as they are then, or their
+    deletion's `404`.
+  - A retry of an attempt that was recorded and never answered is `409`, recorded, without reading the site again. A
+    new request ID is the new attempt.
+  - A conflict in a composition is its failure: Core composes in the conversion's write transaction, where no other
+    write intervenes, so R1's one retry after a conflict is not taken.
+  - A composition's failure is never recorded, whatever its answer, where R1 records one it answers `404` or `409`. A
+    composition reads by query, never by identifier, and updates only the brief it read in the same transaction, so
+    neither answer is expected.
+  - A failure to record a composition's failure is logged, and the answer is still the composition's.
+- **Rejected.**
+  - Recording the jobs' whole answers: a brief shows emails, events and news, and a retrieval the item's title and
+    address, whose deletions at Core clear no recorded answer.
+  - Rendering a regeneration's retry from its day in the owner's current zone, with the parent's creation time for a
+    request without a date (design §13): a retry after the owner changed the zone answered `404`. Found while writing
+    the suite; the recorded identifier needs no creation time, so the ledger gains only `abandon()`.
+  - Reading the page inside a transaction: the ledger would be held over the site's answer, and an interrupted read
+    would leave no record that the site may have been asked.
+  - Reading again on a retry of an interrupted attempt: the site may have been asked already, and the plan forbids a
+    blind retry.
+  - Recording a temporary failure: R1 never records its `503`, and a retry must read again.
+  - Counting the site's wait from the ledger's millisecond time: the wait could grow by a second.
+- **Recorded limitations.**
+  - Only in-process callers reach the converter until M3f4: the device listener answers v1 with `426` (R2-DEC-17).
+  - The device's push, status, preference and removal routes answer `426` until M3f4.
+  - The site was an HTTP client scripted in process. No external network, live site or provider took part.
+  - Everything ran on Linux with synthetic data and an R1 device paired in process. No Apple platform, R1 app or
+    physical device took part.
+- **Obligations on later milestones.**
+  - M3f4: v1 for legacy devices on the device listener, the device's push, status, preference and removal routes, and
+    R1's `LisaClient` end to end.
+  - M3h: harness cases and matrix rows (API-01, MIG-03) for the jobs.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, over
+  real Core databases through the production host, converter, ledger, brief composer and page service, with a v1
+  device paired in process by R1's own pairing, and the host's page reader asking a site scripted in process at the
+  HTTP client. No Apple platform, R1 app, physical device, live provider, live site or external network took part.
+  - The sources (log 4485) built without warnings (log 4486); lint found one long line (log 4487), and two lines of
+    `CapturedPageService.swift` were wrapped before anything ran: lint clean (log 4488), built without warnings (log
+    4489). While the suite was written, a retry rendered from its day in the owner's current zone answered `404` once
+    the owner changed the zone (Rejected above), and reading showed that the ledger's milliseconds, floored from the
+    clock's time, can fall one short of it. So a regeneration records its brief's identifier, and the site's wait is
+    counted from the clock's time (log 4490): built without warnings (log 4491), with lint clean (log 4492).
+  - `legacy-jobs-tests-01/` built without warnings (log 4493) and passed 26 tests in 2 suites, one for each job,
+    twice (logs 4494, 4495).
+  - Mutation checks of the seven files, each mutation alone, in `package` mode; every source was restored with its
+    digest (`notes/m3f3b-mutations.md`):
+    - `mutations-67/` (logs 4496–4564, from 13:55:25Z to 14:09:40Z): 69 mutations against `legacy-jobs-tests-01/`.
+      60 failed a test and 9 survived, since no test reached what they change (summary in log 4565). k18, which
+      counts the site's wait from the ledger's milliseconds, survived because the suite's clock keeps whole
+      milliseconds and its failure came at a whole second, whose floor is exact. The comment above the failure's
+      time, which called it "unrounded", was then corrected to say why it is kept (log 4566, lint clean in log 4567),
+      giving `notes/m3f3b-working-tree-02.sha256`. `legacy-jobs-tests-02/` adds a test for each survivor, among them
+      the site's wait at an instant whose floored milliseconds fall one short, `120` for the device as for R1. It
+      built without warnings (log 4568) and passed 32 tests in 3 suites twice (logs 4569, 4570).
+    - `mutations-68/` (logs 4571–4579, from 14:12:57Z to 14:14:54Z): the nine survivors against
+      `legacy-jobs-tests-02/`. Eight failed the test written for them. j08, which removes R1's date shape check before
+      `LocalDate`'s, survived (summary in log 4580): it is equivalent, since both read the same digits and `LocalDate`
+      takes no date the shape check refuses, which `legacy-jobs-tests-02/` checks for every year from 1 to 9999,
+      every month and the days that bound each month. So 68 of the 69 fail a test, and j08 changes no answer.
+  - The regression (`regression-m3f3b/run.sh`, logs 4581–4655, from 14:15:14Z to 14:26:20Z), on the sources of
+    `notes/m3f3b-working-tree-02.sha256`: the seven sources and the four documents it records had the same digests
+    before and after (log 4581); lint (log 4582), the build with 0 warnings (log 4583), the R1 suite of 376 tests in
+    66 suites (log 4584) and the harness, 28 PASS (logs 4585–4586, `harness-43/`). 34 suites built without warnings
+    and passed 997 tests: `legacy-jobs-tests-02/` (32) and the 33 of M3f3a's regression, each passing as many tests
+    as there (965). By the owner's instruction of 27 December 2026 nothing was removed: each suite's build output was
+    kept, and the free space of both volumes after each suite is in log 4655; 55,681 MB stayed free under `.tmp/`,
+    and 897 MB on the repository's volume.
+  - `Package.resolved` had the same digest before and after.
+- **Requirements:**
+  - API-01 in part: a paired device's brief regeneration and page retrieval reach Core's records only through the
+    converter, with admission, R1's principal rule and R1's checks; a page is read under the claim the owner's reads
+    share.
+  - MIG-03 in part: a v1 job keeps its replay identity, and an attempt that may have asked a site is never repeated
+    for the same request.
