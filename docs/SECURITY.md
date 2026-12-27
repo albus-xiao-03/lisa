@@ -197,6 +197,17 @@ deliver and verify them.
   - A refused child keeps nothing of its transaction, even when the converter caught the refusal.
   - A decision's resolution holds no owner content, and a committed deletion clears the stored v1 answers that show
     the item, keeping only their status.
+- **Legacy v1 changes (M3f2).**
+  - In Core mode a paired device's v1 change reaches Core's records only through the converter and the ledger's
+    decision, with admission and the domain projection's rules, the delivery-channel rule among them. R1's services
+    never apply it.
+  - What R2 keeps for the owner stays the owner's: a device cannot remove a preference, confirm an inferred one or
+    change a Core-administered key (`403`).
+  - An answer's text comes from a fixed template. It never echoes what the caller sent, and names a preference key
+    only after the key is known.
+  - A stored answer holds only what v1 shows the device. A preferences answer, which shows Core-administered values,
+    is never stored, and a committed deletion clears every stored answer that shows the item.
+  - Request IDs are scoped by device, so one device can neither replay nor take over another's request.
 - **Harness.**
   - `lisa-verify` uses synthetic data only, and in fixture mode it opens no network connection.
   - It refuses protected, unknown and changed targets, records every action's intent before acting, and never
