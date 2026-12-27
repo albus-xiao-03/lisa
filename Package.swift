@@ -294,6 +294,14 @@ let package = Package(
             dependencies: [
                 "LisaVerifyKit", "LisaCrypto", "LisaSyncProtocol", "LisaTrust", "LisaMerge", "LisaReplicaStore",
                 "LisaSyncEngine", "LisaTime",
+                // The M3 cases run Lisa Core as the real host in Core mode, in process, with its device clients.
+                "LisaAPIContract", "LisaCoreAPI", "LisaCoreLedger", "LisaCoreLink", "LisaDomain", "LisaHost",
+                "LisaLogging", "LisaRuntime", "LisaSecrets",
+                // M3-CLEANUP holds a reader open on a database file, as another process's query would.
+                "LisaSQLite",
+                // M3-INGEST imports a local mail directory as `lisa import` does, and queues a reviewed message
+                // again through Core's record store.
+                "LisaLocalSources", "LisaPorts", "LisaStore",
             ],
             path: "Harness/Sources/LisaVerifyCases"),
         .executableTarget(
