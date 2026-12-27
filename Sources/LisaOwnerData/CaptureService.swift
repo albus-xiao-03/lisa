@@ -60,9 +60,7 @@ public final class CaptureService: Sendable {
 
     public func capture(_ request: CaptureRequest, by principal: Principal) throws -> CaptureResult {
         guard principal != .model else { throw DomainError.notPermitted("models cannot create captures") }
-        let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let url = request.url?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        try Self.validate(request, text: text, url: url)
+        let (text, url) = try Self.inputs(request)
         let now = clock.now()
         let result = try store.write { tx -> CaptureResult in
             // Request IDs are scoped by caller (D-35): another device's capture with the same ID is not a retry.
@@ -106,6 +104,15 @@ public final class CaptureService: Sendable {
                 ["capture": .public(result.capture.id.rawValue), "kind": .public(request.kind.rawValue)])
         }
         return result
+    }
+
+    /// A capture's text and address as R1 saves them: trimmed, absent when empty, and valid for the request
+    /// (`validate`). Core's converter of frozen v1 changes applies it too.
+    package static func inputs(_ request: CaptureRequest) throws -> (text: String?, url: String?) {
+        let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let url = request.url?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        try validate(request, text: text, url: url)
+        return (text, url)
     }
 
     static func validate(_ request: CaptureRequest, text: String?, url: String?) throws {
