@@ -114,7 +114,7 @@ Restore requires that no host is running. It keeps the replaced database beside 
 
 Core mode makes the host its dataset's **Lisa Core**. Every change to a task, idea, capture or preference is then decided in Core's signed ledger, and enrolled devices sync with Core under `/v2` (`docs/API.md`, `docs/SYNC-PROTOCOL.md`).
 
-> **Development state.** Devices cannot enroll yet: enrollment is a later step of R2 (M3d). Until then, Core mode runs only Core's own side, and the v1 API stays closed to devices.
+> **Development state.** Core enrolls devices under `/v2` (M3d). Apps paired by R1's pairing keep using v1, whose changes Core decides through its converter (M3f4). Moving an updated app from its v1 pairing to `/v2` is a later step of R2 (M9).
 
 1. **Use a new, empty data directory.** Core mode creates its dataset only there. It refuses a data directory that holds records of an earlier Lisa; this version does not convert them. A host without Core mode refuses a Core data directory.
 2. **Create Core's two keys**, readable only by the owner:
