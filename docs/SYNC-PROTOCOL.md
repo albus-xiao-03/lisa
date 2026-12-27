@@ -2635,8 +2635,10 @@ routes in M3f4; until then they answered `426` `upgrade_required`. R2-DEC-42 rec
     (`409` with `currentRevision`), the block (`404`), a calendar event's block (`403`); then a move's rules over
     Core's plan and calendar and the owner's effective settings, each `400`: the owner's zone, a day that has passed,
     whole minutes, an end after the start, the plan's day, a busy calendar event, a held block, a completed block. A
-    block whose work Core deleted is `404` "the task was deleted" (or idea), and a block whose identifiers schema 1
-    cannot carry is `426`;
+    deletion removes the item's blocks from every stored plan (R2-DEC-46), so an action on one of them meets these
+    checks: `409` for the plan's revision the device read, then `404` for the block. A stored block of work Core
+    does not hold is `404` "the task was deleted" (or idea), and a block whose identifiers schema 1 cannot carry is
+    `426`;
   - a reminder: the reminder (`404`), its revision (`409`), a finished reminder (`409`, R1's invalid transition); an
     occurrence key over 128 bytes is `426`;
   - a notification: the notification (`404`), and for another subject an action other than an acknowledgement or a
@@ -2737,8 +2739,10 @@ R2-DEC-44 records why each rule was chosen.
   and a credential returned once and recorded nowhere. It makes an R1 registration, one of Core's own records, which
   does not replicate.
   - Core writes its own records while admission is closed, so the pairing asks first: while admission is closed it is
-    `503` `unavailable` with `retryAfterSeconds` 5, before the code is checked. The code is not spent, and it pairs
-    once admission opens.
+    `503` `unavailable` with `retryAfterSeconds` 5, before the code is checked. The code is neither spent nor counted
+    as a failed attempt. Pairing codes live only in the running host's memory (`DeviceService`), and admission opens
+    only while no host runs (`lisa core admission open`), so no code outlives a closed admission: once admission is
+    open, the owner creates a new code. R2-DEC-46 corrects R2-DEC-44, which said the code pairs once admission opens.
 - **The device's own registration.** Four families convert it, each a parent without children: a registration, its
   deliveries and R1's audit records are Core's own, which schema 1 does not carry. Each is one step in the
   conversion's transaction, made of R1's own steps (`DeviceService`'s, which R1's services run in their own
@@ -2781,7 +2785,9 @@ Distinguish logical suppression, raw cleanup and storage outside Lisa's control"
 schema 2 in `LisaReplicaStore` do it on a replica, `SyncEngineReconcile.swift` in `LisaSyncEngine` runs it,
 `LedgerMaintenance.swift` in `LisaCoreLedger` and `HostCore.swift` in `LisaHost` do it at Core, and
 `OwnerReplays.swift` in `LisaAPI` covers the owner's recorded v1 answers. `SQLiteCheckpoint.swift` in `LisaSQLite`
-gives both their bounded checkpoint. R2-DEC-45 records why each rule was chosen.
+gives both their bounded checkpoint. R2-DEC-45 records why each rule was chosen. Since M3h, `DomainProjection.swift`
+in `LisaCoreDomain` and `DeletionService.swift` in `LisaOwnerData` also remove a deleted item from stored plans
+(R2-DEC-46).
 
 - **Three stages.** Logical suppression comes first and stays (M2): a verified tombstone hides the item at once and
   for good. Raw cleanup then removes the item's content from the database and its write-ahead log, in bounded steps.
@@ -2846,6 +2852,15 @@ gives both their bounded checkpoint. R2-DEC-45 records why each rule was chosen.
   truncation is the cycle's problem, "a reader keeps Core's write-ahead log from being truncated, so it may still hold
   what deletions freed; the next cycle tries again", and nothing of an item is logged. While nothing changed, no
   truncation is tried. A held host runs no cycle.
+- **Stored plans (M3h).** Core's projection of a committed deletion of a task or an idea removes its record, drops
+  it from stored briefs, as R1's deletion does, and drops it from every stored plan of any date: the blocks,
+  unscheduled entries and remembered rejections that cite it, and every change note and warning that quotes, in
+  quotation marks, the title of an entry dropped there or the item's title at its deletion. The replanning that
+  follows then compares with the plan without the item, so it writes no note naming it. Notes name no item: one that
+  quotes the item under an earlier title, in a plan that holds no entry of it, stays, and one that quotes another
+  item of exactly the same title goes too. R1's deletion does the same, for a capture's idea too. Until M3h a deleted
+  task's title stayed in Core's day plan, in the note its replanning wrote ("… no longer fits and is listed as
+  unscheduled"), which v1 serves in the rundown's `changes`.
 - **The owner's recorded v1 answers.** In Core mode R1's router still records the owner's answers to v1 changes for
   replay, for `api.idempotencyRetentionDays` (30 by default).
   - An answer shows an item when it is a success (`2xx`) whose body names the item's identifier whole: R1's
@@ -2871,7 +2886,7 @@ gives both their bounded checkpoint. R2-DEC-45 records why each rule was chosen.
     files, including process kills and simulated Core and peer links. A signed simulated Core uses the production
     trust code.
   - The owner harness adds the `M2-REPLICAS` session, which `Harness/README.md` describes.
-- **M3 (in progress).** Scratch suites under `.tmp/r2/20261224-m3/` run the following, on real Core databases:
+- **M3.** Scratch suites under `.tmp/r2/20261224-m3/` run the following, on real Core databases:
   - the 32 M2 engine scenarios against the durable Core ledger in place of the simulated Core, plus a preference
     removal that reaches real member replicas;
   - 41 ledger tests, six of them of member authentication and checkpoints (M3c1);
@@ -3100,6 +3115,36 @@ gives both their bounded checkpoint. R2-DEC-45 records why each rule was chosen.
       first re-anchor verifies and one that missed it cannot;
     - the route's checks in their order while a run holds Core, its answer once released, a revoked member, and a
       Core never re-anchored;
+  - 25 tests of legacy children in Core's ledger (M3f1): identities derived from the dataset, the parent, the route
+    and the ordinal only, checked against known answers that a script computed from this document alone; children
+    decided in order under the legacy origin, signed and projected, with admission and an unheld ledger; refused
+    children that keep nothing; two copies of a dataset that convert a request to the same bytes; and the stored
+    answers that a committed deletion or the owner's removal of a preference clears;
+  - 41 tests of the v1 route families through Core's converter (M3f2), through the production host: the task, idea,
+    capture and preference routes with R1's validation, order and answers, R1's capture deduplication, replay marked
+    `Lisa-Replayed`, `422` for another request under the same ID, `426` with `lisaCode: upgrade_required`, `503`
+    while admission is closed, and retries after a deletion or a stop;
+  - 36 tests of agenda actions and notification receipts through the converter (M3f3a): plan-block, reminder and
+    event-proposal actions decided as schema 1's agenda verbs, with Core's reviewed facts and R1's checks in R1's
+    order; a register in conflict answered `426`; and notification actions and receipts through R1's delivery rules,
+    for the device's own deliveries;
+  - 32 tests of brief regeneration and captured-page retrieval as Core's guarded jobs (M3f3b): R1's checks, order,
+    answers and audit; retries after a deletion or a change of zone; failures that keep nothing; and the host's page
+    reader asking a site scripted in process at the HTTP client;
+  - 17 tests of v1 for legacy devices on the listener for devices (M3f4): pairing, which waits while admission is
+    closed; push registration, notification status, preferences and removal through the converter; credentials of
+    one API that grant nothing on the other; and R1's frozen `LisaClient` pairing, reading and flushing its queue
+    against Core over TLS;
+  - 21 tests of raw cleanup at the replica and through the engine (M3g): committed and unsent canaries leaving the
+    replica's files, retired envelopes, recoverable edits kept apart and in order, index terms purged with or without
+    `secure-delete`, bounded passes resumed after a restart, replicas migrated from schema 1, and truncating
+    checkpoints that readers delay but cannot cancel;
+  - 10 tests of Core's raw cleanup (M3g): the ledger's deleted identifiers, the owner's recorded v1 answers that show
+    a deleted item answered as deleted and rewritten, R1 mode unchanged, and truncation that a reader delays until a
+    later cycle;
+  - 8 tests of stored plans after a deletion (M3h), in R1 mode and through Core's projection: the deleted item's
+    blocks, unscheduled entries and rejections, and the notes and warnings that quote its titles, leave every stored
+    plan, and the replanning names it nowhere;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
@@ -3108,6 +3153,12 @@ gives both their bounded checkpoint. R2-DEC-45 records why each rule was chosen.
     independently of the Swift code.
   - Case M1-XC verifies Swift-signed operations and receipts with OpenSSL.
   - The S-24 cases check the harness itself.
+  - The M2 cases drive the replica's production modules on real SQLite files (session `M2-REPLICAS`).
+  - The eleven M3 cases (sessions `M3-CORE` and `M3-RECOVERY`) run Lisa Core as Lisa's own host in process, with
+    the production device clients over real replicas: enrollment and introductions, Core's decisions and authority,
+    v1 for apps paired by R1, raw cleanup after a deletion, Core's review of imported mail against the owner's
+    corrections and the sender's instructions, backup, restore and devices' recovery, the evidence journal, and
+    re-anchoring. No listener starts and no TLS handshake takes part.
   - See `Harness/README.md`.
 - **Temporary contract tests.** The contract tests used during development are temporary files under `.tmp/r2/`,
   as `CONSTRICTION.md` requires.
