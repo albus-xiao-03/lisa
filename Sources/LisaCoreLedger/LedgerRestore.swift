@@ -102,6 +102,9 @@ public struct CoreRecoveryHold: Hashable, Sendable {
     public let restoredMilliseconds: Int64
     /// The coverage of every scope, in ``CoreCoverageScope`` order.
     public let coverage: [CoreCoverage]
+    /// Whether the hold is a re-anchor run's (LedgerReanchor.swift), which holds the ledger at its own head as a
+    /// restore holds a restored one, rather than a restore's.
+    public let isReanchorRun: Bool
 
     /// The scopes still held, in ``CoreCoverageScope`` order.
     public var heldScopes: [CoreCoverageScope] { coverage.filter(\.isHeld).map(\.scope) }
@@ -262,7 +265,8 @@ extension CoreLedger {
             let row = try session.query(
                 """
                 SELECT manifest_digest, source_epoch, source_confirmation, source_position, source_roster_version,
-                    source_roster_digest, source_created_ms, signer_key_id, anchor_key_id, reserved_epoch, restored_ms
+                    source_roster_digest, source_created_ms, signer_key_id, anchor_key_id, reserved_epoch, restored_ms,
+                    EXISTS (SELECT 1 FROM ledger_reanchors AS run WHERE run.restore_id = ledger_restores.restore_id)
                 FROM ledger_restores WHERE restore_id = ?
                 """, [.blob(restore.bytes)]
             ).first
@@ -291,7 +295,8 @@ extension CoreLedger {
                 epoch: try RecoveryEpoch(bytes: epoch), headConfirmation: confirmation, position: position,
                 rosterVersion: version, rosterDigest: try Digest256(bytes: rosterDigest), createdMilliseconds: created,
                 signerKeyID: try KeyID(hex: signer), anchorKeyID: try KeyID(hex: anchor)),
-            reservedEpoch: try RecoveryEpoch(bytes: reserved), restoredMilliseconds: restored, coverage: coverage)
+            reservedEpoch: try RecoveryEpoch(bytes: reserved), restoredMilliseconds: restored, coverage: coverage,
+            isReanchorRun: row[11].integer == 1)
     }
 
     /// Refuses unless the ledger holds exactly the cut `source` describes, with the backup's signer as Core's current
