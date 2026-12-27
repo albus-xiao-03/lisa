@@ -2516,6 +2516,74 @@ records why each rule was chosen.
   decisions among its decided operations, so backups and their verification change in content, not in form. A
   restore's release brings the tails back with their conversions (M3e3).
 
+### Legacy route families at Core (M3f2)
+
+In Core mode the router hands every change a paired device makes on a v1 route that R1 records for replay to Core's
+converter, never to R1's services (plan §5.2, O-4). M3f2 converts tasks, ideas, captures and preferences; M3f3 adds
+the agenda and notification actions, and M3f4 opens v1 to legacy devices on the device listener, which answers them
+`426` until then (R2-DEC-17), so only in-process callers reach the converter yet. `LegacyConverter.swift` and
+`LegacyRoutes.swift` in `LisaAPI` hold the converter and the routes, and `LegacyChildren.swift` in `LisaCoreDomain`
+the children's builders. R2-DEC-41 records why each rule was chosen.
+
+- **The parent.** The device's scope (`device:<id>`), its `Lisa-Request-ID`, which a change carries as in v1 (a
+  missing or malformed one is `400`, recorded nowhere), and R1's fingerprint of the request (SHA-256 over the method,
+  the path, the sorted query and the body). A request ID recorded with another fingerprint is `422 requestIDReused`.
+  The owner's v1 keeps R1's replay records and Core's own writer (R2-DEC-12).
+- **Routes and their children.** Each route has a discriminator, which its children's bodies and identities carry:
+  - `POST /v1/tasks` (`v1_task_create`): `task.create`, whose ordinal 1 names the new task.
+  - `PATCH /v1/tasks/{id}` (`v1_task_update`): a `task.update` with the correction's fields, then the status's
+    children as Core's own writes make them: a `reopen` naming every effective terminal, then `complete`, `cancel`
+    or `set_status`.
+  - `PATCH /v1/ideas/{id}` (`v1_idea_update`): an `idea.update` with the edit's fields, an `add_tag` per tag the idea
+    lacks and, per tag it should no longer have, `remove_tag`s naming its additions not yet removed, 64 each; then a
+    `set_lifecycle`.
+  - `POST /v1/captures` (`v1_capture`): `capture.create` (ordinal 1), with the capture's time in the resolution, and
+    for an idea capture an `idea.create` (ordinal 2) linked to it.
+  - `PATCH /v1/preferences` (`v1_preferences`): a `preference.set` per change, in the request's order.
+
+  An update observes the fields it sets, and a status or lifecycle child its register, so a field in conflict refuses
+  the child (M3f1). A field the request leaves out is not sent, and a child that would set nothing is not made.
+- **Steps.** A request converts in one transaction, in the steps R1's own transactions took: a task's correction,
+  then its transition; an idea's edit, then its lifecycle; each preference change. A step decides its children and
+  writes what schema 1 cannot carry, or stops the request with v1's answer before deciding anything; the steps before
+  it stay.
+- **What stays at Core.** Schema 1 carries display texts, so a title or summary over its bound travels as its display
+  prefix, and Core's record keeps R1's whole text, as for the owner's changes. A task's confirmation is not in schema
+  1: Core's record takes it with R1's `ownerCorrected` mark and change sequence, and its follow-up (replanning,
+  reminders) is recorded with the transaction (`LegacyWriteContext.followUp(_:)`). A capture keeps R1's request ID, so
+  R1's deduplication finds it: a capture request under the key of an earlier capture of the device is answered `200`
+  with that capture, `created` false. An idea capture's idea keeps the whole captured text as its summary. R1's audit
+  records are written with the device as actor.
+- **R1's checks, in R1's order.** A malformed or oversized body and a failed validation answer as in R1 (`400`,
+  `413`). A missing item is `404` and a stale `expectedRevision` `409` with `currentRevision`, both before any child.
+  A refused transition is `409` and keeps the correction before it. A preferences request has 1 to 50 changes;
+  removing a value and confirming an inferred one are the owner's, on the host (`403`), as is changing a
+  Core-administered key (`403`); an unknown key or a value its preference does not accept is `400`; a stale revision
+  is `409`.
+- **Core's refusals.** A child Core refuses ends the transaction. The request is converted again with the steps
+  before the refusing one, which take the same identities and bytes, and the refusal's answer is recorded with them:
+  - `item_deleted`: `404`, "the <item> was deleted";
+  - `invalid_value` on a preference: `403`, the delivery-channel rule (a device may not turn on a channel the host
+    turned off);
+  - `conflicted`: `426` with code `forbidden` and `lisaCode` `upgrade_required`, since a v1 client cannot resolve a
+    conflict;
+  - `identity_conflict`, `oversized` and `invalid_operation: …`: integrity failures, answered `500` and recorded
+    nowhere;
+  - any other: `426` `upgrade_required`.
+- **Answers.** After a conversion Core's follow-up work runs, then v1's answer is rendered from Core's records and
+  recorded with the items it shows, in a second transaction: the task or idea as stored, the capture with `created`,
+  or the preference list. A preferences answer keeps no body: it shows Core-administered values, which no deletion
+  tracks, so a retry renders the current list.
+- **Retries.** A retry gets the recorded answer, marked `Lisa-Replayed: true`. When a deletion cleared its body, it
+  gets `404` "the <item> was deleted", except a capture's retry, which shows the capture while it exists: the
+  request's own (`201`, `created` true) or, when R1's deduplication answered, R1's earlier capture under the request's
+  key (`200`, `created` false). A request converted and not yet answered is answered without converting again; one
+  still converting is `500`.
+- **What is not converted.** Every other change that R1 records for replay answers `426` `upgrade_required` and is
+  recorded nowhere, until M3f3 or M3f4 converts it. While Core takes no changes (admission closed, a hold, no signer),
+  a change is `503` `unavailable` with `retryAfterSeconds` 5, recorded nowhere. A second request under a request ID
+  still being processed is `503` with `retryAfterSeconds` 1.
+
 ## Verification
 
 - **M2.**
