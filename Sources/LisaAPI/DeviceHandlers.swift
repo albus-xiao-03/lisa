@@ -13,6 +13,8 @@ extension APIRouter {
     }
 
     func pairDevice(_ request: APIRequest) throws -> APIResponse {
+        // In Core mode a pairing waits while Lisa Core takes no changes, before its code is spent (R2 plan §5.2).
+        try legacy?.requireAdmission()
         let body = try decode(PairDeviceRequest.self, request)
         guard !body.installationID.isEmpty, body.installationID.count <= 128 else {
             throw APIFailure.invalid("installationID must be 1 to 128 characters", field: "installationID")
