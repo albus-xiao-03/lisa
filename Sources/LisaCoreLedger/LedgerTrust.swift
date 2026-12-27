@@ -53,7 +53,8 @@ extension CoreLedger {
 
     /// Core's current trust as a canonical `trust_update`: the current roster, the continuity statements a holder of
     /// `anchor` needs to reach the current signer (the most recent eight when `anchor` is nil) and the current
-    /// recovery head.
+    /// recovery head. Once Core was re-anchored, only its current lineage is served: the statements after the newest
+    /// re-anchor, and an anchor from before it is refused, since its holder re-anchors with the owner's text.
     public func trustUpdate(since anchor: KeyID? = nil) throws -> Data {
         try storage.ledgerRead { session, _ in try currentTrustUpdate(session, since: anchor).canonicalBytes }
     }
@@ -109,11 +110,16 @@ extension CoreLedger {
     }
 
     func currentTrustUpdate(_ session: SQLiteSession, since anchor: KeyID?) throws -> TrustUpdate {
-        let statements = try continuity(session)
+        let statements = try lineageContinuity(session)
         let included: [SignerContinuity]
         if let anchor {
-            guard try keyHistory(session).contains(where: { $0.keyID == anchor }) else {
-                throw CoreLedgerError.invalidRequest("the anchor is not one of Core's signing keys")
+            guard try lineageKeys(session).contains(where: { $0.keyID == anchor }) else {
+                guard try keyHistory(session).contains(where: { $0.keyID == anchor }) else {
+                    throw CoreLedgerError.invalidRequest("the anchor is not one of Core's signing keys")
+                }
+                throw CoreLedgerError.invalidRequest(
+                    "the anchor is a Core signing key from before Core was re-anchored: the device re-anchors with the "
+                        + "owner's lisa-reanchor:2: text")
             }
             let start = statements.firstIndex { $0.body.oldKeyID == anchor } ?? statements.count
             included = Array(statements[start...])
