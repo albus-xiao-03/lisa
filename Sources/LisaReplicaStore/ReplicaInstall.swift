@@ -105,6 +105,9 @@ extension ReplicaStore {
                 throw ReplicaError.invalidRecord("entity state at \(record.position): \(error)")
             }
             guard state.key == key else { throw ReplicaError.invalidRecord("the state names another entity") }
+            // A committed deletion is a lifetime fact: a state of the item, such as a snapshot page cut before the
+            // deletion that stages while the tombstone installs, is never kept (R2-DEC-45).
+            guard try !Self.isTombstoned(session, key) else { return }
             _ = try session.query(
                 """
                 INSERT INTO canonical_entities (generation, entity_type, entity_id, position, revision, state)
@@ -139,9 +142,12 @@ extension ReplicaStore {
                 WHERE target_type = ? AND target_id = ? AND review IS NULL AND verb != 'delete'
                   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.operation_id = operations.operation_id)
                 """, [.text(Self.itemDeleted), .text(type.rawValue), .text(id.rawValue)])
+            // Its base goes from every generation, a staging one included, and raw cleanup becomes due: the item's
+            // envelopes, its index terms and the pages the deletion freed (R2-DEC-45).
             _ = try session.query(
-                "DELETE FROM canonical_entities WHERE generation = ? AND entity_type = ? AND entity_id = ?",
-                [.integer(generation), .text(type.rawValue), .text(id.rawValue)])
+                "DELETE FROM canonical_entities WHERE entity_type = ? AND entity_id = ?",
+                [.text(type.rawValue), .text(id.rawValue)])
+            try Self.markContentRemoved(session, searchRows: true)
             touched.insert(key)
         case .removal(let type, let id):
             // Leaving the window is not a deletion: the base row goes, nothing is tombstoned.
@@ -422,12 +428,15 @@ extension ReplicaStore {
                 _ = try session.query("DELETE FROM search_rows WHERE rowid = ?", [row[0]])
                 removed += 1
             }
+            let searchRows = removed > 0
             for table in ["conflicts", "projections", "canonical_entities"] {
                 _ = try session.query(
                     "DELETE FROM \(table) WHERE rowid IN (SELECT rowid FROM \(table) WHERE generation = ? LIMIT ?)",
                     [.integer(generation), limit])
                 removed += session.changes
             }
+            // A retired generation can hold a deleted item's earlier view and terms (R2-DEC-45).
+            if removed > 0 { try Self.markContentRemoved(session, searchRows: searchRows) }
             if removed == 0 {
                 _ = try session.query("DELETE FROM retired_generations WHERE generation = ?", [.integer(generation)])
             }
