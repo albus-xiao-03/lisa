@@ -242,6 +242,11 @@ public enum CoreJournalEvent: Hashable, Sendable {
         reservedEpoch: RecoveryEpoch)
     /// A delivery attempt was about to be submitted.
     case submission(CoreJournalSubmission)
+    /// Core's signing key was re-anchored after its private part was lost: the run that re-anchored it, the lost key,
+    /// the new key and the position where the lost key's validity ends and the new key's begins. No continuity
+    /// statement introduces the new key, and a reader admits none from this event: an entry the new key signed
+    /// verifies only from a signing-key history that holds the new key.
+    case reanchor(run: RestoreID, lostKeyID: KeyID, newKey: P256PublicKey, effectivePosition: Int64)
 
     /// The event's kind as entries name it.
     public var kind: String {
@@ -257,6 +262,7 @@ public enum CoreJournalEvent: Hashable, Sendable {
         case .fence: "fence"
         case .restore: "restore"
         case .submission: "submission"
+        case .reanchor: "reanchor"
         }
     }
 
@@ -336,6 +342,11 @@ public enum CoreJournalEvent: Hashable, Sendable {
             fields.set("payload_digest", .digest(submission.payloadDigest))
             fields.set("channel", .string(submission.channel))
             fields.set("attempt", .integer(submission.attempt))
+        case .reanchor(let run, let lost, let key, let position):
+            fields.set("run", .id(run))
+            fields.set("lost_key_id", .keyID(lost))
+            fields.set("new_key", .key(key))
+            fields.set("effective_position", .integer(position))
         }
         return fields.object
     }
@@ -437,6 +448,17 @@ public enum CoreJournalEvent: Hashable, Sendable {
                     delivery: fields.entity("delivery"), payloadDigest: fields.digest("payload_digest"),
                     channel: fields.string("channel", maximumBytes: 32),
                     attempt: fields.integer("attempt", in: 1...maximum)))
+        case "reanchor":
+            let fields = try reader(["effective_position", "lost_key_id", "new_key", "run"])
+            let lost = try fields.keyID("lost_key_id")
+            let key = try fields.publicKey("new_key")
+            guard KeyID(key) != lost else {
+                throw ProtocolError(
+                    .invalidValue, at: "\(path).reanchor", "the new key must differ from the lost key")
+            }
+            self = .reanchor(
+                run: try fields.id("run", as: RestoreID.self), lostKeyID: lost, newKey: key,
+                effectivePosition: try fields.integer("effective_position", in: 1...maximum))
         default:
             throw ProtocolError(.invalidValue, at: "\(path).kind", "\"\(kind)\" is not an event this version reads")
         }
