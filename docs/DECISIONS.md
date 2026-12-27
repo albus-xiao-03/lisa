@@ -6380,3 +6380,134 @@ Requirement IDs are R2 requirements unless marked R1.
     share.
   - MIG-03 in part: a v1 job keeps its replay identity, and an attempt that may have asked a site is never repeated
     for the same request.
+
+## R2-DEC-44 — M3f4: v1 for legacy devices on the device listener
+
+- **Origin.**
+  - Plan §5.2 (O-4): "No v1 request bypasses R2 admission"; for the device's push, status, preferences and removal,
+    "Scope to authenticated legacy device. Revoke through owner authority or self-unpair. Upgraded devices use v2 for
+    registration/reporting"; and "Exercise actual frozen queue behavior including pending 401/503, terminal failures
+    and conflicts." R2-DEC-17 kept v1 closed to devices until the converter exists, and R2-DEC-41 to -43 left M3f4
+    v1 for legacy devices on the device listener, legacy pairing, the device's routes, `lisaCode` on the listener's
+    `426` and R1's `LisaClient` end to end. This record covers the fourth step of `notes/m3f-design.md` (§15, §16),
+    decided on 27 December 2026.
+  - No third-party dependency changes and no schema change. `LisaDevices`' `DeviceService` gives its push, status,
+    preference and revocation steps to Core's converter as package API, through which R1's own paths now run
+    unchanged; `LisaAPI` gains the four device families, the converter's push policy and admission check, and the
+    pairing's wait; `LisaHost` opens the listener and gives the converter the host's push policy.
+  - `docs/SYNC-PROTOCOL.md` ("v1 for legacy devices (M3f4)"), `docs/SECURITY.md` ("Legacy devices on v1 (M3f4)"),
+    `docs/API.md` (Core mode), `docs/SETUP-LINUX.md` (its development note) and `config.example.json5` (Core mode)
+    state the rules.
+- **Decided.**
+  - **v1 opens to legacy devices, always, in Core mode.** The listener for devices answers `/v2` with Core's member
+    API and every other request with v1's router, as an R1 host does, after the held gate. The host builds Core's API
+    with `legacy: "open"`; no setting closes it, since the plan names no owner switch and R2-DEC-17 tied the opening
+    to the converter. `CoreDeviceAPISettings`' own default stays `closed`. R2-DEC-41's `lisaCode` on the listener's
+    `426` is discharged: the listener no longer answers v1 with a `426` of its own, and every `426` a v1 app gets is
+    the converter's, with `lisaCode`.
+  - **Authority stays apart.** v1 authenticates only R1's device credentials and `/v2` only members, so a member's
+    credential is `401` on v1, a client certificate grants nothing there, and a v1 credential is `401` on `/v2`.
+    Pairing makes an R1 registration only: no roster entry, transport leaf, member credential or capability.
+  - **A pairing waits while admission is closed.** Core's ledger checks admission only for its decisions on the
+    routed types; a device registration is one of Core's own records, which are written while admission is closed.
+    So R1's pairing handler asks the converter first (`LegacyConverter.requireAdmission()`), before the code is
+    checked: `503` `unavailable` with `retryAfterSeconds` 5, and the code is kept for a pairing once admission opens.
+    On an R1 host nothing changes.
+  - **Reads are served while admission is closed,** as the owner's are and as `/v2` serves them (R2-DEC-15). A
+    rundown or a brief may plan or compose the day at Core, which writes only Core's own records. A held host still
+    answers every v1 request but health with `503`, now on both listeners.
+  - **The device's own registration: four families, parents without children.** `v1_push_registration`,
+    `v1_notification_status`, `v1_device_preferences` and `v1_device_remove`, noun `device`. A registration, its
+    deliveries and R1's audit records are Core's own, which schema 1 does not carry. Each family is one step in the
+    conversion's transaction, made of R1's own steps (`DeviceService.pushToken`, `registerPushToken`,
+    `reportNotificationStatus`, `updatePreferences` and `revoke`, which take the transaction and the time; R1's
+    services call them in their own transactions), in R1's order of checks.
+  - **R1's refusals, recorded as R1 records them.** `400`, `403`, `404` and `409` are recorded; any other failure,
+    such as a device removed meanwhile (`401`) or storage, keeps nothing and is recorded nowhere.
+  - **A device removes only itself:** another is `403` with R1's text, before anything is read. The revocation and
+    the cancellation of its pending deliveries are one transaction, and its credential stops at once.
+  - **Answers are R1's, rendered from Core's records after the follow-ups** (the device, `200`, `isCurrent` true, or
+    its preferences, `200`), and recorded with their body: R1 replays its body, and a device's registration is no
+    canonical item that a deletion clears. A replay without a body (none in M3) renders the current registration for
+    a success and is `500` otherwise, never an empty success.
+  - **The converter takes the host's push policy** (`notifications.apns`), by default none, as R1's application does.
+  - **The device's own changes wait while admission is closed,** as every converted change does: `503` with 5
+    seconds, from one constant (`LegacyConverter.closed`) that the pairing's wait shares.
+- **Deliberate differences from R1** (stated in `docs/SYNC-PROTOCOL.md` and `docs/API.md`):
+  - Two `403` refusals come from templates, where R1 repeats the app identifier sent: "the app identifier is not
+    configured for notifications" and "the app identifier is not the identifier of the paired app". An unknown
+    category is "unknown notification category", without the name R1 repeats.
+  - A removal revokes the device and cancels its deliveries in one transaction, where R1 uses two, the revocation
+    first.
+  - A pairing while admission is closed is `503` and keeps its code.
+  - The device's own changes wait (`503`) while admission is closed.
+  - The device listener answers `/admin/core` as v1's unknown route, where it answered `426`.
+- **Rejected.**
+  - An owner setting that keeps v1 closed: the plan names none, and R2-DEC-17 tied the opening to the converter.
+  - Relying on Core's admission check at the pairing's write (design §15): Core's own records are written while
+    admission is closed, so the pairing would have gone through. Found while reading for the suite.
+  - Refusing a legacy device's reads while admission is closed (design §15): `/v2` serves reads then (R2-DEC-15), and
+    the owner's v1 reads are served too.
+  - Keeping R1's two transactions for a removal: a failure between them would leave a removed device with pending
+    deliveries, and the converter records a request with its effects in one transaction.
+- **Recorded limitations.**
+  - An updated app does not move to `/v2` yet: "Upgraded devices use v2 for registration/reporting" needs the legacy
+    link (M9). In M3 no legacy device is a member.
+  - R2-DEC-24's M3f obligation, that names the converter carries into the roster keep to one line, passes to M9:
+    only the legacy link carries a name into the roster.
+  - R1's `LisaClient` ran on Linux over a curl transport, the tests' substitute for URLSession, which refuses custom
+    trust on Linux. No Apple platform, R1 app or physical device took part.
+- **Obligations on later milestones.**
+  - M3h: harness cases and matrix rows (API-01, MIG-03) for v1 on the device listener and the device's routes.
+  - M9: the legacy link: an updated app's move to `/v2` for registration and reporting, and R2-DEC-24's one-line
+    names.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys, certificates and
+  data, over real Core databases through the production host, network server, converter, ledger and device service,
+  with v1 devices paired by R1's own pairing in process and over loopback TLS, an R1 host opened beside Core's to
+  compare answers, and R1's frozen client (`LisaAPIClient` and `OfflineQueue`, unchanged) over curl (OpenSSL), the
+  tests' substitute for URLSession, which on Linux refuses a custom server trust evaluation. No Apple platform, R1 app,
+  physical device, APNs, live provider or external network took part.
+  - The sources (log 4660) built without warnings (log 4661), with lint clean (log 4662). R1's two refusals of a push
+    registration name the app identifier that the app sent, and Core's answers never repeat what an app sent, so both
+    became templates (`routes-02.py`, log 4663): built without warnings (log 4664), lint clean (log 4665). Reading for
+    the suite showed that closed admission does not by itself refuse a pairing, which writes only Core's own records,
+    so the pairing asks the converter first, before its code is checked (`converter-02.py` and `handlers-01.py`, log
+    4666): built without warnings (log 4667), lint clean (log 4668). These are the sources of
+    `notes/m3f4-working-tree-01.sha256`.
+  - `legacy-device-tests-01/` built without warnings (log 4669) and passed 17 tests in 3 suites (log 4670): the
+    device's routes in process, with R1's answers compared with an R1 host's; v1 on the listener for devices over
+    loopback TLS with curl pinned to Core's key; and R1's client end to end over the same TLS.
+  - Mutation checks of the seven files, each mutation alone, in `package` mode; every source was restored with its
+    digest (`notes/m3f4-mutations.md`). `mutations-69/` (logs 4671–4730, from 15:31:18Z to 15:42:29Z): 60 mutations
+    against `legacy-device-tests-01/`, every one of which failed a test (summary in log 4731), so no survivor needed a
+    test. The note says what was not mutated and why: refusals that an authenticated device cannot reach through the
+    router, guards on raw values that decoding already ensures, and the pairing gate's place before the body is
+    decoded, which no test or document states.
+  - Five suites expected what M3f4 changes on purpose, so each has a copy saying why, with nothing else changed
+    (`copies-01.py`, log 4732; `copies-02.py`, log 4741): `host-core-tests-05/` (the capability `open`, and v1 on the
+    listener for devices answering as v1 does, `401` without a device's credential and `404` for no route),
+    `core-admin-tests-09/` and `core-invitations-tests-09/` (Core's administration on that listener is v1's unknown
+    route, `404`, where it was `426`), `legacy-routes-tests-06/` (every change that R1 records for replay has a family,
+    and a push registration of an app identifier that the host does not allow is R1's `403`, recorded and replayed,
+    where it was `426`) and `restore-tests-06/` (over TLS on the listener for devices too, which M3f4 routes through the
+    hold, a held host's v1 lets only its health check through, to `401` without a credential, and answers every other
+    v1 request, pairing and an administration route among them, with the hold's `503`). Each built without warnings
+    and passed: 35, 35, 20 and 41 tests (logs 4733–4740) and 33 tests (logs 4742–4743).
+  - `config.example.json5`'s comment was applied before the regression, since the R1 suite's configuration tests read
+    the file (log 4744), giving `notes/m3f4-working-tree-02.sha256`.
+  - The regression (`regression-m3f4/run.sh`, logs 4745–4821, from 16:03:03Z to 16:12:02Z), on the sources of
+    `notes/m3f4-working-tree-02.sha256`: the seven sources, the configuration and the five documents it records had
+    the same digests before and after (log 4745); lint (log 4746), the build with 0 warnings (log 4747), the R1 suite
+    of 376 tests in 66 suites (log 4748) and the harness, 28 PASS (logs 4749–4750, `harness-44/`). 35 suites built
+    without warnings and passed 1,014 tests: `legacy-device-tests-01/` (17) and the 34 of M3f3b's regression, with
+    the five copies in place of those they follow, each passing as many tests as there (997;
+    `notes/m3f4-cmp-m3f3b.txt` and `notes/m3f4-cmp-m3f4.txt` hold the two counts). By the owner's instruction of 27
+    December 2026 nothing was removed: each suite's build output was kept, and the free space of both volumes after
+    each suite is in log 4821; 45,953 MB stayed free under `.tmp/` (47,767 MB before the suites), and 894 MB on the
+    repository's volume.
+  - `Package.resolved` had the same digest before and after.
+- **Requirements:**
+  - API-01 in part: in Core mode every v1 request on the device listener is v1's, with R1's credential and checks,
+    and a paired device's change reaches Core's records only through the converter, with admission.
+  - MIG-03 in part: R1's frozen client pairs, reads and flushes its queue against Core, with conflicts, terminal
+    failures and pending `401` and `503`.
