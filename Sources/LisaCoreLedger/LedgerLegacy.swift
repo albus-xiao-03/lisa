@@ -134,6 +134,17 @@ public struct LegacyWriteContext {
         }
     }
 
+    /// Records the follow-up work a change leaves that the converter writes to Core's records itself, because schema 1
+    /// cannot carry it (a task's confirmation): durably with the transaction, as the projection's follow-ups are (see
+    /// ``CoreLedger/pendingFollowUps(limit:)``).
+    public func followUp(_ payload: Data) throws {
+        try step {
+            _ = try session.query(
+                "INSERT INTO ledger_followups (payload, created_ms) VALUES (?, ?)",
+                [.blob(payload), .integer(nowMilliseconds)])
+        }
+    }
+
     /// Records that every child of the request is decided.
     public func finish() throws {
         try step { try ledger.finishLegacy(session, digest, nowMilliseconds: nowMilliseconds) }
