@@ -72,7 +72,7 @@ extension ReplicaStore {
         let rows = try session.query(
             """
             SELECT o.signed FROM operations o LEFT JOIN decisions d ON d.operation_id = o.operation_id
-            WHERE o.target_type = ? AND o.target_id = ?
+            WHERE o.target_type = ? AND o.target_id = ? AND o.retired_ms IS NULL
               AND ((d.operation_id IS NULL AND o.ready = 1 AND o.revoked = 0 AND o.review IS NULL)
                    OR (d.operation_id IS NOT NULL AND d.outcome != 'rejected'
                        AND NOT EXISTS (SELECT 1 FROM epoch_lineage l WHERE l.epoch = ? AND l.prior = d.epoch)
@@ -89,7 +89,7 @@ extension ReplicaStore {
         for reference in Set(operations.flatMap { MergeRouting.references(of: $0) }).subtracting(ids) {
             guard
                 let row = try session.query(
-                    "SELECT signed, target_type, target_id FROM operations WHERE operation_id = ?",
+                    "SELECT signed, target_type, target_id FROM operations WHERE operation_id = ? AND retired_ms IS NULL",
                     [.blob(reference.bytes)]
                 ).first, let bytes = row[0].blob
             else { continue }
