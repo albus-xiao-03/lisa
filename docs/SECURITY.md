@@ -208,6 +208,16 @@ deliver and verify them.
   - A stored answer holds only what v1 shows the device. A preferences answer, which shows Core-administered values,
     is never stored, and a committed deletion clears every stored answer that shows the item.
   - Request IDs are scoped by device, so one device can neither replay nor take over another's request.
+- **Legacy agenda actions (M3f3a).**
+  - A paired device's agenda action reaches Core only as schema 1's agenda verbs through the ledger's decision, with
+    admission and the projection's rules. R1's services never apply it.
+  - Every fact the action reviews is Core's at the decision and is bound in its resolution: the plan and its
+    revision, the work, its register and its planning facts, the reminder's occurrence, a snooze's end, the event
+    proposal's review digest. A device cannot bind a fact it did not see.
+  - A device's receipts confirm only its own deliveries: a request names notifications, never a device.
+  - Agenda answers show calendar events and event proposals, so they are never stored: a retry renders what Core
+    holds then, and a deleted record is not shown again.
+  - A v1 app cannot see a dispute between the owner's devices, so it cannot settle one (`426`).
 - **Harness.**
   - `lisa-verify` uses synthetic data only, and in fixture mode it opens no network connection.
   - It refuses protected, unknown and changed targets, records every action's intent before acting, and never
