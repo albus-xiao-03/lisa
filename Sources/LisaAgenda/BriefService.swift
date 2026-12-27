@@ -50,46 +50,58 @@ public final class BriefService: Sendable {
     func compose(_ date: LocalDate) throws -> Brief {
         let owner = try settings.currentSettings()
         let now = clock.now()
-        return try store.write { tx in
-            let input = try Self.input(date: date, owner: owner, now: now, in: tx)
-            let composed = BriefComposer.compose(input)
-            let key = Brief.key(date: date, zone: owner.zone)
-            if var brief = try tx.first(Brief.self, RecordQuery.all.filter("natural_key", equals: key)) {
-                brief.version += 1
-                brief.text = composed.text
-                brief.spokenText = composed.spokenText
-                brief.items = composed.items
-                brief.omitted = composed.omitted
-                brief.state = .current
-                brief.generatedAt = now
-                brief.estimatedSpokenSeconds = composed.estimatedSpokenSeconds
-                brief.templateOnly = true
-                brief.lastFailure = nil
-                brief.updatedAt = now
-                return try tx.update(brief)
-            }
-            return try tx.insert(
-                Brief(
-                    localDate: date, zone: owner.zone, version: 1, text: composed.text, spokenText: composed.spokenText,
-                    items: composed.items, omitted: composed.omitted, generatedAt: now,
-                    estimatedSpokenSeconds: composed.estimatedSpokenSeconds, templateOnly: true))
+        return try store.write { tx in try Self.compose(date, owner: owner, now: now, in: tx) }
+    }
+
+    /// Composes the brief for `date` from the records `tx` holds and stores it as the next version of the day's one
+    /// brief, in the caller's transaction. Lisa Core's converter regenerates a paired v1 device's brief with it.
+    package static func compose(_ date: LocalDate, owner: OwnerSettings, now: Date, in tx: any RecordWriting) throws
+        -> Brief
+    {
+        let input = try input(date: date, owner: owner, now: now, in: tx)
+        let composed = BriefComposer.compose(input)
+        let key = Brief.key(date: date, zone: owner.zone)
+        if var brief = try tx.first(Brief.self, RecordQuery.all.filter("natural_key", equals: key)) {
+            brief.version += 1
+            brief.text = composed.text
+            brief.spokenText = composed.spokenText
+            brief.items = composed.items
+            brief.omitted = composed.omitted
+            brief.state = .current
+            brief.generatedAt = now
+            brief.estimatedSpokenSeconds = composed.estimatedSpokenSeconds
+            brief.templateOnly = true
+            brief.lastFailure = nil
+            brief.updatedAt = now
+            return try tx.update(brief)
         }
+        return try tx.insert(
+            Brief(
+                localDate: date, zone: owner.zone, version: 1, text: composed.text, spokenText: composed.spokenText,
+                items: composed.items, omitted: composed.omitted, generatedAt: now,
+                estimatedSpokenSeconds: composed.estimatedSpokenSeconds, templateOnly: true))
     }
 
     func recordFailure(_ date: LocalDate, reason: String) throws {
         let owner = try settings.currentSettings()
         let now = clock.now()
-        try store.write { tx in
-            guard
-                var brief = try tx.first(
-                    Brief.self, RecordQuery.all.filter("natural_key", equals: Brief.key(date: date, zone: owner.zone)))
-            else { return }
-            brief.state = .failed
-            brief.lastFailure = reason
-            brief.updatedAt = now
-            try tx.update(brief)
-        }
+        try store.write { tx in try Self.recordFailure(date, zone: owner.zone, reason: reason, now: now, in: tx) }
         logger.warning("brief generation failed; the previous version is kept", ["date": .public(date.iso)])
+    }
+
+    /// Marks the day's brief failed with `reason`, keeping its last good content, in the caller's transaction; nothing
+    /// when the day has no brief yet.
+    package static func recordFailure(
+        _ date: LocalDate, zone: TimeZoneID, reason: String, now: Date, in tx: any RecordWriting
+    ) throws {
+        guard
+            var brief = try tx.first(
+                Brief.self, RecordQuery.all.filter("natural_key", equals: Brief.key(date: date, zone: zone)))
+        else { return }
+        brief.state = .failed
+        brief.lastFailure = reason
+        brief.updatedAt = now
+        try tx.update(brief)
     }
 
     /// The composer input, gathered from stored records only.
