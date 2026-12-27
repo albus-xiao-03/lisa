@@ -195,7 +195,7 @@ extension DomainProjection {
     /// schedules an idea available for planning and completion marks it explored; completing a block never
     /// completes a task. A current plan is then planned again around the blocks it holds.
     func planning(
-        _ operation: MergeOperation, _ state: EntityState, _ previous: EntityState?, _ origin: InstallationID,
+        _ operation: MergeOperation, _ state: EntityState, _ previous: EntityState?, _ principal: Principal,
         _ records: any RecordWriting, _ now: Date
     ) throws -> [DomainChange] {
         guard let action = PlanningAction(operation), let register = state.plans[action.key] else { return [] }
@@ -228,7 +228,7 @@ extension DomainProjection {
         guard let stored = found else {
             try records.insert(
                 AuditEvent(
-                    action: audit, actor: Self.principal(origin), at: now, affected: [action.blockID],
+                    action: audit, actor: principal, at: now, affected: [action.blockID],
                     outcome: .skipped, detail: "no plan for \(action.date.iso) in \(action.zone.identifier)"))
             return changes
         }
@@ -292,7 +292,7 @@ extension DomainProjection {
         }
         try records.insert(
             AuditEvent(
-                action: audit, actor: Self.principal(origin), at: now, affected: [plan.id.rawValue, action.blockID],
+                action: audit, actor: principal, at: now, affected: [plan.id.rawValue, action.blockID],
                 outcome: reconciliation.applied ? .succeeded : .skipped,
                 detail: reconciliation.notes.isEmpty
                     ? (reconciliation.applied ? "applied" : "no block of the work at the reviewed time")
@@ -366,7 +366,7 @@ extension DomainProjection {
     /// finished reminder stays as it is. A snooze whose instant an earlier firing or a later snooze already covers
     /// changes nothing. Acknowledgement never completes the task.
     func reminder(
-        _ key: EntityKey, _ state: EntityState, _ operation: MergeOperation, _ origin: InstallationID,
+        _ key: EntityKey, _ state: EntityState, _ operation: MergeOperation, _ principal: Principal,
         _ records: any RecordWriting, _ now: Date
     ) throws -> [DomainChange] {
         guard operation.type.entity == .reminder, case .string(let occurrence)? = operation.payload["occurrence"],
@@ -386,7 +386,7 @@ extension DomainProjection {
             if case .delivered(let at) = reminder.state, at >= until { return [] }
             target = .snoozed(until: until)
         }
-        try ReminderService.record(target, on: reminder, by: Self.principal(origin), at: now, in: records)
+        try ReminderService.record(target, on: reminder, by: principal, at: now, in: records)
         return []
     }
 
@@ -397,7 +397,7 @@ extension DomainProjection {
     /// record reflects when it is a candidate, otherwise the first in display order; the conflict stays until the
     /// owner resolves it. Lisa never writes to a calendar.
     func proposal(
-        _ key: EntityKey, _ state: EntityState, _ fields: FieldChanges, _ origin: InstallationID,
+        _ key: EntityKey, _ state: EntityState, _ fields: FieldChanges, _ principal: Principal,
         _ records: any RecordWriting, _ now: Date
     ) throws -> [DomainChange] {
         let id = ProposalID(key.id.rawValue)
@@ -446,7 +446,7 @@ extension DomainProjection {
         let saved = try records.update(updated)
         try records.insert(
             AuditEvent(
-                action: "proposal.reviewed", actor: Self.principal(origin), at: now, affected: [id.rawValue],
+                action: "proposal.reviewed", actor: principal, at: now, affected: [id.rawValue],
                 outcome: .succeeded, detail: "state=\(saved.matchState.name)"))
         return [.proposalChanged(id)]
     }
