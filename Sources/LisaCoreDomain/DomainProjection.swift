@@ -366,36 +366,43 @@ public struct DomainProjection: CoreDomainEffects {
 
     // MARK: Deletion
 
-    /// A committed deletion removes Core's record of the item, removes it from stored briefs and is audited. Each
-    /// item is deleted by its own operation: a device deleting a capture and its idea sends both deletions.
+    /// A committed deletion removes Core's record of the item, removes it from stored briefs and plans and is
+    /// audited. Each item is deleted by its own operation: a device deleting a capture and its idea sends both
+    /// deletions.
     func delete(_ key: EntityKey, by principal: Principal, _ records: any RecordWriting, _ now: Date) throws
         -> [DomainChange]
     {
         let label: String
         let changes: [DomainChange]
+        // The item's title, which stored plans quote in their notes.
+        let titles: Set<String>
         switch key.type {
         case .task:
             let id = TaskID(key.id.rawValue)
-            guard try records.get(LisaTask.self, id: id) != nil else { return [] }
+            guard let task = try records.get(LisaTask.self, id: id) else { return [] }
             try records.delete(LisaTask.self, id: id)
             label = "tasks"
+            titles = [task.title]
             changes = [.taskCancelled(id)]
         case .idea:
             let id = IdeaID(key.id.rawValue)
-            guard try records.get(Idea.self, id: id) != nil else { return [] }
+            guard let idea = try records.get(Idea.self, id: id) else { return [] }
             try records.delete(Idea.self, id: id)
             label = "ideas"
+            titles = [idea.summary]
             changes = [.ideaChanged(id)]
         case .capture:
             let id = CaptureID(key.id.rawValue)
             guard try records.get(Capture.self, id: id) != nil else { return [] }
             try records.delete(Capture.self, id: id)
             label = "captures"
+            titles = []
             changes = []
         case .preference, .planBlock, .reminder, .proposal, .conflict:
             return []
         }
         _ = try DeletionService.markBriefsStale(referencing: [key.id.rawValue], at: now, in: records)
+        try DeletionService.removeFromPlans(citing: [key.id.rawValue], titles: titles, at: now, in: records)
         try records.insert(
             AuditEvent(
                 action: "data.deleted", actor: principal, at: now, affected: ["\(label):\(key.id.rawValue)"],
