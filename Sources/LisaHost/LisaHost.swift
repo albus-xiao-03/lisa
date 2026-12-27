@@ -178,6 +178,7 @@ public final class LisaHost: Sendable {
                 // A paired v1 device's change goes through Core's converter; its answer waits for the follow-ups.
                 LegacyConverter(
                     ledger: core.ledger, store: store, clock: clock, logger: logger, configured: base,
+                    pages: capturedPages,
                     followUps: { [followUps = core.followUps] in _ = await HostCore.applyReleased(followUps) })
             })
         self.settings = settings
