@@ -1,8 +1,9 @@
 // `lisa core`: Lisa Core's status, its enrolled devices and their revocation, and the single-use invitations devices
 // enroll with (R2 plan §5.1, §4.5, §4.2). The introductions that members make, the owner's decisions on them and the
 // delegation to introduce are in CoreIntroductionCommand.swift (§4.3, §4.4), Core's backups, their verification
-// and their restore in CoreBackupCommand.swift (§6), and the review that releases a restore, the fence of another copy
-// and the owner's admission in CoreRecoveryCommand.swift (§6, §8 item 5). Core mode only.
+// and their restore in CoreBackupCommand.swift (§6), the review that releases a restore or a re-anchor run, the fence
+// of another copy and the owner's admission in CoreRecoveryCommand.swift (§6, §8 item 5), and the re-anchor after a
+// lost signing key with each device's text in CoreReanchorCommand.swift (§6). Core mode only.
 //
 // Privilege paths, for the subcommands here and in CoreIntroductionCommand.swift; the other files state their own.
 // While no host runs, `status`, `devices`, `invitations` and `introductions` hold the data directory's lock and read
@@ -24,7 +25,8 @@ struct CoreCommand: AsyncParsableCommand {
         subcommands: [
             Status.self, Devices.self, Revoke.self, Invite.self, Invitations.self, CancelInvitation.self,
             Introductions.self, ApproveIntroduction.self, RejectIntroduction.self, Delegate.self, Backup.self,
-            VerifyBackup.self, Restore.self, Recovery.self, Fence.self, Admission.self, Journal.self,
+            VerifyBackup.self, Restore.self, Recovery.self, Fence.self, Reanchor.self, ReanchorText.self,
+            Admission.self, Journal.self,
         ], defaultSubcommand: Status.self)
 
     struct Status: AsyncParsableCommand {
@@ -487,8 +489,13 @@ enum CoreText {
                     + "evidence"
                 : nil,
             status.recovery.map { recovery in
-                "held for review after restore \(recovery.restore) of the backup taken "
-                    + "\(APIDates.string(from: recovery.sourceCreatedAt)) at position \(recovery.sourcePosition): "
+                (recovery.reanchorRun == true
+                    ? "held for review by re-anchor run \(recovery.restore) at position \(recovery.sourcePosition), "
+                        + "since \(APIDates.string(from: recovery.restoredAt)): Core signing key "
+                        + "\(recovery.signerKeyID) is recorded as lost, and \(recovery.anchorKeyID) replaces it once "
+                        + "the review releases the run; "
+                    : "held for review after restore \(recovery.restore) of the backup taken "
+                        + "\(APIDates.string(from: recovery.sourceCreatedAt)) at position \(recovery.sourcePosition): ")
                     + "Core publishes nothing and serves devices only to take their evidence until the review releases "
                     + recovery.heldScopes.joined(separator: ", ") + "; reserved epoch \(recovery.reservedEpoch)"
             },
