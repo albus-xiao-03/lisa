@@ -106,6 +106,9 @@ public struct CoreRecoveryReview: Hashable, Sendable {
     /// Whether a release recorded why every scope of the restore may be released.
     public var isReleased: Bool { hold.heldScopes.isEmpty }
 
+    /// The run as the owner's messages name it: `restore <ID>`, or `re-anchor run <ID>` for a re-anchor run.
+    public var runName: String { (reanchor == nil ? "restore " : "re-anchor run ") + hold.restore.text }
+
     /// What keeps a release from taking effect, in the order a release checks it; empty when the restore is released
     /// or when the review can release it.
     public var outstanding: [String] {
@@ -125,11 +128,11 @@ public struct CoreRecoveryReview: Hashable, Sendable {
             }
         }
         if deliverySettlement == nil {
-            reasons.append("the owner has not settled the deliveries and reminders the restore holds")
+            reasons.append(
+                "the owner has not settled the deliveries and reminders the "
+                    + (reanchor == nil ? "restore" : "re-anchor run") + " holds")
         }
-        if let witness {
-            reasons += witness.unheldReasons(after: reanchor == nil ? "the backup's cut" : "the ledger's last entry")
-        }
+        if let witness { reasons += witness.outstanding }
         reasons += CoreDeviceEvidence.outstanding(deviceEvidence)
         return reasons
     }
@@ -293,7 +296,7 @@ extension CoreLedger {
             throw CoreLedgerError.invalidRequest("the ledger records no restore \(restore.text)")
         }
         guard !review.isReleased else {
-            throw CoreLedgerError.invalidRequest("restore \(restore.text) is released: its review is closed")
+            throw CoreLedgerError.invalidRequest("\(review.runName) is released: its review is closed")
         }
         return review
     }
@@ -730,19 +733,20 @@ extension CoreLedger {
     }
 
     /// Holds `staged`, a copy of the tail that `verification` verified as extending the restored history, which no
-    /// other connection has open, for review in place of the restored database `live`. In one transaction of the
-    /// staged database it checks the statement against the restored ledger, the fence and the relation again; carries
-    /// the restored database's review records over: its restores, coverage, inventories and fences, where a released
-    /// scope stays released, the later of two verified positions stands, the more settled of two copy entries stands
-    /// (the restored database's, where the owner reviews, when both are as settled), a consumed fence stays consumed,
-    /// and an inventory both record keeps a confirmation only of the copies it now names; and the security events of
-    /// its own history, from the earliest event of a restore it records that the tail does not, or of the restore that
-    /// installed it when the tail records them all. It then records the restore that installed the restored database
-    /// as the staged database's; closes the staged ledger for review (``closeForReview(_:restore:nowMilliseconds:)``),
-    /// which consumes the tail's fences; extends the held scopes of the statement's restore to the tail's head;
-    /// withdraws every held restore's delivery settlement, since the deliveries and reminders are now the tail's;
-    /// settles the copy; and records a security event naming the statement and the tail. Holding the same tail again
-    /// returns its review, so that an interrupted import can resume. `staged` must be migrated to the newest schema.
+    /// other connection has open, for review in place of the restored database `live`. In one transaction of the staged
+    /// database it checks the statement against the restored ledger, the fence and the relation again; carries the
+    /// restored database's review records over: its restores and re-anchor runs, coverage, inventories and fences,
+    /// where a released scope stays released, the later of two verified positions stands, the more settled of two copy
+    /// entries stands (the restored database's, where the owner reviews, when both are as settled), a consumed fence
+    /// stays consumed, and an inventory both record keeps a confirmation only of the copies it now names; and the
+    /// security events of its own history, from the earliest event of a restore it records that the tail does not, or
+    /// of the restore that installed it when the tail records them all. It then records the restore that installed the
+    /// restored database as the staged database's; closes the staged ledger for review
+    /// (``closeForReview(_:restore:nowMilliseconds:)``), which consumes the tail's fences; extends the held scopes of
+    /// the statement's restore to the tail's head; withdraws every held restore's delivery settlement, since the
+    /// deliveries and reminders are now the tail's; settles the copy; and records a security event naming the statement
+    /// and the tail. Holding the same tail again returns its review, so that an interrupted import can resume. `staged`
+    /// must be migrated to the newest schema.
     ///
     /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` when the statement no longer settles a copy of the restored
     ///   ledger or the staged database is not its tail, and ``CoreLedgerError/fenced(_:)`` when `live` is fenced.
@@ -960,6 +964,7 @@ extension CoreLedger {
         }
         try carryWitnesses(from: live, into: session)
         try carryDeviceEvidence(from: live, into: session)
+        try carryReanchors(from: live, into: session)
         for row in try live.query(
             """
             SELECT restore_id, copy_id, challenge, position, fenced_ms, consumed_ms, consumed_by FROM ledger_fences
@@ -1087,7 +1092,7 @@ extension CoreLedger {
             let review = try ledger.heldReview(session, checked.restore)
             guard review.witness?.head == checked.head else {
                 throw CoreLedgerError.invalidRequest(
-                    "the witness of restore \(checked.restore.text) changed while the journal was read: release again")
+                    "the witness of \(review.runName) changed while the journal was read: release again")
             }
             var outstanding = review.outstanding
             let installed = try ledger.installedRestore(session)
@@ -1096,8 +1101,7 @@ extension CoreLedger {
             }
             guard outstanding.isEmpty, let settlement = review.deliverySettlement else {
                 throw CoreLedgerError.invalidRequest(
-                    "restore \(review.hold.restore.text) cannot be released yet: "
-                        + outstanding.joined(separator: "; "))
+                    "\(review.runName) cannot be released yet: " + outstanding.joined(separator: "; "))
             }
             let position = try ledger.identity(session).position
             var basis: String
