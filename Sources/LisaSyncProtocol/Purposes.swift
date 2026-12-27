@@ -75,6 +75,9 @@ extension SigningPurpose {
     public static let planningSuggestion = SigningPurpose(fixed: "lisa-planning-suggestion-v1")
     /// The content of an event proposal the owner reviewed (a proposal action's `digest`).
     public static let proposalReview = SigningPurpose(fixed: "lisa-proposal-review-v1")
+    /// The plan a v1 device acted on: Core's stored plan at the revision its request named (a legacy planning child's
+    /// `plan.proposal_digest` and `inputs.versions_digest`).
+    public static let legacyPlanReview = SigningPurpose(fixed: "lisa-legacy-plan-review-v1")
     /// The digest that names a frozen v1 request at Core: its dataset, its caller's scope and its request ID.
     public static let legacyParent = SigningPurpose(fixed: "lisa-legacy-parent-v1")
     /// The derivation of a dataset's synthetic legacy origin, which no roster ever names.
