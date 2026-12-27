@@ -313,6 +313,15 @@ extension DomainProjection {
     /// The observed suggestion fingerprint of the work's current planning facts, or `nil` when a fact is in conflict:
     /// the owner cannot have seen one value of it.
     static func suggestion(_ action: PlanningAction, _ state: EntityState) -> Digest256? {
+        guard let facts = suggestionFacts(action.subject, on: action.date, state), !facts.conflicted else { return nil }
+        return facts.digest
+    }
+
+    /// The suggestion fingerprint of the work's agreed planning facts on `date`, leaving out a fact in conflict, and
+    /// whether one is; `nil` for a calendar event.
+    static func suggestionFacts(_ subject: PlanSubject, on date: LocalDate, _ state: EntityState) -> (
+        digest: Digest256, conflicted: Bool
+    )? {
         var conflicted = false
         func agreed(_ field: String) -> CanonicalValue? {
             guard let register = state.fields[field] else { return nil }
@@ -324,7 +333,7 @@ extension DomainProjection {
             return nil
         }
         let work: (type: SyncEntityType, id: String)
-        switch action.subject {
+        switch subject {
         case .task(let task): work = (.task, task.rawValue)
         case .idea(let idea): work = (.idea, idea.rawValue)
         case .occurrence: return nil
@@ -332,8 +341,8 @@ extension DomainProjection {
         guard let reference = try? EntityReference(work.id) else { return nil }
         let digest = AgendaDigests.planningSuggestion(
             workType: work.type, workID: reference, estimatedMinutes: agreed("estimated_minutes"),
-            deadline: agreed("deadline"), priority: agreed("priority"), planningDate: action.date.iso)
-        return conflicted ? nil : digest
+            deadline: agreed("deadline"), priority: agreed("priority"), planningDate: date.iso)
+        return (digest, conflicted)
     }
 
     static func title(_ subject: PlanSubject, _ records: any RecordReading) throws -> String {
