@@ -2660,6 +2660,55 @@ routes in M3f4; until then they answer `426` `upgrade_required`. R2-DEC-42 recor
   suggestion. A dispute returns its held blocks to suggestions. A completed block never completes its task. An idea's
   accepted block schedules the idea, and its completion marks it explored.
 
+### Legacy jobs at Core (M3f3b)
+
+M3f3b runs a paired device's brief regeneration and captured-page retrieval on v1 as Core's guarded jobs, through the
+converter of M3f2 with its parent, refusals and retries (plan §5.2, O-4: "Guarded Core jobs with replay identity and
+send uncertainty. One daily identity."). Neither writes a record that replicates: briefs, news items, evidence, raw
+pages and audit records are Core's own. Each request is a parent without children, run by R1's rules at Core with the
+device as principal and R1's audit by the device. `LegacyJobs.swift` in `LisaAPI` holds the jobs. The device's push,
+status, preference and removal routes follow in M3f4, and until then answer `426` `upgrade_required`. R2-DEC-43
+records why each rule was chosen.
+
+- **Brief regeneration** (`POST /v1/briefs/regenerate`, `v1_brief_regenerate`).
+  - R1's checks: a body over the API's limit is `413`, and a `date` that is not a local date is `400`, both
+    recorded. A body that does not decode is ignored, as R1 ignores it; the day is then the owner's local date.
+  - In the conversion's transaction, R1's template composer composes the day's brief from Core's records with the
+    owner's effective settings (M3f3a), and stores it as the next version of the day's one brief, one per local date
+    and zone. It sends nothing, so the brief and the request's answer commit together.
+  - The answer is R1's brief, `200`. Only the brief's identifier is recorded: a retry renders that brief as Core
+    holds it then, whatever the owner's zone and day are then, or `404` "the brief was deleted".
+  - A composition that fails keeps nothing of the transaction. R1's failure is then recorded on the day's brief, its
+    last good content kept, and the failure is answered as R1 answers it (`500` for a record that cannot be read),
+    recorded nowhere, so a retry composes again.
+- **Captured-page retrieval** (`POST /v1/captures/{id}/retrieve`, `v1_capture_retrieve`).
+  - R1's checks, in R1's order, in one transaction: a body over the API's limit (`413`, recorded); a host that
+    cannot read links (`503`, not recorded); the capture (`404`, recorded); a capture whose link is never read (an
+    idea, a text, an Apple News share, one the owner did not make), an item that is gone (`409`, recorded); the page
+    service's claim on the item, which the owner's reads share (`503` with `retryAfterSeconds` 5, not recorded); a
+    page already read (`409`, recorded).
+  - The transaction that passes them records the attempt: the parent is committed `converting`, without children,
+    before the site is asked.
+  - The page is read outside any transaction, under the claim, by the host's reader (R1's one request, within 20
+    seconds). Then one transaction keeps it by R1's rules (the item's text, title and address, its evidence and R1's
+    audit by the device, after checking again that the page was not read meanwhile) and records the answer `200`.
+    The raw page is written first, and removed again when that transaction fails or R1's check refuses the page
+    (`409` or `404`, recorded).
+  - A lasting failure is R1's outcome: R1's audit by the device and `200` with the failure, recorded; the item stays
+    unread. A temporary failure (R1's retryable classes) is audited as in R1 and withdraws the attempt: the
+    `converting` parent without children is removed. The answer is R1's `503` with the site's wait, counted from
+    the time of the failure, and a retry reads again, as R1 never records its `503`.
+  - The recorded answer is the outcome's facts, never the page: the characters kept, whether the text was cut, and
+    a failure's class and summary. A retry renders them over the capture and its item as Core holds them then, or
+    `404` "the capture was deleted" or "the news item was deleted".
+- **Send uncertainty.** A retrieval found `converting` while no attempt reads for it (Core stopped, or could not keep
+  what it read, between the attempt's record and its answer) may have asked the site already. Core never reads the
+  page again for that request: it records and answers `409` `conflict`, from a template, marked `Lisa-Replayed`, as
+  the earlier attempt's outcome. Asking again, under a new request ID, is the new attempt. While an attempt reads,
+  the same request ID is `503` with `retryAfterSeconds` 1, from the router's guard of requests in progress.
+- **Never left converted.** A regeneration or retrieval records its answer with its last transaction. A parent of
+  either found `converted` is `500` and stays as it is.
+
 ## Verification
 
 - **M2.**
