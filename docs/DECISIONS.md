@@ -6702,3 +6702,248 @@ Requirement IDs are R2 requirements unless marked R1.
   - SYNC-07 in part: after a committed deletion, the replica's and Core's files no longer hold the item's content,
     apart from the owner's recoverable edits, and the owner's recorded answers no longer show it where its
     identifier is a lower-case UUID.
+
+## R2-DEC-46 — M3h: the owner harness's M3 cases, M3's findings and the close of M3
+
+- **Origin.**
+  - Plan §9, M3: "Check L04–06, L08, L13–18, L28/29, L32–34, portable D07/08/12, §§10–11 restore and legacy cases,
+    both enrollment modes and exact retry. E-3 and A08 device portions use X2." Plan §10 tells the owner harness to
+    "Ship each runner with its first dependent milestone", with no public egress in fixture mode, and O-6 to author
+    it "solely from requirements, plan and public interfaces. Never consult temporary harnesses, import their
+    fixtures or depend on .tmp for that deliverable."
+  - R2-DEC-18 and R2-DEC-21 to R2-DEC-45 left their harness cases, matrix rows and register entries to M3h, and
+    R2-DEC-18 also the entry of the R1 defect it fixed in the findings register and the matrix's R1 rows. The
+    register's §6 named one owner-harness case due at M3: enrollment preflight and pins. The checkpoint adds a minor
+    finding to put to the owner, and R2-DEC-45's recorded limitations to list in M3's final report.
+  - The owner's instruction of 27 December 2026: complete M3's remaining work with all its verification, then pause
+    temporarily. M4 is not started, and nothing is removed to reclaim storage.
+  - This record covers M3h, planned in `notes/m3h-plan.md` before any of its files and decided on 27 December 2026.
+    No third-party dependency changes. `LisaVerifyCases` gains dependencies on Lisa's own modules (`Package.swift`).
+    The harness gains `SyntheticCertificates.swift`, `CoreBench.swift`, ten case files and `M3Suite.swift`, and
+    `HarnessSuite.swift` adds the M3 cases to the catalogue. M3h-F2's fix (below) changes `DeletionService.swift` in
+    `LisaOwnerData` and `DomainProjection.swift` in `LisaCoreDomain`. M3h-F1's correction, and what M3h-F2's fix
+    changes for v1's block actions, change `docs/API.md` and `docs/SYNC-PROTOCOL.md`.
+- **Decided.**
+  - **Eleven cases in two sessions.** `M3-CORE` holds M3-PREFLIGHT, M3-ENROLL, M3-INTRODUCE, M3-AUTHORITY,
+    M3-LEGACY, M3-CLEANUP and M3-INGEST. `M3-RECOVERY` holds M3-BACKUP, M3-RESTORE, M3-JOURNAL and M3-REANCHOR.
+    They make 165 checks, and the catalogue 39 cases. Each is a fixture-mode case at `fixture-pass` over synthetic
+    identities and data. It keeps Core's data directories, backups and journals and the devices' replicas in its
+    run directory. `Harness/README.md` lists what each case checks.
+  - **Core is Lisa's own host, in process.** A case opens `LisaHost` in Core mode from a synthetic configuration, as
+    `lisa serve` does, without starting a listener. The host's network stack refuses to make an HTTP client, so the
+    harness still opens no network connection. A call that Core places is only recorded in the data directory's
+    dry-run captures.
+  - **Devices run the production clients.** The enrollment, introduction, sync, recovery and re-anchor clients run
+    over real replicas on SQLite files. Their transport passes each request through the pin policy that every real
+    connection passes (`CorePinPolicy`), then to the production `/v2` router (`CoreDeviceAPI`) over the host's
+    ledger, with the client certificate that the TLS server would hand Core. The handshake and the sockets are left
+    to the scratch suites over loopback TLS, and on devices to X2.
+  - **The owner uses the owner's paths.** They are the host's owner transport, the offline functions that `lisa core`
+    runs (backup, restore, fence, tail import, settlement, release, admission, reauthorization, journal verification
+    and re-anchoring) and the import of a local mail directory that `lisa import` runs. Legacy apps speak v1 to the
+    host's in-process device transport, which authenticates R1's credentials as the device listener does.
+  - **The harness makes its own keys and certificates.** Core's signing and export keys and the devices' keys are
+    software P-256 keys. Core's TLS identity and the devices' transport certificates are self-signed X.509 DER
+    certificates that the harness assembles and signs itself (`SyntheticCertificates.swift`), so no `openssl`
+    process runs. Secrets reach the host through `EnvironmentSecretStore` with an explicit dictionary: no key file
+    is written and no process environment is read. The clock is a manual clock that starts at the harness's fixed
+    instant.
+  - **Written from the documents alone.** The cases come from the requirements, the plan, `docs/`, `Harness/` and
+    the product's public interfaces. Nothing under `.tmp/` was read for them, imported, copied or depended on.
+  - **One substitute, named.** R1 has no command that reviews a reviewed message again (D-33), so M3-INGEST queues
+    the message again through Core's record store before its second review, as R1's own test of the rule does. The
+    review, extraction, matching and Core's decisions are the product's. Core's review uses the deterministic rules
+    model, so no model service takes part.
+  - **Faults that the cases found are fixed, never hidden by a case.**
+    - **M3h-F2: a deleted item stayed in stored plans (product; R1's behaviour, carried into Core mode).**
+      M3-CLEANUP found a deleted task's title in Core's day plan, in the change note its replanning wrote ("… no
+      longer fits and is listed as unscheduled"), which v1 serves in the rundown's `changes`. Neither R1's deletion
+      nor Core's projection touched stored plans. `DeletionService.removeFromPlans(citing:titles:at:in:)` now drops
+      a deleted task or idea from every stored plan of any date. The blocks, unscheduled entries and remembered
+      rejections that cite it go, and so does every change note and warning that quotes, in quotation marks, the
+      title of an entry dropped there or the item's title at its deletion. R1's deletion (of tasks, ideas, and
+      captures with their ideas) and Core's projection (of tasks and ideas) call it after the briefs' scrub, in the
+      same transaction. The replanning that follows then compares with the plan without the item and names it
+      nowhere. The fix answers R2-SYNC-07's generated caches and R1's DATA-05; like R2-DEC-18's, it fixes an R1
+      defect on the way.
+      M3h's formal regression then found what the fix changes for v1 (log 5261). A deleted item's blocks leave every
+      stored plan with it, so a v1 device that acts on one meets R1's checks first: `409` for the plan's revision it
+      read, then `404` for the block. R2-DEC-42's `404` "the task was deleted" (or idea), before any child, stays
+      the converter's answer for a stored plan that still holds a block of work Core does not hold. R2-DEC-42's
+      text is kept as written, and `docs/API.md` and `docs/SYNC-PROTOCOL.md` now say this. The temporary test that
+      read the deleted task's locked block from Core's plan after the deletion is corrected in
+      `legacy-agenda-tests-05/`.
+    - **M3h-F1: a pairing code does not outlive a closed admission (documentation).** M3-LEGACY found that a code
+      refused while admission is closed does not pair once admission opens. Pairing codes live only in the running
+      host's memory, and admission opens only while no host runs (`lisa core admission open`). What holds is that
+      the `503` comes before the code is checked, so the code is neither spent nor counted as a failed attempt.
+      R2-DEC-44's "the code is kept for a pairing once admission opens" and "keeps its code" are wrong. Its text is
+      kept as written and corrected here, and `docs/API.md` and `docs/SYNC-PROTOCOL.md` now say that the owner
+      creates a new code. There is no security effect: nothing pairs without a fresh code from the owner.
+  - **Mutation survivors strengthen the cases.** mutations-75 found two product faults that M3-ENROLL missed. One
+    let a cancelled invitation through to its challenge (e02); the device's request then failed only because
+    cancellation had cleared the invitation's token. The other answered other bytes for a used invitation with its
+    committed result (e03). M3-ENROLL now checks that Core refuses the used (`409`) and the cancelled (`403`)
+    invitation at the challenge, with no request carrying a token after it. It also checks that other signed bytes
+    for the used invitation answer `409` and enroll nothing.
+  - **L08 and L34 at Core.** Reading the cases against plan §9's list found no M3 evidence for L08 and L34, so
+    M3-INGEST was added. A member's correction of an extracted task is Core's owner correction, kept across a second
+    review of the same message with no new task, at Core and in the member's replica (L08). A message from an
+    unknown sender tells Lisa to approve a device, revoke the member, add the sender's address, replace Core's key
+    and grant the sender permissions. Its lines become unconfirmed tasks for the owner's review. Core's roster,
+    signer, pins, devices, invitations, admission, pending introductions and preferences, and the member's verified
+    trust, stay unchanged (L34).
+- **Rejected.**
+  - Sockets and TLS in the M3 cases. The harness opens no network connection, and a listener would need ports that
+    another process may hold. Loopback TLS is the scratch suites' work, and TLS on devices is X2's.
+  - Reusing the scratch suites' helpers, fixtures or scripts: O-6 forbids it.
+  - A product command that reviews a reviewed message again, added only for the harness: D-33 is R1's behaviour.
+  - Running the `lisa` command line in child processes. The cases call the functions it runs; the R1 suite and the
+    scratch suites check its parsing.
+  - For M3h-F2: a subject on every plan note, so that a note quoting the item under an earlier title is found too.
+    It would change stored plans' format and R1's planner for a note about an item that no plan holds any more.
+  - For M3h-F1: keeping pairing codes across a restart, so that a code refused while admission was closed pairs
+    later. R1 keeps codes only in memory, so that they die with the host; persisting them would put a pairing
+    secret on disk.
+- **Recorded limitations.**
+  - The cases are fixture evidence of the integrated product on one Linux machine. They do not exercise the TLS
+    handshake, the listeners' sockets, the `lisa` command line's parsing, Apple platforms, physical devices, live
+    providers or deployment.
+  - Where plan §9's checks for M3 stand:
+    - in the owner harness: L04, L05, L06, L14 and L16 (M3-AUTHORITY); L08 and L34 at Core (M3-INGEST); L28's
+      decisions, positions and revocations across a restart (M3-AUTHORITY); L29 (M3-RESTORE); L32's bound on a
+      certificate's lifetime (M3-ENROLL); D07 (M3-ENROLL), D08 (M3-BACKUP) and D12 with Core's calls
+      (M3-RESTORE); the restore and legacy cases, pin mode and the exact retry;
+    - in scratch suites only, at Core: L13 (an expired cursor recovers from a snapshot and keeps pending local
+      work), L17 (a revocation removes the origin's undecided effects at once, and a revoked member's unseen delete
+      is released by a verified final non-application proof) and L18 (every start of Core is a new writer
+      incarnation), in `ledger-engine-tests-03/`, `ledger-tests-06/` and `authority-tests-08/`;
+    - not at M3: L15 (M5 and M6); L28's outbox and unknown outcomes (M8; only R1-mode tests touch them, and they
+      close no R2 case); L33 at Core (E-4, `BLOCKED_PERMISSION` until O-3); `ca` mode end to end (P-08; the
+      preflight's refusal of `ca` mode without its digest is checked); L08 with fallback models and L34's model
+      content (M7).
+  - Plan §10's scenario rows that name M3 among their stages hold more than plan §9's list for M3. M3 ran the parts
+    that §9's checks, the restore and legacy cases, both enrollment modes and the exact retry cover, and the
+    register's §5 says row by row what ran. These parts are not among M3's records, and they stay open:
+    - S-01–03: the command line against every route, 50 ordered changes, and a crash between a partial receipt and
+      its reply. R1's frozen client and its queue file ran against Core (R2-DEC-44); reverse relay is M6's;
+    - S-06–08 at Core: the cases that the register's §5 row lists as open, with the stall measurements;
+    - S-11/12: the claims at a backup cut and the handoff interruptions, which are §8's claims (M8). A restore's
+      settlement of R1's deliveries at the cut ran (R2-DEC-29, R2-DEC-30, R2-DEC-32);
+    - S-16/17 at Core: decompression, cycles and fan-out, delayed chunks and bursts. Real disk full is E-4;
+    - S-18: duplicate intent and a deliberate successor;
+    - S-20: a stale heartbeat, a swapped volume, signals, a reboot and the refusal of production fault injection,
+      which come with M4's image. Its lock ran (D07; M3-ENROLL, M3-BACKUP);
+    - F-06 at Core beyond R2-DEC-13's binding of an action to the block it acted on.
+
+    Whether they must run before M3's acceptance is put to the owner in M3's final report.
+  - Two items that earlier decisions left within M3 stay open. Core publishes no `/v2` projection of its event
+    proposals with their review digest: R2-DEC-13 gave it to M3c, and R2-DEC-17 carried it as DATA-03's (M3/M5).
+    Paired v1 apps review proposals through the converter, which computes the digest (R2-DEC-42). Core's export
+    (§5.1), which would list unseen devices (R2-DEC-21), is built by no step of M3's list. Both go to the owner with
+    the rows above.
+  - D12 is checked with Core's calls only: after the release, Core places neither the call it placed before the cut
+    nor the call still open at the cut, which the owner's settlement cancelled. Emails, notification submissions and
+    outcomes that a crash left uncertain are not checked in the harness; L28's unknown outcomes are M8's.
+  - The adoption of another history's journal at a restore is checked in scratch suites only. M3-JOURNAL checks
+    that the released Core continues its own journal.
+  - Two behaviours seen while writing the cases are recorded as they are. A backup's read-only connection to Core's
+    database leaves an empty write-ahead log and its index beside it where there were none. Without a credential,
+    the devices' transport answers v1's health check `401`, held or not, while the owner's transport answers `200`.
+  - M3h-F2's bounds. Notes carry no subject: a note that quotes the item under an earlier title, in a plan that
+    holds no entry of it, stays, and one that quotes another item of exactly the same title goes too. Delivered
+    notifications and their history, whose texts quote titles, are M8's (NOT-05, R2-L27). For deleted content,
+    deletion wins over §3.4's "Preserve distinct plan and brief versions", as R1's rule for briefs already does.
+  - The minor finding kept open since M3f2 goes to the owner in M3's final report. `LegacyConverter.milliseconds()`
+    floors the clock's floating-point time, so a legacy request's ledger time can be one millisecond short of the
+    instant, where `Date.millisecondsSince1970` rounds it (R2-DEC-43).
+  - Everything ran on Linux with synthetic data. No Apple platform, physical device or R1 app took part.
+- **M3's plan items not delivered here.** They stay open and are not claimed, so M3's acceptance is not claimed
+  either.
+  - §4's production issuer and full certificate checks, with `ca` mode: P-08 is pending with the owner.
+  - The Keychain adapter and the Apple entry points for pairing, manual input, camera permission recovery, one
+    durable edit and receipt lookup. This is Apple platform work, passed to M5 with the adapters (R2-DEC-22,
+    R2-DEC-25).
+  - Removing the Mac app's normal automatic host and isolating the old UI from R2 data before X2's build. It is code
+    of `Apps/Mac` that cannot be compiled or run here, due before the first X2 build on the owner's Mac.
+  - The development-only image and verification Compose for the isolated X2 Core, with its host-step checks and the
+    post-commit bad-result fault compiled only into verification builds. Docker is blocked until O-3 is decided.
+  - The X2 harness and Apple setup, and the device portions of E-3 and A08: the owner's, on Apple platforms and
+    devices.
+  - E-2 for the M3 modules, on the owner's Mac, and E-4, which needs O-3.
+  - §8's reservation, firing and suppression of device-held slots, and the outbox's claims and unknown outcomes.
+    R2-DEC-12 and R2-DEC-13 passed them to M8, and M3 enables no dispatch of its own: in Core mode deliveries stay
+    R1's, which paired v1 apps keep (R2-DEC-44), and a restore holds and settles them (R2-DEC-29, R2-DEC-30,
+    R2-DEC-32).
+- **Obligations on later milestones.**
+  - Before X2: the items above, with the owner's decisions P-08 and O-3.
+  - M4: the container portions of D07, D08 and D12, and S-20.
+  - M5: the Apple adapters and entry points, and the recoverable edits' screen (R2-DEC-45).
+  - M7: L08 with fallback models and L34's model content.
+  - M8: §8's device-held slots, L28's outbox, claims and unknown outcomes, and D12 for emails, notification
+    submissions and uncertain outcomes.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic identities and data,
+  over real SQLite files, with Lisa Core as Lisa's own host in process. No Apple platform, physical device, R1 app
+  or network connection took part.
+  - Development (logs 5090–5227): harness builds, lint and runs in `harness-m3h-dev-01/` to `harness-m3h-dev-31/`.
+    - Seven builds failed on the new cases' own compile errors (logs 5090, 5100, 5103, 5104, 5166, 5216, 5217).
+    - Lint first found long lines and line breaks in the new files, with `Package.swift`'s two earlier findings
+      because that run included it (log 5097). It then found a missing trailing comma and long lines (log 5183),
+      and was clean after that (logs 5184, 5209, 5219).
+    - Every failed run is classified:
+      - errors in the cases' construction or expectations, corrected in the cases (runs 01, 02, 06, 07, 16, 17, 19,
+        20, 22 and 23): an enrollment request the case built wrongly, the order of challenge and request, the
+        never-seen listing, a relayed duplicate, a backup's empty log, a held health check, the time of D12's
+        first call, and when a released Core continues or adopts a journal;
+      - M3h-F1 (run 09);
+      - M3h-F2 (runs 11 to 13).
+    - The whole catalogue passed: 38 PASS before M3-INGEST (logs 5186, 5215) and 39 PASS after (log 5227).
+  - M3h-F2: two diagnostics found the canary in Core's `plans` table (logs 5119–5120). Scratch suites in R1 mode and
+    through Core's projection each built without warnings and passed: `plan-cleanup-tests-01/` (logs 5125–5126),
+    `-02/` (logs 5127–5128) and `-03/` (8 tests in 2 suites; logs 5131–5132). M3-CLEANUP then passed (run 15, log
+    5130).
+  - Mutation checks, each mutation alone; every source was restored and its digest checked:
+    - `mutations-74/` (logs 5133–5158, summary 5159): 24 faults of M3h-F2's fix in `package` mode against
+      `plan-cleanup-tests-03/`, and 2 in `harness` mode against M3-CLEANUP. All 26 were killed.
+    - `mutations-75/` (logs 5187–5206, summary 5207): 20 product faults in `harness` mode against the M3 cases. They
+      hit the pin policy, owner texts, invitations, introductions, the ledger's authority, the converter, backup,
+      restore, held mode, the journal and re-anchoring. 18 were killed; e02 and e03 survived (above).
+    - `mutations-76/` (logs 5211–5214): e01, e02 and e03 against the strengthened M3-ENROLL. All 3 were killed.
+    - `mutations-77/` (logs 5221–5225, summary 5226): 5 faults of the review, the extraction's validation and
+      Core's projection against M3-INGEST. All 5 were killed.
+    - `mutations-78/` (logs 5228–5229, summary 5230): p01 and p02 again, because M3-ENROLL's strengthening changed
+      the file that also holds M3-PREFLIGHT after mutations-75 ran them. Both were killed by the same checks.
+    - In all, the M3 cases in their final form killed the 27 distinct product faults run against them in `harness`
+      mode, and `plan-cleanup-tests-03/` the 24 in `package` mode. `notes/m3h-mutations-74.md` to `-78.md` give each
+      fault and the checks that failed.
+  - The formal regression (`regression-m3h/run.sh`, logs 5231 to 5327, from 23:05:41Z to 23:26:06Z) ran on
+    `8b78e5dd` with the files of `notes/m3h-working-tree-02.sha256` in the working tree: the product's two files,
+    `Package.swift`, every harness source, the harness README and the seven documents. They had the same digests
+    before and after (logs 5232 and 5327), and so had the tree, whose fingerprint is `3397afc8…` over 1,042 files.
+    - Lint found nothing (log 5233). The incremental debug build (log 5234), the whole package from empty build
+      directories in debug and in release (logs 5238 and 5241) and the harness built alone (log 5244) each exited 0
+      with no warning.
+    - The R1 suite passed, 376 tests in 66 suites, in each of the three builds (logs 5235, 5239 and 5242).
+    - The owner harness passed its 39 cases in each of four runs (logs 5236, 5240, 5243 and 5245; `harness-46/` to
+      `harness-49/`), with the case list digest `7ac36d08…`. The preflight against an absent state directory
+      created nothing (log 5237).
+    - Of the 40 temporary suites, 39 built without warnings and passed, 1,053 tests in all (logs 5246 to 5325).
+      `legacy-agenda-tests-04/` built without warnings, and one of its 36 tests failed (log 5261): what M3h-F2's
+      fix changes for v1, above. Its copy `legacy-agenda-tests-05/` built without warnings and passed its 36 tests
+      (logs 5328 and 5329). `mutations-79/` (logs 5330 to 5333) then ran three faults against it: a deleted item's
+      locked block kept in stored plans, every block kept, and `426` for a stored block of deleted work. All three
+      were killed, and both sources were restored and checked.
+  - `Package.resolved` had the same digest throughout.
+- **Requirements:**
+  - Owner-harness evidence (fixture-pass, agent, Linux), for the parts each case checks:
+    - TRUST-01, TRUST-02 and ADD1-06 (S-04/05; M3-PREFLIGHT, M3-ENROLL);
+    - ADD1-04 and ADD1-05 (F-02; M3-INTRODUCE);
+    - SYNC-01 to SYNC-03, TRUST-03 and API-03 (L04–06, L14, L16, L28; M3-AUTHORITY);
+    - API-01, API-02, MIG-02 and MIG-03 (S-01's legacy portion; M3-LEGACY);
+    - SYNC-07 (S-19, F-01; M3-CLEANUP);
+    - WORK-03, TRUST-05 and SCOPE-02 (L08, L34; M3-INGEST);
+    - CORE-04 (D07, N-A; M3-ENROLL, M3-JOURNAL);
+    - CORE-06 and NOT-06 (D08, L29, D12, F-03; M3-BACKUP, M3-RESTORE, M3-JOURNAL);
+    - TRUST-03 (S-09/10; M3-REANCHOR).
+  - DEV-02: the catalogue of 39 cases, written apart from `.tmp/` (O-6).
+  - R2-SYNC-07 and R1's DATA-05: stored plans after a deletion (M3h-F2).
