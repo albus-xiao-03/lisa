@@ -107,6 +107,10 @@ public struct CoreRecoveryReviewSummary: Codable, Hashable, Sendable {
     public var outstanding: [String]
     /// What Core's evidence journal witnessed of the restore's backup, or nil when the restore recorded no witness.
     public var witness: CoreRestoreWitnessSummary?
+    /// The re-anchor that the run records, or nil when the run is a restore (R2-DEC-37). A re-anchor run's cut is
+    /// Core's own head when the run held it: `manifestDigest` is the digest of the run's record, and
+    /// `sourceCreatedAt` when the run held the ledger.
+    public var reanchor: CoreReanchorRunSummary?
 
     init(_ review: CoreRecoveryReview) {
         let hold = review.hold
@@ -127,6 +131,7 @@ public struct CoreRecoveryReviewSummary: Codable, Hashable, Sendable {
         copies = review.copies.map(CoreRecoveryCopySummary.init)
         outstanding = review.outstanding
         witness = review.witness.map(CoreRestoreWitnessSummary.init)
+        reanchor = review.reanchor.map(CoreReanchorRunSummary.init)
     }
 }
 
@@ -174,13 +179,16 @@ public struct CoreRecoveryDevicesSummary: Codable, Hashable, Sendable {
     public var contained: Bool
     public var installations: [CoreIdentityReviewEntrySummary]
     public var evidence: [CoreDeviceEvidenceSummary]
+    /// Whether the run that holds or held Core is a re-anchor run rather than a restore.
+    public var reanchorRun: Bool
 
-    init(_ review: CoreIdentityReview, evidence: [CoreDeviceEvidence]) {
+    init(_ review: CoreIdentityReview, evidence: [CoreDeviceEvidence], reanchorRun: Bool) {
         restore = review.run.text
         state = review.state.rawValue
         contained = review.contained
         installations = review.entries.map(CoreIdentityReviewEntrySummary.init)
         self.evidence = evidence.map(CoreDeviceEvidenceSummary.init)
+        self.reanchorRun = reanchorRun
     }
 }
 
@@ -263,12 +271,15 @@ public struct CoreFenceRequestSummary: Codable, Hashable, Sendable {
     public var name: String
     /// The request as owner text, `lisa-fence:1:…`, for `lisa core fence` at the copy.
     public var request: String
+    /// Whether the review is a re-anchor run's rather than a restore's.
+    public var reanchorRun: Bool
 
-    init(_ request: CoreFenceRequest) {
+    init(_ request: CoreFenceRequest, reanchorRun: Bool) {
         restore = request.restore.text
         copy = request.copy.text
         name = request.name
         self.request = request.ownerText
+        self.reanchorRun = reanchorRun
     }
 }
 
@@ -276,6 +287,9 @@ public struct CoreFenceRequestSummary: Codable, Hashable, Sendable {
 public struct CoreRecoveryAttestationSummary: Codable, Hashable, Sendable {
     public var restore: String
     public var copy: CoreRecoveryCopySummary
+    /// Whether the review is a re-anchor run's, for which the attestation settles the copy; for a restore's it settles
+    /// nothing.
+    public var reanchorRun: Bool
 }
 
 /// How the owner settles the deliveries and reminders a restore holds (R2 plan §8 item 5).
@@ -413,12 +427,15 @@ public struct CoreReauthorizationSummary: Codable, Hashable, Sendable {
     public var reauthorizedAt: Int64
     /// Whether this run recorded it; false when the owner had already reauthorized it.
     public var changed: Bool
+    /// Whether the run that installed the database is a re-anchor run rather than a restore.
+    public var reanchorRun: Bool
 
-    init(_ record: CoreReauthorization) {
+    init(_ record: CoreReauthorization, reanchorRun: Bool) {
         installation = record.installation.text
         restore = record.run.text
         reauthorizedAt = record.reauthorizedMilliseconds
         changed = record.isNew
+        self.reanchorRun = reanchorRun
     }
 }
 
@@ -538,12 +555,15 @@ extension LisaHost {
     public static func coreRecoveryListing(settings: HostSettings, now: Date = Date()) throws -> CoreRecoveryListing {
         try readReview(settings, now: now) { storage in
             let inspection = try CoreLedgerInspection(storage: storage)
+            let runs = Set(try inspection.reanchors().map(\.run))
             return CoreRecoveryListing(
                 dataset: try inspection.overview().status.dataset.text,
                 reviews: try inspection.recoveryReviews().map(CoreRecoveryReviewSummary.init),
                 fences: try inspection.fences().map(CoreRecoveryFenceSummary.init),
                 devices: try inspection.identityReview().map { review in
-                    CoreRecoveryDevicesSummary(review, evidence: try inspection.deviceEvidence(run: review.run))
+                    CoreRecoveryDevicesSummary(
+                        review, evidence: try inspection.deviceEvidence(run: review.run),
+                        reanchorRun: runs.contains(review.run))
                 })
         }
     }
@@ -555,7 +575,8 @@ extension LisaHost {
     {
         let copy = try copyID(copy)
         return try readReview(settings, now: now) { storage in
-            CoreFenceRequestSummary(try CoreLedger.fenceRequest(storage: storage, copy: copy))
+            let request = try CoreLedger.fenceRequest(storage: storage, copy: copy)
+            return CoreFenceRequestSummary(request, reanchorRun: try isReanchorRun(storage, request.restore))
         }
     }
 
@@ -571,12 +592,13 @@ extension LisaHost {
         return try changeReview(settings, now: now) { storage in
             let request = try CoreLedger.addCopy(
                 storage: storage, name: name, restore: restore, nowMilliseconds: milliseconds(now))
-            return CoreFenceRequestSummary(request)
+            return CoreFenceRequestSummary(request, reanchorRun: try isReanchorRun(storage, request.restore))
         }
     }
 
-    /// Records the owner's attestation that `copy` is stopped and cannot start. It settles nothing: a release needs
-    /// every copy fenced.
+    /// Records the owner's attestation that `copy` is stopped and cannot start. For a restore it settles nothing: a
+    /// release needs every copy fenced. For a re-anchor run it settles the copy, which holds only the lost key and so
+    /// cannot extend the signed history (R2-DEC-37).
     public static func attestCoreRecoveryCopy(
         settings: HostSettings, copy: String, attestation: String, now: Date = Date()
     ) throws -> CoreRecoveryAttestationSummary {
@@ -584,7 +606,9 @@ extension LisaHost {
         return try changeReview(settings, now: now) { storage in
             let entry = try CoreLedger.attestCopy(
                 storage: storage, copy: copy, attestation: attestation, nowMilliseconds: milliseconds(now))
-            return CoreRecoveryAttestationSummary(restore: entry.restore.text, copy: CoreRecoveryCopySummary(entry))
+            return CoreRecoveryAttestationSummary(
+                restore: entry.restore.text, copy: CoreRecoveryCopySummary(entry),
+                reanchorRun: try isReanchorRun(storage, entry.restore))
         }
     }
 
@@ -605,11 +629,12 @@ extension LisaHost {
     /// Settles the deliveries and reminders that `restore`, or the newest restore that holds Core, holds (R2 plan §8
     /// item 5), in one transaction with the settlement's record. It is the review's last step before the release: the
     /// inventory must be confirmed and every copy in it fenced and its tail imported, since a copy may send or fire
-    /// until its fence. `cancelOpen` closes every delivery still open, outcome unknown where an attempt may have
-    /// submitted it, and suppresses every reminder already due; `resumeOpen` records the owner's statement that no
-    /// copy the restore replaced could have sent them, and changes none, so that the host's recovery after downtime
-    /// handles them when it starts. Either is audited. When the restore read Core's evidence journal, the journal in
-    /// `core.journalDirectory` is read again first and what copies wrote until their fences is recorded
+    /// until its fence; for a re-anchor run, a copy may instead be attested stopped (R2-DEC-37). `cancelOpen` closes
+    /// every delivery still open, outcome unknown where an attempt may have submitted it, and suppresses every reminder
+    /// already due; `resumeOpen` records the owner's statement that no copy the restore replaced could have sent them,
+    /// and changes none, so that the host's recovery after downtime handles them when it starts. Either is audited.
+    /// When the restore read Core's evidence journal, the journal in `core.journalDirectory` is read again first and
+    /// what copies wrote until their fences is recorded
     /// (``CoreLedger/refreshWitness(storage:restore:directory:nowMilliseconds:)``); then, under either settlement,
     /// every delivery the journal witnessed being submitted that is still open becomes outcome unknown.
     public static func settleCoreDeliveries(
@@ -619,34 +644,45 @@ extension LisaHost {
         return try changeReview(settings, now: now) { storage in
             var review = try heldReview(storage, named)
             let restore = review.hold.restore
+            let run = review.reanchor != nil
             var unsettled = [String]()
             if review.inventoryConfirmedMilliseconds == nil {
                 unsettled.append("the owner has not confirmed the inventory complete")
             }
-            for copy in review.copies where copy.state != .fenced {
-                unsettled.append("copy \"\(copy.name)\" is not settled by its fence")
+            // A re-anchor run's copy that the owner attested stopped is settled: it holds only the lost key.
+            for copy in review.copies where copy.state != .fenced && !(run && copy.state == .attested) {
+                unsettled.append(
+                    "copy \"\(copy.name)\" is "
+                        + (run ? "neither fenced nor attested stopped" : "not settled by its fence"))
             }
             guard unsettled.isEmpty else {
+                let until =
+                    run
+                    ? ", or attested stopped, since a copy may send or fire until it stops: "
+                    : ", since a copy may send or fire until its fence: "
                 throw HostError.refused(
-                    "the deliveries and reminders of restore \(restore.text) are settled last, once the inventory is "
-                        + "confirmed and every copy in it is fenced and its tail imported, since a copy may send or "
-                        + "fire until its fence: " + unsettled.joined(separator: "; "))
+                    "the deliveries and reminders of \(review.runName) are settled last, once the inventory is "
+                        + "confirmed and every copy in it is fenced and its tail imported" + until
+                        + unsettled.joined(separator: "; "))
             }
             if let witness = review.witness, witness.mode == .journal {
-                let directory = try witnessJournal(settings, restore: restore, journal: witness.journal)
-                review = try readingJournal(restore) {
+                let directory = try witnessJournal(settings, run: review.runName, journal: witness.journal)
+                review = try readingJournal(review) {
                     try CoreLedger.refreshWitness(
                         storage: storage, restore: restore, directory: directory, nowMilliseconds: milliseconds(now))
                 }
             }
             let witnessed = review.witness?.witnessedDeliveries ?? []
             let reason =
-                "closed when the owner settled Lisa Core restore \(restore.text) as \(settlement.rawValue): a copy "
-                + "that the restore replaced may have sent or fired it"
+                "closed when the owner settled Lisa Core \(review.runName) as \(settlement.rawValue): "
+                + (run ? "another copy of the dataset" : "a copy that the restore replaced")
+                + " may have sent or fired it"
             let witnessReason =
-                "outcome unknown since the owner settled Lisa Core restore \(restore.text): Core's evidence journal "
-                + "witnessed it being submitted after the restored backup was taken, so a copy that the restore "
-                + "replaced may have sent it"
+                "outcome unknown since the owner settled Lisa Core \(review.runName): Core's evidence journal "
+                + "witnessed it being submitted after "
+                + (run
+                    ? "the ledger's last entry, so another copy of the dataset"
+                    : "the restored backup was taken, so a copy that the restore replaced") + " may have sent it"
             var closure = DeliveryRecoveryClosure()
             var witnessClosure = DeliveryWitnessClosure()
             var suppressed = 0
@@ -690,7 +726,9 @@ extension LisaHost {
     /// `core.journalDirectory` first, and the last release makes this Core the journal's writer at the head the review
     /// read last (``CoreLedger/releaseRestore(storage:restore:signingKeys:settings:journal:nowMilliseconds:)``); when
     /// the owner restored without reading it, the last release begins a new journal in its place, which Core begins
-    /// in a configured directory that holds no entry.
+    /// in a configured directory that holds no entry. A re-anchor run is released the same way (R2-DEC-37): the
+    /// configured signing key must be the run's new key, which its last release opens where the lost key ends and with
+    /// which it signs the proof that `lisa core reanchor-text` names.
     public static func releaseCoreRestore(
         settings: HostSettings, secrets: any SecretStore, restore: String?, now: Date = Date()
     ) throws -> CoreRecoveryReleaseSummary {
@@ -704,11 +742,21 @@ extension LisaHost {
             } else {
                 target = reviews.first { !$0.isReleased }
             }
+            // A run's last release opens its new key and signs with it: no other configured key can release it.
+            if let target, !target.isReleased, let reanchor = target.reanchor,
+                KeyID(signingKey.publicKey) != reanchor.newKeyID
+            {
+                throw HostError.refused(
+                    "the configured signing key is key \(KeyID(signingKey.publicKey).hex), but \(target.runName) "
+                        + "replaces lost key \(reanchor.lostKeyID.hex) with key \(reanchor.newKeyID.hex), the key "
+                        + "configured when the run began, and its release opens and signs with that key: configure it "
+                        + "as Core's signing key, then release again")
+            }
             var journal: CoreJournalDirectory?
             if let target, !target.isReleased, let witness = target.witness, witness.mode == .journal {
-                journal = try witnessJournal(settings, restore: target.hold.restore, journal: witness.journal)
+                journal = try witnessJournal(settings, run: target.runName, journal: witness.journal)
             }
-            let release = try readingJournal(target?.hold.restore) {
+            let release = try readingJournal(target) {
                 try CoreLedger.releaseRestore(
                     storage: storage, restore: restore, signingKeys: [signingKey], journal: journal,
                     nowMilliseconds: milliseconds(now))
@@ -740,13 +788,13 @@ extension LisaHost {
         let installation = try installationID(installation)
         return try changeReview(settings, now: now) { storage in
             do {
-                return CoreReauthorizationSummary(
-                    try CoreLedger.reauthorize(
-                        storage: storage, installation: installation, nowMilliseconds: milliseconds(now)))
+                let record = try CoreLedger.reauthorize(
+                    storage: storage, installation: installation, nowMilliseconds: milliseconds(now))
+                return CoreReauthorizationSummary(record, reanchorRun: try isReanchorRun(storage, record.run))
             } catch CoreLedgerError.recoveryHeld {
                 throw HostError.refused(
-                    "a restore holds Lisa Core for review: devices are reauthorized once the review releases it; "
-                        + "`lisa core recovery` shows what is outstanding")
+                    "\(holder(storage)) holds Lisa Core for review: devices are reauthorized once the review releases "
+                        + "it; `lisa core recovery` shows what is outstanding")
             } catch CoreLedgerError.revoked {
                 throw HostError.refused(
                     "installation \(installation.text) is revoked, in Core's roster or in a roster a device reported: "
@@ -761,7 +809,14 @@ extension LisaHost {
         -> CoreAdmissionSummary
     {
         try changeReview(settings, mode: "core-admission", now: now) { storage in
-            let changed = try CoreLedger.setAdmission(storage: storage, open: open, nowMilliseconds: milliseconds(now))
+            let changed: Bool
+            do {
+                changed = try CoreLedger.setAdmission(storage: storage, open: open, nowMilliseconds: milliseconds(now))
+            } catch CoreLedgerError.recoveryHeld {
+                throw HostError.refused(
+                    "\(holder(storage)) holds Lisa Core for review: admission opens only once the review releases it; "
+                        + "`lisa core recovery` shows what is outstanding")
+            }
             let status = try CoreLedgerInspection(storage: storage).overview().status
             return CoreAdmissionSummary(
                 dataset: status.dataset.text, admissionOpen: status.admissionOpen,
@@ -1146,19 +1201,32 @@ extension LisaHost {
                 "this Core records no restore \(restore.text); `lisa core recovery` lists the restores it records")
         }
         guard !review.isReleased else {
-            throw HostError.refused("restore \(restore.text) is released: its review is closed")
+            throw HostError.refused("\(review.runName) is released: its review is closed")
         }
         return review
     }
 
-    /// The directory of the evidence journal `journal` that restore `restore` read, which its review reads again: the
-    /// configured directory, checked where it lies as Core checks it when it starts.
-    static func witnessJournal(_ settings: HostSettings, restore: RestoreID, journal: JournalID?) throws
+    /// What holds the ledger of `storage`, as a refusal names it: `a restore`, or the re-anchor run that holds it.
+    static func holder(_ storage: LisaStorage) -> String {
+        guard let held = try? CoreLedgerInspection(storage: storage).recoveryReviews().first(where: { !$0.isReleased }),
+            held.reanchor != nil
+        else { return "a restore" }
+        return held.runName
+    }
+
+    /// Whether `run` is a re-anchor run of the ledger of `storage` rather than a restore.
+    static func isReanchorRun(_ storage: LisaStorage, _ run: RestoreID) throws -> Bool {
+        try CoreLedgerInspection(storage: storage).reanchors().contains { $0.run == run }
+    }
+
+    /// The directory of the evidence journal `journal` that the restore or re-anchor run named `run` read, which its
+    /// review reads again: the configured directory, checked where it lies as Core checks it when it starts.
+    static func witnessJournal(_ settings: HostSettings, run: String, journal: JournalID?) throws
         -> CoreJournalDirectory
     {
         let reading =
-            "restore \(restore.text) read Core's evidence journal \(journal?.text ?? "") when it held this Core, and "
-            + "its review reads that journal again"
+            "\(run) read Core's evidence journal \(journal?.text ?? "") when it held this Core, and its review reads "
+            + "that journal again"
         guard let core = settings.core, let directory = core.journalDirectory else {
             throw HostError.refused("\(reading): configure core.journalDirectory as the directory that holds it")
         }
@@ -1171,16 +1239,17 @@ extension LisaHost {
         return CoreJournalDirectory(directory)
     }
 
-    /// Runs `body`, reporting an evidence journal that restore `restore` read and that cannot be read again as the
+    /// Runs `body`, reporting an evidence journal that the run of `review` read and that cannot be read again as the
     /// owner reads it.
-    static func readingJournal<Value>(_ restore: RestoreID?, _ body: () throws -> Value) throws -> Value {
+    static func readingJournal<Value>(_ review: CoreRecoveryReview?, _ body: () throws -> Value) throws -> Value {
         do {
             return try body()
         } catch let error as CoreJournalError {
             throw HostError.refused(
-                "the evidence journal that restore \(restore?.text ?? "") read cannot be read again (\(error)): the "
-                    + "review settles and releases the restore only with that journal, ending where the review read "
-                    + "it last")
+                "the evidence journal that \(review?.runName ?? "the restore") read cannot be read again (\(error)): "
+                    + "the review settles and releases the "
+                    + (review?.reanchor == nil ? "restore" : "re-anchor run")
+                    + " only with that journal, ending where the review read it last")
         }
     }
 
