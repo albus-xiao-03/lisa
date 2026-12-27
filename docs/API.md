@@ -136,6 +136,7 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
 - **The owner keeps v1.**
   - The owner listener serves v1 to the owner's command line as before, except while a restore holds Core for review (below).
   - The owner's changes to tasks, ideas, captures and preferences are decided in Core's ledger, so enrolled devices receive them.
+  - A retry of an owner's change whose recorded answer shows an item Core holds as deleted is answered `404` "the item was deleted", marked `Lisa-Replayed: true`, never with the recorded body (M3g). An answer shows an item when it is a success whose body names the item's identifier whole, as a lower-case UUID, the identifiers R1 and the converter give; an item that another client created over `/v2` under an identifier of another shape is not looked for, so an answer showing it is replayed until it expires. The host's cycle rewrites such recorded answers to that answer, keeping their key, fingerprint and expiry, so the change is still not applied again. In R1 mode replays are unchanged.
   - `/v2` on the owner listener is refused with `426` and a v2 error document, code `unsupported_feature`. Nothing of the request is reflected.
 - **Body bounds by route.**
   - Requests under `/v2` may carry up to Core's transport bound, 715,436 bytes, the size of the largest operations batch. A member route applies its own smaller bound after authentication; an enrollment route applies its bound before decoding the body, and a recovery route after judging the client certificate and before decoding the body.
