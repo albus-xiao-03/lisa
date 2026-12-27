@@ -170,6 +170,13 @@ deliver and verify them.
     key configured, refusing any other before anything changes, and prints a device's text only while no host runs
     and only for an active member of the roster. The owner carries each text to its device out of band: it is what
     vouches for the new key.
+  - A device installs a re-anchor only from its owner's text. Once the run is released, it asks Core for the proof
+    the text names over the recovery route, which reads no credential and authenticates the device's TLS client leaf
+    as Core's current roster binds it. Core serves the exact proof it stored, to active members only, and nothing
+    while a restore or a run holds it. The device refuses a text of another device or dataset before anything is
+    sent, and its engine installs the proof only if its length and SHA-256 are the text's and it verifies against
+    the trust the device holds. The proof grants nothing at Core: the device still needs the owner's
+    reauthorization.
   - Names, hosts and labels are compared byte for byte, never by Unicode equivalence.
   - Cached trust older than 30 days, or than the roster's own limit, blocks new data sessions, and so does a clock
     more than five minutes before the roster's issue time.
