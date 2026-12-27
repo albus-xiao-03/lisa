@@ -6,6 +6,11 @@
 > transport (M6) or Apple client (M5) uses them yet, and no UI reads from them. The rules they follow are in
 > `docs/SYNC-PROTOCOL.md` ("Replica and engine rules (M2)") and `docs/CONFLICTS.md`. The evidence is listed in
 > `docs/VERIFICATION-SCENARIOS.md`.
+>
+> **Raw cleanup (M3g).** After a committed deletion a replica retires the item's signed envelopes, keeps the
+> owner's recoverable edits apart, lets the search index drop the item's terms and truncates its write-ahead log
+> ("Raw cleanup after a committed deletion" below). Verified on Linux against real SQLite files and the durable
+> Core ledger, with synthetic data; Apple platforms are not verified.
 
 ## What a replica keeps
 
@@ -14,17 +19,18 @@ file: replicas exchange signed operations and Core statements only.
 
 | Class | Tables | Kept |
 |---|---|---|
-| Signed operations, as received | `operations`, `causal_edges` | Always. The original signed bytes are never re-signed or rewritten. A refused or revoked operation stays, marked, for review and export. At M2 this includes the operations of a deleted item; M3 retires them (see "Known gaps"). |
+| Signed operations, as received | `operations`, `causal_edges` | Always. The original signed bytes are never re-signed or rewritten. A refused or revoked operation stays, marked, for review and export. After a committed deletion raw cleanup retires the item's envelopes: the row stays, its signed bytes go (M3g). |
 | Writer history | `writers`, `writer_links`, `received_ranges`, `gap_requests` | Always. A launch that commits nothing leaves no writer link to chain to. |
 | Dependency work | `dependency_waits`, `release_queue`, `blocked_queue`, `core_waits` | Until released, blocked or decided. |
 | Core decisions and receipts | `decisions`, `statement_floors` | Always. Decisions are not compacted in M2. |
 | Security events | `identity_events` | Always. Redacted: identifiers and digests, never content. |
-| Canonical base | `canonical_entities`, `tombstones` | Per installed generation. Earlier generations are retired in bounded steps. |
+| Canonical base | `canonical_entities`, `tombstones` | Per installed generation. Earlier generations are retired in bounded steps. A tombstone removes the item's base from every generation (M3g). |
 | Snapshot staging | `staging`, `staging_pages`, `staging_work`, `overlay_log` | Until the cut publishes or is abandoned. |
 | Deletion holds | `holds`, `dispositions` | Outside replaceable generations, until coverage settles them (plan §3.4). |
 | Views and index | `projections`, `conflicts`, `conflict_routes`, `search_rows` | Rebuilt from the base and residual work. A tombstoned item's view is empty and has no search row. |
 | Owner work in progress | `commands`, `drafts`, `follow_up` | Until consumed. |
 | Epoch lineage | `epoch_lineage` | Always. |
+| The owner's recoverable edits | `recoverable_edits` | Until the owner discards them (M3g). Never indexed, projected or sent. |
 
 ## Offline outcomes
 
@@ -74,24 +80,47 @@ every measurement.
 - **The engine's maximum save latency** during a fan-out is bounded by one release pass. Releases run 16 at a time
   inside the receiving transaction, and the rest in later passes.
 - **A long-lived reader stops WAL checkpoints.** The WAL grows until the reader closes. Readers must stay short.
+  Raw cleanup's truncating checkpoint waits at most 100 ms for such a reader, then stays due and is tried again
+  (M3g).
 - **Real disk exhaustion has not been tested.** Storage pressure was tested only through SQLite's page limit. The
   real-ENOSPC test (E-4) needs an authorized rootless volume (decision O-3), which this environment could not show.
 
+## Raw cleanup after a committed deletion (M3g)
+
+Logical suppression (M2) hides a deleted item at once. Raw cleanup then removes its content from the replica's
+database and write-ahead log, in bounded steps that the engine runs after each reconciliation. The rules are in
+`docs/SYNC-PROTOCOL.md` ("Raw cleanup after a committed deletion (M3g)") and R2-DEC-45.
+
+| Step | What it removes | Bound |
+|---|---|---|
+| Tombstone installation | The item's base in every generation, a staging one included; states of the item that arrive later are not kept | The installing transaction |
+| Retirement pass (`cleanUpDeletions`) | The signed bytes of work on the item, other than the delete; the owner's edits without effect are first copied to `recoverable_edits` | 256 envelopes and 256 bases per pass, 4 passes per reconciliation |
+| Search index | The item's terms: FTS5 `secure-delete` at the deletion, or an `optimize` where the library lacks it | One `optimize` per storage step |
+| Storage step (`maintainStorage`) | The freed pages in the write-ahead log: a truncating checkpoint | Waits at most 100 ms for readers; stays due while they block it |
+
+- **Schema 2.** A replica at schema 1 migrates when it opens, in one transaction, and its index's terms of rows
+  deleted under schema 1 wait for one `optimize`. The migration was checked on a real schema-1 replica written by
+  M2's code, with a deleted canary in its index and an envelope.
+- **Deletion states.** `deletionState(of:)` gives `held`, `suppressed` or `cleaned`. `cleaned` means that no
+  envelope, base, view, index row or log page of the item remains in the replica's files, apart from the owner's
+  recoverable edits; copies outside the replica are not covered.
+- **Recoverable edits.** The owner's edits that a deletion left without effect are kept apart, with the deletion,
+  until the owner discards them; the store lists them oldest set aside first. Their screen and any retention period
+  are M5's.
+- **The index's first secure delete.** SQLite 3.46.1's FTS5 left an index that its integrity check reports as
+  malformed when the index's first secure delete was in a transaction that rolled back. The transaction that turns
+  the option on therefore commits a first secure delete of a throwaway row (R2-DEC-45).
+- **Canaries.** After a deletion and the engine's next reconciliation, synthetic canaries in a committed title and
+  in an unsent edit were found in no table and in neither the database file nor its write-ahead log, apart from the
+  unsent edit in `recoverable_edits`; once the owner discarded it, nowhere. The checks search for each canary and
+  for its random tail, since an index leaf stores a term after the prefix it shares with the term before it.
+
 ## Known gaps carried forward
 
-- **Raw cleanup after committed deletion (M3).** M2 suppresses deleted content logically. No read, search, nearby
-  exchange or submission returns it, whether the delete is held or committed, and also after a restart. The view
-  of a tombstoned item is empty.
-
-  Physically, the deleted text still remains after a truncating checkpoint, in two places:
-  - the item's signed envelopes in `operations`;
-  - the search index's segments in `search_index_data`. FTS5 keeps a removed row's terms until its segments merge.
-
-  A synthetic canary showed this: 5 and 2 occurrences remained in the database file, and none in the WAL
-  (`.tmp/r2/20261224-m2/logs/129-…`). `PRAGMA secure_delete` is on, so freed pages are zeroed. M3 must:
-  - retire the envelopes and keep the owner's recoverable edits separately;
-  - purge the index terms, with FTS5 `secure-delete` on SQLite 3.44 and later and a bounded `optimize` before that;
-  - schedule truncating checkpoints with reader monitoring (plan §3.4).
+- **Storage outside the replica.** Raw cleanup covers the replica's own files. Backups taken before a
+  deletion, devices not yet synchronized, exports, and what the file system or the storage device keeps of
+  freed pages are beyond it, and no retroactive erasure is promised. Excluding the replica's file from device
+  backups is M5's.
 - **Superseded recovery epochs.** After a restore that supersedes an epoch, its decisions stay overlay evidence and
   can raise conflicts the new baseline already settled. M4 adds the plan §6 path: repeat the authorized lookups
   and record the current epoch's decisions in their place.
