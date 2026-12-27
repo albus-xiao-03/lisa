@@ -48,7 +48,8 @@ public struct CoreRestoreSummary: Codable, Hashable, Sendable {
     public var witness: CoreRestoreWitnessSummary?
 }
 
-/// What Core's evidence journal witnessed of a restore's backup, as the owner's commands report it (R2-DEC-32).
+/// What Core's evidence journal witnessed of a restore's backup (R2-DEC-32), or after the ledger's last entry for a
+/// re-anchor run (R2-DEC-37), as the owner's commands report it.
 public struct CoreRestoreWitnessSummary: Codable, Hashable, Sendable {
     /// `journal`: the restore read the journal its backup names; `unwitnessed`: the owner restored without it, and the
     /// restored Core begins a new journal once the review releases it; `none`: the backup's ledger kept no journal.
@@ -68,6 +69,9 @@ public struct CoreRestoreWitnessSummary: Codable, Hashable, Sendable {
     public var deliveries: Int
     /// The witnessed ledger facts that the history does not hold, as a release names them.
     public var unheld: [String]
+    /// Whether a re-anchor run recorded the witness: its prefix is then the entry the ledger recorded publishing last,
+    /// not a backup's, and its ledger is this Core's own.
+    public var reanchorRun: Bool
 
     init(_ witness: CoreRestoreWitness) {
         mode = witness.mode.rawValue
@@ -80,6 +84,7 @@ public struct CoreRestoreWitnessSummary: Codable, Hashable, Sendable {
         submissions = witness.submissions.count
         deliveries = witness.witnessedDeliveries.count
         unheld = witness.outstanding
+        reanchorRun = witness.isReanchorRun
     }
 }
 
