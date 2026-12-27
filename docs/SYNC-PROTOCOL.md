@@ -100,6 +100,7 @@ Digests use the same separation and then SHA-256:
 | Legacy child digest | `lisa-legacy-child-v1` | Canonical legacy child body (M3f1) |
 | Legacy parent and origin | `lisa-legacy-parent-v1`, `lisa-legacy-origin-v1` | Length-prefixed parts (M3f1) |
 | Legacy identities | `lisa-legacy-incarnation-v1`, `-operation-v1`, `-entity-v1` | Length-prefixed parts (M3f1) |
+| Legacy plan review | `lisa-legacy-plan-review-v1` | Canonical `{"plan_id", "revision"}` of the plan a v1 device acted on (M3f3a) |
 
 Two inputs are fixed outside this scheme:
 - **Enrollment token hash** (plan §4.2): SHA-256 of ASCII `lisa-enroll-token-v1`, a zero byte, then the 32 token
@@ -2583,6 +2584,81 @@ the children's builders. R2-DEC-41 records why each rule was chosen.
   recorded nowhere, until M3f3 or M3f4 converts it. While Core takes no changes (admission closed, a hold, no signer),
   a change is `503` `unavailable` with `retryAfterSeconds` 5, recorded nowhere. A second request under a request ID
   still being processed is `503` with `retryAfterSeconds` 1.
+
+### Legacy agenda families at Core (M3f3a)
+
+M3f3a converts a paired device's agenda actions on v1 (plan blocks, reminders, notifications and event proposals) and
+its notification receipts, through the converter of M3f2 with its parent, steps, refusals and retries (plan §5.2,
+O-4). An agenda action's children are schema 1's agenda verbs. Core's projection makes their effects and audits them
+with the device as actor, as for a member's actions (M3b2), and the converter writes only what schema 1 cannot carry.
+Brief regeneration and captured-page retrieval follow in M3f3b, and the device's push, status, preference and removal
+routes in M3f4; until then they answer `426` `upgrade_required`. R2-DEC-42 records why each rule was chosen.
+
+- **Routes and their children.**
+  - `POST /v1/plans/{plan}/blocks/{block}/actions` (`v1_plan_block`): one planning child of the block's work, with
+    the verb of the request's action: `accept`, `lock`, `reject`, `complete`, `defer_block`, or `adjust` for a move,
+    whose payload holds the new placement as `change`. Its entity is the block's identifier and its precondition the
+    plan's revision; it observes the work's register for the plan's date and the block (`intent`).
+  - `POST /v1/reminders/{id}/actions` (`v1_reminder`): the occurrence's `acknowledge`, `dismiss` or `snooze`, with
+    the request's `expectedRevision` as its precondition when it names one. A completion is an `acknowledge`, then,
+    for a task reminder whose task is active, the task's completion children as in M3f2.
+  - `POST /v1/notifications/{id}/actions` (`v1_notification`): for a reminder's notification, the reminder's
+    children as above, without a precondition; for any other notification, no child.
+  - `POST /v1/event-proposals/{id}/actions` (`v1_proposal`): `proposal.dismiss` for a dismissal and
+    `proposal.accept` for `reportAdded` and `confirmMatch`, with the request's `expectedRevision` as the payload's
+    `revision` and as the precondition, observing the proposal's `decision`.
+  - `POST /v1/devices/current/notification-receipts` (`v1_notification_receipts`): no child.
+- **Core's resolution.** A v1 request names only its record and what to do. Every fact the child's action reviews is
+  Core's at the decision and is in the decision's resolution (M3f1), so the child binds nothing the device did not see:
+  - a planning child: `work` (type, identifier, and the revision of Core's record), `plan` (block, plan, producer
+    `core`, revision, and the plan review digest as `proposal_digest`), `inputs` (the plan's revision as checkpoint,
+    the suggestion fingerprint of the work's agreed planning facts, and the plan review digest as `versions_digest`),
+    `observed` (the register's candidates, at most 32, with their digests, and the block's state), `original` (the
+    block's interval), `planning_date`, `zone`, and `segment` (the block's identifier as its lineage, and the block's
+    whole minutes, 1 to 1440);
+  - a reminder child: its `occurrence`, and for a snooze `until_ms`, the decision time plus the owner's effective
+    snooze minutes;
+  - a proposal child: the review `digest` of Core's proposal (`lisa-proposal-review-v1`).
+
+  The plan review digest (`lisa-legacy-plan-review-v1`) is over `{"plan_id", "revision"}`: Core's stored plan at the
+  revision the request named, which is all a v1 device reviewed. The owner's effective settings are the host's
+  configured ones with Core's preferences over them, read in the conversion's transaction.
+- **One block, one register.** The segment makes each block its own part of its work's register, so an action on one
+  block of a split task never releases another. The ledger reads the register through a first view of the child, as
+  the reducer keeps it. A register with more than one candidate is a dispute that waits for the owner (M3b2), not a
+  conflict record: an action on its block is refused `conflicted`, `426`.
+- **R1's checks, in R1's order,** with R1's texts, before any child:
+  - a block: a move needs `start` and `end`, which no other action takes (`400`); the plan (`404`), its revision
+    (`409` with `currentRevision`), the block (`404`), a calendar event's block (`403`); then a move's rules over
+    Core's plan and calendar and the owner's effective settings, each `400`: the owner's zone, a day that has passed,
+    whole minutes, an end after the start, the plan's day, a busy calendar event, a held block, a completed block. A
+    block whose work Core deleted is `404` "the task was deleted" (or idea), and a block whose identifiers schema 1
+    cannot carry is `426`;
+  - a reminder: the reminder (`404`), its revision (`409`), a finished reminder (`409`, R1's invalid transition); an
+    occurrence key over 128 bytes is `426`;
+  - a notification: the notification (`404`), and for another subject an action other than an acknowledgement or a
+    dismissal (`403`, R1's text);
+  - receipts: at most 200 identifiers (`400`);
+  - a proposal: `confirmMatch` needs `occurrenceID` (`400`), and a correction is `426`, since schema 1 has none; then
+    the proposal (`404`), its revision (`409`), the confirmed occurrence (`404`), and R1's transition rules (`409`).
+- **What stays at Core.**
+  - A completed reminder keeps R1's `completed` state in Core's record, audited `reminder.complete`; its occurrence
+    is closed as acknowledged. A refused task completion keeps the reminder's action.
+  - A confirmed match keeps R1's match with the occurrence in Core's record after the child's acceptance, audited
+    `proposal.reviewed`, since calendar occurrences never leave Core. A match already recorded changes nothing.
+  - A notification action records the device's receipt first, and keeps it when the action is refused. Another
+    subject's acknowledgement or dismissal resolves it with R1's audit (`notification.acknowledged`, its category).
+  - A batch of receipts confirms this device's deliveries of the named notifications in one transaction, so a retry
+    never finds part of it recorded.
+- **Answers and retries.** After the follow-ups (replanning, reminders), v1's answer is rendered from Core's records:
+  the plan's rundown, the reminder, the notification result with the reminder after the action, the event proposal,
+  or `204` without a body for receipts. An agenda answer shows calendar events and event proposals, whose deletions at
+  Core clear no recorded answer, so it is not recorded: a retry renders the current one, or `404` "the <item> was
+  deleted" once the record is gone, and receipts answer `204` again. Refusals are recorded and replayed.
+- **Effects at Core** are those of a member's actions (M3b2). An action on a current plan plans the day again, so a
+  rejected block leaves the plan, remembered when no planning fact is in conflict, and a deferred block returns as a
+  suggestion. A dispute returns its held blocks to suggestions. A completed block never completes its task. An idea's
+  accepted block schedules the idea, and its completion marks it explored.
 
 ## Verification
 
