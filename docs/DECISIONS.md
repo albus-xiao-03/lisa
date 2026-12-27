@@ -5291,3 +5291,137 @@ Requirement IDs are R2 requirements unless marked R1.
     owner's reauthorization.
   - TRUST-03 in part: Core's trust after a restore is installed only through the verified chain, and a roster that
     revokes the device ends its recovery.
+
+## R2-DEC-36 — M3e6a: the re-anchor proof and a device's verification
+
+- **Origin.**
+  - Plan §6 "Lost signer": when Core's signing secret cannot be recovered, the owner re-anchors through a separate
+    versioned `lisa-reanchor:2:` text. It names the target device, the dataset, the epoch, the new signing key and its
+    full digest, the highest confirmed sequence, the exact confirmation digest, and the length and hash of a bounded
+    signed continuity proof. The device verifies it offline against owner custody and its prior state before it
+    installs it atomically. Pending edits and TLS checks are kept, no membership is granted and no leaf pin changes,
+    and a new TLS key needs independent trusted TLS recovery. §4.5: "Signer loss follows §6, never a pairing bypass."
+    §10 S-09/10: "Verify re-anchor refusal on wrong head, fingerprint or TLS key."
+  - M1 fixed the text (`ReanchorStatement`, `OwnerText.swift`) without a consumer. `notes/m3e6-design.md` sets out
+    M3e6's nine decisions and its three steps: M3e6a, the proof and a device's verification; M3e6b, the re-anchor at
+    Core; M3e6c, the device's client. This record covers M3e6a, decided on 26 and 27 December 2026: the note's
+    decisions 6 to 8. Decisions 1 to 5 and 9 are M3e6b's and are recorded with it.
+  - R2-DEC-35 left M3e6 "a device whose signing key is lost signs no report or request; re-anchoring it is M3e6's".
+    Plan §6's re-anchoring is for Core's lost signing key, which M3e6 implements. A device that lost its own signing key
+    is a lost device under §4.5: the owner revokes it, and a reinstall enrolls with a new identity. No step of M3e6
+    re-anchors a device's own key, and that obligation is read so.
+  - No dependency or module changes. `LisaSyncProtocol` gains `Reanchor.swift` (`ReanchorBody`, `SignedReanchor`,
+    `ReanchorProof` and `ReanchorStatement(device:proof:)`) and two purposes in `Purposes.swift`. `LisaTrust` gains
+    `TrustReanchor.swift` (`TrustEvaluator.reanchor`). `SyncEngine.swift` gains `reanchorTrust(_:proof:)`, and
+    `updateTrust` now installs through the same private step.
+  - `docs/SYNC-PROTOCOL.md` ("Re-anchoring after a lost signing key (M3e6a)") states the rules, and `docs/SECURITY.md`
+    ("Trust") the guarantee.
+- **Decided.**
+  - **The proof is Core's statement signed with the new key, with Core's trust at the re-anchor.** The statement
+    (`ReanchorBody`, purpose `lisa-reanchor-v1`) names where the lost key's validity ends and the new key's begins, the
+    epoch the old history ended in, the digests of the old history's last rosters, and the new key's first roster and
+    the exact head of the confirmation. The trust update carries that roster and head, with the old history's newest
+    eight continuity statements. A proof without the head, or whose parts disagree, is refused.
+  - **The text's confirmation digest covers the head's exact signed bytes,** under a purpose of its own
+    (`lisa-reanchor-confirmation-v1`). The owner's text thus pins the exact head, signature included.
+  - **A proof names at most 1024 prior rosters,** as many as a device keeps under the standard policy. The largest
+    proof decodes within a device's control bound. A device whose trust is older than the rosters named enrolls again
+    (`staleTrust`).
+  - **A device's prior state must lie inside the history the proof closes.** Its roster is no newer than the old
+    history's last, and the proof names it. Every roster digest it verified that the proof names is the same. A device
+    that verified a roster the re-anchored history lacks refuses, since that roster is a fork signed with the old key.
+  - **The key history is the held one, closed and extended at one position.** The roster's last two keys close the
+    lost key and open the text's key at the statement's position, without a gap, and it introduces no key without
+    continuity. The lost key is one the device holds or reaches through the proof's continuity statements, which must
+    be from the device's lineage.
+  - **A re-anchor starts a new epoch.** Its head continues or supersedes the held epoch, and the new key signs the
+    roster at a position within its validity.
+  - **Origin, TLS pins and export key never change in a re-anchor.** A new TLS key needs independent trusted TLS
+    recovery, which a re-anchor is not.
+  - **Members and revocations follow `evaluate`'s rules.** A member disappears only when the device holds it revoked.
+    No device identity changes, no key history is rewritten, and no revocation is undone.
+  - **The text is per device and is checked first,** for the dataset and then the device. A device that already
+    trusts the text's key answers `current`, so a text read again changes nothing.
+  - **The engine re-anchors only an installation its held trust keeps active.** It installs at once, through the step
+    `updateTrust` uses: the new trust, then the replica's revocation of each newly revoked origin. Pending local work
+    stays, a refusal changes nothing, and the caller persists the trust, as for every update.
+- **Rejected.**
+  - A continuity statement signed by the new key alone. A device could not tell it from a key Core never held; the
+    owner's text is the independent anchor.
+  - Naming only the old history's last roster. A device that verified an earlier roster of a fork would not see it,
+    so the proof names as many digests as a device keeps.
+  - A digest of the head's body in the text. Two signatures over the same body would share it.
+  - Accepting new TLS pins on the text's authority. The plan keeps TLS checks and requires independent TLS recovery.
+  - Letting a revoked member re-anchor. Re-anchoring grants no membership, and a revoked device stays revoked.
+- **Recorded limitations.**
+  - M3e6a verifies and installs only. Nothing at Core signs a proof or issues a text yet (M3e6b), and no client
+    fetches a proof (M3e6c). The tests build each re-anchor from a real ledger's rosters with a new software key, as
+    M3e6b will sign it.
+  - A key that was stolen rather than lost: the old key's statements before the closing position stay valid history
+    on devices, and a thief could back-date some (`notes/m3e6-design.md`).
+  - `requireContinuity`, which checks that every key of the history but the new one is trusted, cannot fail once the
+    earlier checks hold (the mutation checks below). It stays as defence in depth, as in `evaluate`.
+  - Everything ran on Linux with synthetic data. No Apple platform built or ran it.
+- **Obligations on later milestones.**
+  - M3e6b: Core's re-anchor run, release and confirmation. Core signs the proof with the new key as the tests build
+    it: the old history's last rosters, at most 1024; the newest eight continuity statements; and the confirmation's
+    roster and exact head. M3e6b also issues the per-device texts, serves the proof and keeps Core's current lineage.
+  - M3e6c: the device's client: it fetches the proof a text names, calls `reanchorTrust`, persists the trust, then
+    takes a new credential through the recovery routes (M3e5), end to end over TLS.
+  - M3h: harness cases and matrix rows for S-09/10's re-anchor refusals.
+  - M5: the platform's entry of the text and the persistence of the installed trust.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, over
+  real Core ledgers, replicas and engines. No Apple platform, physical device, live provider or external network took
+  part.
+  - The sources built without warnings (log 3000), lint was clean (log 3001), the R1 suite passed, 376 tests in 66
+    suites (log 3002), and the harness gave 28 PASS with its case list unchanged (logs 3003–3004, `harness-32/`). The
+    four product files have the digests of `notes/m3e6a-working-tree-01.sha256`, unchanged since.
+  - `reanchor-tests-01/` (logs 3005–3006): 15 tests in 3 suites passed, built without warnings.
+  - Mutation checks, against the whole suite in `package` mode; every source was restored with its digest
+    (`notes/m3e6a-mutations.md`):
+    - `mutations-51/` (logs 3007–3085): 78 mutations of `Reanchor.swift` (30), `TrustReanchor.swift` (40),
+      `SyncEngine.swift` (6) and `Purposes.swift` (2). 55 failed a test. The 23 that survived, all predicted, reached
+      what no test of the first copy did:
+      - the body's integer bounds and its decoder's element bound (p07, p08, p14);
+      - a proof whose parts disagree in one binding only (p21–p24, p26);
+      - the fixed labels (p27, u01, u02);
+      - a proof for another dataset under a text for the held one (t07);
+      - a text naming a key the old history closed (t15);
+      - gaps around the new key (t17, t19);
+      - the continuity of every listed key (t21) and the lineage of continuity statements (t26);
+      - a revoked member leaving the roster and a member's key history (t31, t33), and the digest trim (t36);
+      - the engine's membership check and its revocations (e01, e04, e06).
+    - `reanchor-tests-02/` (logs 3086–3087) adds `SurvivorTests.swift`. It built without warnings, and 25 of 26 tests
+      passed. The failure was the test's own: a Core that has only admitted devices reserves no position, so the
+      genesis key could not close a position before the new key opens.
+    - `reanchor-tests-03/` (logs 3088–3089) revokes a device first in that test: 26 tests in 6 suites passed, built
+      without warnings.
+    - `mutations-52/` (logs 3090–3113): the 23 ran again against the whole of `reanchor-tests-03/`. 22 failed the one
+      test written for each, and no other. t21 survived, and is equivalent:
+      - `requireExtension` makes the held keys the history's prefix;
+      - `extendKeys` admits a key only from a statement whose trusted old key ends where the new key starts;
+      - histories are ordered, unique and without empty or overlapping validities, so only key i-1 ends where key i
+        starts;
+      - the lost key, second to last, must be trusted, so every key before it is.
+
+      So 77 of the 78 mutations fail a test, and the 78th cannot.
+  - Rebuilt on these sources (`regression-m3e6a/run.sh`, logs 3114–3174). The 7 files had the same digests before and
+    after the run (log 3114), and the four product files' are those of `notes/m3e6a-working-tree-01.sha256`:
+    - lint was clean (log 3115), the build had no warnings (log 3116), the R1 suite passed, 376 tests in 66 suites
+      (log 3117), and the harness gave 28 PASS with its case list unchanged (logs 3118–3119, `harness-33/`);
+    - 27 suites built without warnings and passed, 795 tests: `reanchor-tests-03/` (26), M2's engine suite
+      `.tmp/r2/20261224-m2/engine-tests-01/` (32), `ledger-engine-tests-03/` (33), `recovery-client-tests-06/` (17),
+      `link-tests-10/` (19), `enrollment-client-tests-08/` (40), `introduction-client-tests-06/` (34),
+      `recovery-tests-10/` (30), `recovery-routes-tests-01/` (3), `device-recovery-tests-04/` (46),
+      `router-tests-05/` (18), `held-tests-09/` (19), `host-core-tests-04/` (35), `core-admin-tests-08/` (35),
+      `review-tests-09/` (36), `witness-tests-04/` (28), `restore-tests-05/` (33), `ledger-tests-06/` (41),
+      `enrollment-tests-08/` (29), `introduction-tests-07/` (54), `authority-tests-08/` (53),
+      `core-backup-tests-07/` (45), `journal-tests-06/` (32), `core-invitations-tests-08/` (20), `tls-tests-02/` (6),
+      `enrollment-routes-tests-02/` (14) and `introduction-routes-tests-03/` (17);
+    - the script removed each suite's build output after its run, and that of the superseded `reanchor-tests-01/`
+      and `-02/` (log 3174); 124,293 MB stayed free under `.tmp/`.
+  - `Package.resolved` had the same digest before and after the run.
+- **Requirements:**
+  - TRUST-03 in part: after Core's signing key is lost, a device installs Core's trust only through the owner's text
+    and a proof checked against the roster versions, key history, lineage, members and revocations it holds.
+  - CORE-06 in part: the re-anchor's new epoch continues or supersedes the device's own, as after a restore.
