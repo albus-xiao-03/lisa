@@ -48,7 +48,8 @@ public struct LegacyChild: Hashable, Sendable {
     /// ``LegacyChildBody/resolvableMembers``).
     public let resolved: CanonicalValue
     /// Fields whose current versions the child supersedes. It observes every current version of each, and is
-    /// refused when one of them is conflicted, since a v1 client never sees a conflict.
+    /// refused when one of them is conflicted, since a v1 client never sees a conflict. A planning action observes
+    /// `intent`: the register of its work for its date, occurrence and part.
     public let observing: [String]
     /// The revision of the record that the request expected, when it named one.
     public let precondition: Int64?
@@ -350,13 +351,10 @@ extension CoreLedger {
         guard let parent = try legacyParentRow(session, digest), parent.state == .converting else {
             throw CoreLedgerError.invalidRequest("the request is not being converted")
         }
-        let state = try entityRow(session, EntityKey(child.type.entity, child.entity))?.state
         var observed = [ObservedField]()
-        for field in Set(child.observing).sorted() {
-            let candidates = state?.fields[field]?.candidates ?? []
-            guard candidates.count <= 1 else { throw CoreLedgerError.coreWriteRefused("conflicted") }
-            guard !candidates.isEmpty else { continue }
-            observed.append(try ObservedField(field: field, versions: candidates.map(\.operation)))
+        if child.type.entity != .planBlock {
+            let state = try entityRow(session, EntityKey(child.type.entity, child.entity))?.state
+            observed = try Self.observedVersions(child.observing) { state?.fields[$0] }
         }
         let body: LegacyChildBody
         let resolution: LegacyResolution
@@ -366,6 +364,17 @@ extension CoreLedger {
                 dataset: identity.dataset, parent: digest, route: parent.route, ordinal: parent.children + 1,
                 type: child.type, entityID: child.entity, payload: child.payload, predecessor: parent.last,
                 precondition: child.precondition, limits: limits)
+            if child.type.entity == .planBlock {
+                // A planning action belongs to its work, and only its payload with the resolution names the register
+                // it writes there.
+                let view = try MergeOperation(legacyChild: body, resolution: LegacyResolution(payload: child.resolved))
+                if let target = MergeRouting.target(of: view), let key = MergeRouting.planKey(of: view) {
+                    let work = try entityRow(session, target)?.state
+                    observed = try Self.observedVersions(child.observing) {
+                        $0 == MergeSchema.intentField ? work?.plans[key] : nil
+                    }
+                }
+            }
             resolution = try LegacyResolution(observed: observed, payload: child.resolved)
             merge = try MergeOperation(legacyChild: body, resolution: resolution)
         } catch let error as ProtocolError {
@@ -415,6 +424,21 @@ extension CoreLedger {
             ])
         return LegacyChildDecision(
             operation: body.operationID, digest: body.digest, dot: body.dot, outcome: result.outcome)
+    }
+
+    /// Every current version of each observed register, by field. A register with more than one is refused as
+    /// conflicted (`conflicted`), since a v1 client never sees a conflict.
+    static func observedVersions(_ fields: [String], in register: (String) -> FieldRegister?) throws
+        -> [ObservedField]
+    {
+        var observed = [ObservedField]()
+        for field in Set(fields).sorted() {
+            let candidates = register(field)?.candidates ?? []
+            guard candidates.count <= 1 else { throw CoreLedgerError.coreWriteRefused("conflicted") }
+            guard !candidates.isEmpty else { continue }
+            observed.append(try ObservedField(field: field, versions: candidates.map(\.operation)))
+        }
+        return observed
     }
 
     /// The effective operation of a decided legacy child, from its stored body and its decision.
