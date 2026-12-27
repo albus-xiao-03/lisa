@@ -718,8 +718,9 @@ records why each rule below was chosen.
     listener for devices uses it.
   - `/v2` is answered by Core's member API on the listener for devices only. Elsewhere it is refused before any
     authentication with `unsupported_feature` (`426`), naming no part of the request.
-  - Every other request on the listener for devices gets v1's `forbidden` error with status `426`, and
-    `/v2/capabilities` reports `legacy: "closed"`. The owner listener keeps v1.
+  - Every other request on the listener for devices goes to v1's router, as on an R1 host, which serves apps
+    paired by R1's pairing ([M3f4](#v1-for-legacy-devices-m3f4)), and `/v2/capabilities` reports
+    `legacy: "open"`. The owner listener keeps v1.
 - **Body bounds.** The server bounds a request body by its target's path, matched as sent, at a segment boundary
   and before any query.
   - `/v2` and the paths under it get the largest route bound, which is the transport bound. Each route then applies
@@ -765,7 +766,7 @@ R2-DEC-18 records why each rule below was chosen.
 - **Who may administer.**
   - The owner listener serves `/admin/core` to local peers with the owner credential of the run. The host's
     in-process owner transport serves it too.
-  - The listener for devices answers it with v1's `426` in Core mode, and as an unknown route otherwise.
+  - The listener for devices answers it as v1 answers an unknown route, in Core mode as otherwise.
   - A host without Core mode answers `404` once the owner credential is checked.
 - **Inspection without a host.** While no host holds the data directory's lock, `lisa core status` and `devices`
   take the lock themselves.
@@ -2413,7 +2414,7 @@ was chosen.
 Core converts a frozen v1 request into schema-1 changes that the code deciding members' work decides (plan §5.2,
 O-4). The request is a parent, its changes are legacy children, and Core's separate signed decision on each binds
 what the present state determined for it. M3f1 is the format and the ledger; the converter's route families (M3f2,
-M3f3) and v1 for legacy devices on the device listener (M3f4) follow, and until then devices' v1 stays closed
+M3f3) and v1 for legacy devices on the device listener (M3f4) follow; until M3f4 devices' v1 stayed closed
 (R2-DEC-17). `LegacyConversion.swift` and `Purposes.swift` in `LisaSyncProtocol` hold the format, `MergeOperation.swift`
 in `LisaMerge` the merge view, `LedgerLegacy.swift` and `LedgerDecision.swift` in `LisaCoreLedger` the ledger,
 migration 17 in `LisaStore` its tables, and `DomainProjection.swift` in `LisaCoreDomain` the projection. R2-DEC-40
@@ -2521,8 +2522,8 @@ records why each rule was chosen.
 
 In Core mode the router hands every change a paired device makes on a v1 route that R1 records for replay to Core's
 converter, never to R1's services (plan §5.2, O-4). M3f2 converts tasks, ideas, captures and preferences; M3f3 adds
-the agenda and notification actions, and M3f4 opens v1 to legacy devices on the device listener, which answers them
-`426` until then (R2-DEC-17), so only in-process callers reach the converter yet. `LegacyConverter.swift` and
+the agenda and notification actions, and M3f4 the device's own routes and v1 for legacy devices on the device
+listener, which answered them `426` until then (R2-DEC-17). `LegacyConverter.swift` and
 `LegacyRoutes.swift` in `LisaAPI` hold the converter and the routes, and `LegacyChildren.swift` in `LisaCoreDomain`
 the children's builders. R2-DEC-41 records why each rule was chosen.
 
@@ -2580,10 +2581,11 @@ the children's builders. R2-DEC-41 records why each rule was chosen.
   request's own (`201`, `created` true) or, when R1's deduplication answered, R1's earlier capture under the request's
   key (`200`, `created` false). A request converted and not yet answered is answered without converting again; one
   still converting is `500`.
-- **What is not converted.** Every other change that R1 records for replay answers `426` `upgrade_required` and is
-  recorded nowhere, until M3f3 or M3f4 converts it. While Core takes no changes (admission closed, a hold, no signer),
-  a change is `503` `unavailable` with `retryAfterSeconds` 5, recorded nowhere. A second request under a request ID
-  still being processed is `503` with `retryAfterSeconds` 1.
+- **What is not converted.** Since M3f4 every change that R1 records for replay is converted. One on a route
+  without a family would answer `426` `upgrade_required`, recorded nowhere, as the routes that M3f3 and
+  M3f4 convert did until then. While Core takes no changes (admission closed, a hold, no signer), a
+  change is `503` `unavailable` with `retryAfterSeconds` 5, recorded nowhere. A second request under a
+  request ID still being processed is `503` with `retryAfterSeconds` 1.
 
 ### Legacy agenda families at Core (M3f3a)
 
@@ -2592,7 +2594,7 @@ its notification receipts, through the converter of M3f2 with its parent, steps,
 O-4). An agenda action's children are schema 1's agenda verbs. Core's projection makes their effects and audits them
 with the device as actor, as for a member's actions (M3b2), and the converter writes only what schema 1 cannot carry.
 Brief regeneration and captured-page retrieval follow in M3f3b, and the device's push, status, preference and removal
-routes in M3f4; until then they answer `426` `upgrade_required`. R2-DEC-42 records why each rule was chosen.
+routes in M3f4; until then they answered `426` `upgrade_required`. R2-DEC-42 records why each rule was chosen.
 
 - **Routes and their children.**
   - `POST /v1/plans/{plan}/blocks/{block}/actions` (`v1_plan_block`): one planning child of the block's work, with
@@ -2667,7 +2669,7 @@ converter of M3f2 with its parent, refusals and retries (plan §5.2, O-4: "Guard
 send uncertainty. One daily identity."). Neither writes a record that replicates: briefs, news items, evidence, raw
 pages and audit records are Core's own. Each request is a parent without children, run by R1's rules at Core with the
 device as principal and R1's audit by the device. `LegacyJobs.swift` in `LisaAPI` holds the jobs. The device's push,
-status, preference and removal routes follow in M3f4, and until then answer `426` `upgrade_required`. R2-DEC-43
+status, preference and removal routes follow in M3f4, and until then answered `426` `upgrade_required`. R2-DEC-43
 records why each rule was chosen.
 
 - **Brief regeneration** (`POST /v1/briefs/regenerate`, `v1_brief_regenerate`).
@@ -2708,6 +2710,67 @@ records why each rule was chosen.
   the same request ID is `503` with `retryAfterSeconds` 1, from the router's guard of requests in progress.
 - **Never left converted.** A regeneration or retrieval records its answer with its last transaction. A parent of
   either found `converted` is `500` and stays as it is.
+
+### v1 for legacy devices (M3f4)
+
+In Core mode the listener for devices serves v1 to apps paired by R1's pairing, as an R1 host serves it, and every
+change such an app makes reaches Core's records only through the converter of M3f2 (plan §5.2, O-4: "No v1 request
+bypasses R2 admission"). M3f4 converts the last of the changes that R1 records for replay, the device's own
+registration. The host builds Core's API with `legacy: "open"`, which `/v2/capabilities` reports, and no setting
+closes v1 (R2-DEC-17). `DeviceService.swift` in `LisaDevices` gives the registration's steps, `LegacyRoutes.swift` in
+`LisaAPI` holds their families, and `HostAPIServer.swift` and `HostCore.swift` in `LisaHost` open the listener.
+R2-DEC-44 records why each rule was chosen.
+
+- **The listener.** `/v2` stays Core's member API. Every other request goes to v1's router, as on an R1 host: R1's
+  credential, rate limit and checks, R1's handlers for reads, and the converter for a paired device's changes.
+  - An unknown route is v1's typed `404`, before any credential is checked. So is `/admin/core`, which only the owner
+    listener serves.
+  - While a restore holds Core, v1 answers only `GET /v1/health` on this listener as on the owner listener, and every
+    other v1 request `503` (M3e2b).
+- **Separate authority.** A legacy device is not a member.
+  - v1 takes only R1's device credentials: a member's credential is `401` there, and a client certificate grants
+    nothing. `/v2` takes no v1 credential (`401`).
+  - A legacy device has no roster entry, transport leaf, member credential or capability, and nothing it does on v1
+    changes the roster.
+- **Pairing** (`POST /v1/devices/pair`) is R1's: the owner's one-time code, which only the owner creates, R1's checks,
+  and a credential returned once and recorded nowhere. It makes an R1 registration, one of Core's own records, which
+  does not replicate.
+  - Core writes its own records while admission is closed, so the pairing asks first: while admission is closed it is
+    `503` `unavailable` with `retryAfterSeconds` 5, before the code is checked. The code is not spent, and it pairs
+    once admission opens.
+- **The device's own registration.** Four families convert it, each a parent without children: a registration, its
+  deliveries and R1's audit records are Core's own, which schema 1 does not carry. Each is one step in the
+  conversion's transaction, made of R1's own steps (`DeviceService`'s, which R1's services run in their own
+  transactions), with R1's checks in R1's order, R1's answers and R1's audit by the device.
+  - `PUT /v1/devices/current/push-registration` (`v1_push_registration`): the environment's name and the token's form
+    (`400`), the app identifier and the environment that the host's `notifications.apns` allows (`403`), then the
+    registration: present (`404`), not removed, and of the app the identifier names (`403`).
+  - `PUT /v1/devices/current/notification-status` (`v1_notification_status`): the authorization's name and at most
+    20 settings (`400`), then the registration (`404`). An audit record is written only when the authorization
+    changed, as in R1.
+  - `PATCH /v1/devices/current/notification-preferences` (`v1_device_preferences`): the registration (`404`), the
+    categories' names (`400` "unknown notification category", without the name sent), then the revision the app read
+    (`409` with `currentRevision`).
+  - `DELETE /v1/devices/{id}` (`v1_device_remove`): a device removes only itself, `403` for another before anything
+    is read; removing another device stays the owner's. The registration is revoked and its pending deliveries are
+    cancelled in one transaction, so its credential stops at once and a retry is `401`.
+- **Answers and retries.** A success renders R1's answer from Core's records: the device (`200`, `isCurrent` true) or
+  its preferences (`200`). The answer is recorded with its body, which shows only the device's own registration, and
+  a retry gets it again, marked `Lisa-Replayed`. A refusal that R1 records (`400`, `403`, `404`, `409`) is recorded;
+  any other failure, such as the device removed meanwhile (`401`), keeps nothing and is recorded nowhere. Two
+  refusals come from templates where R1 repeats the app identifier sent: "the app identifier is not configured for
+  notifications" and "the app identifier is not the identifier of the paired app", both `403`.
+- **While Core takes no changes** (admission closed, a hold, no signer), a change is `503` `unavailable` with
+  `retryAfterSeconds` 5 and `Retry-After: 5`, recorded nowhere, as every converted change is (M3f2). Reads are still
+  served, as `/v2` serves them (R2-DEC-15): a rundown or a brief that plans or composes the day writes only Core's
+  own records.
+- **R1's client.** R1's `LisaClient` runs unchanged against Core over TLS: it pairs, reads, registers and removes its
+  device, and flushes its offline queue through the converter. A `409` is the queue's conflict, and a `426`
+  `upgrade_required` or a `403` a failure kept for the owner. A `503` while admission is closed, or a `401` once the
+  owner removed the device, leaves the change pending.
+- **Not yet.** A legacy device becomes a member only through the legacy link at enrollment (M9), which also moves an
+  updated app's registration and reports to `/v2` (plan §5.2: "Upgraded devices use v2 for registration/reporting").
+  Until then no legacy device is a member, and no name a legacy device chose enters the roster.
 
 ## Verification
 
