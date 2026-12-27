@@ -274,8 +274,9 @@ let package = Package(
                 "LisaTime", "LisaDomain", "LisaLogging", "LisaCrypto", "LisaPorts", "LisaAPIContract",
                 "LisaApplication",
                 "LisaAgenda", "LisaDevices", "LisaOwnerData",
-                // Lisa Core's converter of legacy devices' v1 changes (R2 plan §5.2).
-                "LisaCoreLedger", "LisaCoreDomain", "LisaSyncProtocol", "LisaMerge",
+                // Lisa Core's converter of legacy devices' v1 changes (R2 plan §5.2), with R1's move rules and
+                // receipts for their agenda actions.
+                "LisaCoreLedger", "LisaCoreDomain", "LisaSyncProtocol", "LisaMerge", "LisaPlanning", "LisaDelivery",
             ]),
         .target(
             name: "LisaAPIServer",
