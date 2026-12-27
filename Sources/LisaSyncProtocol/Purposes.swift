@@ -63,6 +63,10 @@ extension SigningPurpose {
     public static let recoveryEvidenceDigest = SigningPurpose(fixed: "lisa-recovery-evidence-digest-v1")
     public static let recoveryCredential = SigningPurpose(fixed: "lisa-recovery-credential-v1")
     public static let recoveryCredentialDigest = SigningPurpose(fixed: "lisa-recovery-credential-digest-v1")
+    /// Core's re-anchor statement after the loss of its signing key, signed with its new key, and the exact digest of
+    /// the re-anchor's confirmation head that the owner's `lisa-reanchor:2:` text carries.
+    public static let reanchor = SigningPurpose(fixed: "lisa-reanchor-v1")
+    public static let reanchorConfirmation = SigningPurpose(fixed: "lisa-reanchor-confirmation-v1")
     /// The signed TLS anchor bundle served without a bearer.
     public static let tlsAnchors = SigningPurpose(fixed: "lisa-tls-anchors-v1")
     /// The digest that names the conflict record of one entity field (`conflict.resolve` targets it).
