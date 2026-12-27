@@ -122,7 +122,8 @@ public final class PreferenceService: Sendable {
         }.flatMap { $0.isEffective ? $0.value : nil }
     }
 
-    static func validate(_ key: PreferenceKey, _ value: PreferenceValue) throws {
+    /// Whether the value is one the key accepts. Core's converter of frozen v1 changes applies it too.
+    package static func validate(_ key: PreferenceKey, _ value: PreferenceValue) throws {
         var scratch = OwnerSettings(zone: .utc)
         try PreferenceMapping.apply(key, value, to: &scratch)
     }
