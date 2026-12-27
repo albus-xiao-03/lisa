@@ -1,9 +1,10 @@
 // A device's requests to Core's `/v2` recovery routes after a restore of Core (R2 plan §6, §10 F-03, R2-DEC-33,
 // R2-DEC-34): a one-use challenge, the exact signed evidence report and the exact signed request that replaces the
-// credential the restore retired. The transport provides TLS: it presents the device's client certificate, which
-// Core's current roster binds to the installation, and accepts only a server key the roster pins, on every connection.
-// No request carries a credential: the restore retired it. The link checks each answer's status, type, size and shape
-// as `HTTPCoreLink` does; it neither signs nor verifies, and `DeviceRecovery` checks what the answers say.
+// credential the restore retired; and, after a re-anchor of Core's lost signing key, the proof the owner's text names.
+// The transport provides TLS: it presents the device's client certificate, which Core's current roster binds to the
+// installation, and accepts only a server key the roster pins, on every connection. No request carries a credential:
+// the restore retired it. The link checks each answer's status, type, size and shape as `HTTPCoreLink` does; it neither
+// signs nor verifies, and `DeviceRecovery` checks what the answers say.
 
 import Foundation
 import LisaAPIContract
@@ -43,6 +44,19 @@ public struct HTTPRecoveryLink: Sendable {
     /// retired credential, or for a request with the same verifier after that.
     public func replace(_ request: Data) async throws -> RecoveryCredentialAnswer {
         try decode(RecoveryCredentialAnswer.self, try await send("/v2/recovery/credential", request))
+    }
+
+    /// Asks Core for the proof of its newest re-anchor, for `installation`. Returns the answer's exact bytes, which the
+    /// owner's `lisa-reanchor:2:` text names by their length and SHA-256. Nothing of them is decoded here: the device's
+    /// engine checks them against the text before it reads them.
+    public func reanchorProof(installation: InstallationID) async throws -> Data {
+        let asked = ReanchorProofRequest(installation: installation)
+        let response = try await send("/v2/recovery/reanchor", asked.canonicalBytes)
+        guard HTTPCoreLink.isJSON(response) else { throw CoreLinkError.invalidAnswer("not a JSON answer") }
+        guard response.body.count <= limits.controlJSON.maximumBytes else {
+            throw CoreLinkError.invalidAnswer("the re-anchor proof exceeds its bound")
+        }
+        return response.body
     }
 
     // MARK: Requests and answers
