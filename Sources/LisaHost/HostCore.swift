@@ -181,8 +181,9 @@ public final class HostCore: Sendable {
             throw error
         } catch CoreLedgerError.signerUnavailable {
             throw .coreUnavailable(
-                "the configured signing key is not the key Core signs with. A lost signing key is recovered by "
-                    + "re-anchoring (R2 plan §6), not by configuring another key")
+                "the configured signing key is not the key Core signs with, which `lisa core status` names: configure "
+                    + "that key. A signing key whose private part is lost for good is replaced only by re-anchoring "
+                    + "Core (R2 plan §6): configure a new key, then run `lisa core reanchor --lost-key <key ID>`")
         } catch CoreLedgerError.fenced(let detail) {
             throw .coreUnavailable(LisaHost.fencedGuidance(detail))
         } catch {
