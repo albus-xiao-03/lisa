@@ -1,8 +1,9 @@
 // The frozen v1 route families Core converts (R2 plan §5.2): tasks, ideas, captures, preferences, the agenda actions
-// on plan blocks, reminders, notifications and event proposals, and notification receipts. Each keeps R1's validation,
-// its order of checks and its answers; the children are LisaCoreDomain's `LegacyChildren`, and what schema 1 cannot
-// carry (a task's confirmation, a whole title or summary, a capture's request key, a completed reminder, a confirmed
-// match, a device's receipts, R1's audit records) is written to Core's records in the same step.
+// on plan blocks, reminders, notifications and event proposals, notification receipts, and the guarded jobs: a brief's
+// regeneration and a captured page's retrieval (LegacyJobs.swift). Each keeps R1's validation, its order of checks and
+// its answers; the children are LisaCoreDomain's `LegacyChildren`, and what schema 1 cannot carry (a task's
+// confirmation, a whole title or summary, a capture's request key, a completed reminder, a confirmed match, a device's
+// receipts, R1's audit records) is written to Core's records in the same step.
 
 import Foundation
 import LisaAPIContract
@@ -42,6 +43,8 @@ enum LegacyFamily: Hashable, Sendable {
     case notification(String)
     case proposal(String)
     case receipts
+    case brief
+    case retrieval(String)
 
     init?(_ route: APIRoute) {
         switch route {
@@ -55,6 +58,8 @@ enum LegacyFamily: Hashable, Sendable {
         case .notificationAction(let id): self = .notification(id)
         case .proposalAction(let id): self = .proposal(id)
         case .notificationReceipts: self = .receipts
+        case .regenerateBrief: self = .brief
+        case .retrieveCapture(let id): self = .retrieval(id)
         default: return nil
         }
     }
@@ -72,6 +77,8 @@ enum LegacyFamily: Hashable, Sendable {
         case .notification: "v1_notification"
         case .proposal: "v1_proposal"
         case .receipts: "v1_notification_receipts"
+        case .brief: "v1_brief_regenerate"
+        case .retrieval: "v1_capture_retrieve"
         }
     }
 
@@ -85,6 +92,8 @@ enum LegacyFamily: Hashable, Sendable {
         case .reminder: "reminder"
         case .notification, .receipts: "notification"
         case .proposal: "event proposal"
+        case .brief: "brief"
+        case .retrieval: "capture"
         }
     }
 
@@ -120,6 +129,9 @@ enum LegacyFamily: Hashable, Sendable {
             case .proposal(let id):
                 return try Self.proposal(ProposalID(id), try Self.decode(ProposalActionRequest.self, request))
             case .receipts: return try Self.receipts(try Self.decode(NotificationReceiptsRequest.self, request))
+            case .brief: return try Self.brief(request)
+            // Its checks, its reading and its answer are `LegacyConverter.retrieve`'s, which takes this refusal.
+            case .retrieval: return LegacyPlan()
             }
         } catch {
             return .refused(.error(ErrorMapping.body(for: error)))
@@ -824,26 +836,32 @@ enum LegacyFamily: Hashable, Sendable {
                 status: 200, body: LegacyAnswer.encoded(DTOMapping.proposal(proposal)), keepsBody: false)
         case .receipts:
             return LegacyAnswer(status: 204, body: Data())
+        case .brief, .retrieval:
+            // A job records its answer with its last transaction and is never left converted.
+            throw LegacyConverterError.incomplete
         }
     }
 
     /// Whether a recorded answer with `status` is rendered again rather than replayed: a preferences answer shows
     /// values (consequential ones among them) that no deletion tracks, and an agenda answer calendar events and event
-    /// proposals, so their successes are never recorded; a batch of receipts always answers `204` without a body.
+    /// proposals, so their successes are never recorded; a batch of receipts always answers `204` without a body; a
+    /// brief's regeneration and a captured page's retrieval record their successes without what they show.
     func rendersReplay(status: Int) -> Bool {
         switch self {
         case .preferences, .planBlock, .reminder, .notification, .proposal, .receipts: (200..<300).contains(status)
+        case .brief, .retrieval: status == 200
         case .createTask, .updateTask, .updateIdea, .capture: false
         }
     }
 
     /// The answer to a retry whose recorded body is not kept: the current list for preferences, the current plan,
-    /// reminder or event proposal for an agenda action, `204` again for receipts, the current capture while it exists
-    /// (R1's earlier one when its deduplication answered, `200`), otherwise the item's deletion. Never an empty success
-    /// where v1 answered with a body.
-    func replay(status: Int, _ records: any RecordReading, request: LegacyRequest, parent: Digest256) throws
-        -> LegacyAnswer
-    {
+    /// reminder or event proposal for an agenda action, `204` again for receipts, the brief a regeneration composed as
+    /// it is now, a retrieval's recorded outcome over the capture's item as it is now, the current capture while it
+    /// exists (R1's earlier one when its deduplication answered, `200`), otherwise the item's deletion. Never an empty
+    /// success where v1 answered with a body.
+    func replay(
+        status: Int, body: Data?, _ records: any RecordReading, request: LegacyRequest, parent: Digest256
+    ) throws -> LegacyAnswer {
         switch self {
         case .preferences where (200..<300).contains(status):
             return try preferenceList(status: status, records)
@@ -859,7 +877,11 @@ enum LegacyFamily: Hashable, Sendable {
         case .planBlock, .reminder, .notification, .proposal, .receipts:
             // Their refusals keep their bodies, which hold only R1's texts.
             return try render(records, request: request, parent: parent)
-        case .createTask, .updateTask, .updateIdea, .preferences:
+        case .brief where status == 200:
+            return try Self.briefReplay(body, records)
+        case .retrieval(let id) where status == 200:
+            return try Self.retrievalReplay(id, facts: body, records)
+        case .createTask, .updateTask, .updateIdea, .preferences, .brief, .retrieval:
             return .deleted(noun)
         }
     }
