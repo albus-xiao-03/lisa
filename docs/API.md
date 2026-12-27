@@ -56,7 +56,9 @@ The contract types live in `Sources/LisaAPIContract/`. Clients never see the hos
 
 ### Errors
 
-Every error response has the body `{"code", "message", "field"?, "retryAfterSeconds"?, "currentRevision"?}`. Messages never contain secrets or raw private content.
+Every error response has the body `{"code", "message", "field"?, "retryAfterSeconds"?, "currentRevision"?, "lisaCode"?}`. Messages never contain secrets or raw private content.
+
+`lisaCode` (R2) is an optional machine reason that refines `code`, omitted when absent, so every client decodes every body. Lisa Core sets `upgrade_required` with `426` and code `forbidden` when it refuses a change that this app's version cannot make safely ([Core mode](#core-mode-r2)).
 
 | Code | Status | Meaning |
 |---|---|---|
@@ -125,7 +127,8 @@ With `core.enabled`, the host is its dataset's **Lisa Core**: every change to a 
 - **v1 is closed to devices.**
   - On the device listener, every request outside `/v2` gets `426` with v1's error body, code `forbidden`, and `Lisa-API-Version`. This includes health and pairing.
   - An R1 app reads this as a refusal: a queued change is marked failed and kept for the owner to resolve.
-  - v1 reopens to devices with the legacy converter, a later step of R2.
+  - v1 reopens to devices with the legacy converter, a later step of R2 (M3f4).
+  - The converter is in place for tasks, ideas, captures and preferences (M3f2). A paired device's change to them is decided in Core's ledger, never applied by R1's services, with v1's validation, answers and replay. Removing or confirming a preference, and changing one Core administers, stay the owner's (`403`). A change that a v1 app cannot make safely, such as one to a field whose versions conflict, and a change on a route not yet converted, answer `426` with code `forbidden` and `lisaCode` `upgrade_required`: the first is recorded for replay with the steps before it, the second nowhere. [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md#legacy-route-families-at-core-m3f2) gives the rules.
 - **The owner keeps v1.**
   - The owner listener serves v1 to the owner's command line as before, except while a restore holds Core for review (below).
   - The owner's changes to tasks, ideas, captures and preferences are decided in Core's ledger, so enrolled devices receive them.
