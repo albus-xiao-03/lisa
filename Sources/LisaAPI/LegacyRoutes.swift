@@ -1,17 +1,22 @@
-// The frozen v1 route families Core converts (R2 plan §5.2): tasks, ideas, captures and preferences. Each keeps R1's
-// validation, its order of checks and its answers; the children are LisaCoreDomain's `LegacyChildren`, and what
-// schema 1 cannot carry (a task's confirmation, a whole title or summary, a capture's request key, R1's audit records)
-// is written to Core's records in the same step.
+// The frozen v1 route families Core converts (R2 plan §5.2): tasks, ideas, captures, preferences, the agenda actions
+// on plan blocks, reminders, notifications and event proposals, and notification receipts. Each keeps R1's validation,
+// its order of checks and its answers; the children are LisaCoreDomain's `LegacyChildren`, and what schema 1 cannot
+// carry (a task's confirmation, a whole title or summary, a capture's request key, a completed reminder, a confirmed
+// match, a device's receipts, R1's audit records) is written to Core's records in the same step.
 
 import Foundation
 import LisaAPIContract
+import LisaAgenda
 import LisaCoreDomain
 import LisaCoreLedger
+import LisaDelivery
 import LisaDomain
 import LisaMerge
 import LisaOwnerData
+import LisaPlanning
 import LisaPorts
 import LisaSyncProtocol
+import LisaTime
 
 /// A step of a conversion: what one of R1's own transactions did for the request. It returns the request's answer when
 /// it stops the request before deciding anything.
@@ -32,6 +37,11 @@ enum LegacyFamily: Hashable, Sendable {
     case updateIdea(String)
     case capture
     case preferences
+    case planBlock(plan: String, block: String)
+    case reminder(String)
+    case notification(String)
+    case proposal(String)
+    case receipts
 
     init?(_ route: APIRoute) {
         switch route {
@@ -40,6 +50,11 @@ enum LegacyFamily: Hashable, Sendable {
         case .updateIdea(let id): self = .updateIdea(id)
         case .capture: self = .capture
         case .updatePreferences: self = .preferences
+        case .planBlockAction(let plan, let block): self = .planBlock(plan: plan, block: block)
+        case .reminderAction(let id): self = .reminder(id)
+        case .notificationAction(let id): self = .notification(id)
+        case .proposalAction(let id): self = .proposal(id)
+        case .notificationReceipts: self = .receipts
         default: return nil
         }
     }
@@ -52,6 +67,11 @@ enum LegacyFamily: Hashable, Sendable {
         case .updateIdea: "v1_idea_update"
         case .capture: "v1_capture"
         case .preferences: "v1_preferences"
+        case .planBlock: "v1_plan_block"
+        case .reminder: "v1_reminder"
+        case .notification: "v1_notification"
+        case .proposal: "v1_proposal"
+        case .receipts: "v1_notification_receipts"
         }
     }
 
@@ -61,7 +81,16 @@ enum LegacyFamily: Hashable, Sendable {
         case .updateIdea: "idea"
         case .capture: "capture"
         case .preferences: "preference"
+        case .planBlock: "plan"
+        case .reminder: "reminder"
+        case .notification, .receipts: "notification"
+        case .proposal: "event proposal"
         }
+    }
+
+    /// The answer to a change schema 1 cannot carry.
+    static var unsupported: LegacyAnswer {
+        .upgrade("Lisa Core cannot take this change from this app; an updated Lisa app is needed")
     }
 
     // MARK: Plans
@@ -81,6 +110,16 @@ enum LegacyFamily: Hashable, Sendable {
             case .updateIdea(let id): return Self.updateIdea(id, try Self.decode(IdeaPatchRequest.self, request))
             case .capture: return try Self.capture(try Self.decode(CaptureRequestDTO.self, request), request)
             case .preferences: return try Self.preferences(try Self.decode(PreferencesPatchRequest.self, request))
+            case .planBlock(let plan, let block):
+                return try Self.planBlock(PlanID(plan), block, try Self.decode(PlanBlockActionRequest.self, request))
+            case .reminder(let id):
+                return try Self.reminder(ReminderID(id), try Self.decode(ReminderActionRequest.self, request))
+            case .notification(let id):
+                return try Self.notification(
+                    NotificationID(id), try Self.decode(NotificationActionRequest.self, request))
+            case .proposal(let id):
+                return try Self.proposal(ProposalID(id), try Self.decode(ProposalActionRequest.self, request))
+            case .receipts: return try Self.receipts(try Self.decode(NotificationReceiptsRequest.self, request))
             }
         } catch {
             return .refused(.error(ErrorMapping.body(for: error)))
@@ -419,10 +458,327 @@ enum LegacyFamily: Hashable, Sendable {
         return nil
     }
 
+    // MARK: Plan blocks
+
+    /// R1's body rules first: a new placement is given only to move a block, and a move needs both ends.
+    static func planBlock(_ planID: PlanID, _ blockID: String, _ body: PlanBlockActionRequest) throws -> LegacyPlan {
+        var placement: (start: Date, end: Date)?
+        let verb: SyncVerb
+        switch body.action {
+        case .move:
+            guard let start = body.start else {
+                throw APIFailure.invalid("start is required to move a block", field: "start")
+            }
+            guard let end = body.end else { throw APIFailure.invalid("end is required to move a block", field: "end") }
+            placement = (start, end)
+            verb = .adjust
+        case .accept, .lock, .reject, .complete, .defer:
+            if body.start != nil || body.end != nil {
+                throw APIFailure.invalid(
+                    "start and end are given only to move a block", field: body.start != nil ? "start" : "end")
+            }
+            verb =
+                switch body.action {
+                case .accept: .accept
+                case .lock: .lock
+                case .reject: .reject
+                case .complete: .complete
+                default: .deferBlock
+                }
+        }
+        return LegacyPlan(steps: [
+            { run in
+                try LegacyFamily.blockAction(
+                    verb, planID, blockID, placement: placement, expected: body.expectedRevision, &run)
+            }
+        ])
+    }
+
+    /// One block action: R1's checks in R1's order (with a move's rules over Core's plan and calendar and the owner's
+    /// effective settings), then the work's planning action. Core's projection changes the plan and audits it.
+    static func blockAction(
+        _ verb: SyncVerb, _ planID: PlanID, _ blockID: String, placement: (start: Date, end: Date)?, expected: Int64,
+        _ run: inout LegacyRun
+    ) throws -> LegacyAnswer? {
+        guard let plan = try run.records.get(Plan.self, id: planID) else {
+            return .error(
+                ErrorMapping.body(for: StoreError.notFound(collection: Plan.collectionName, id: planID.rawValue)))
+        }
+        guard plan.revision.value == expected else {
+            return .error(
+                ErrorMapping.body(
+                    for: StoreError.conflict(
+                        collection: Plan.collectionName, id: planID.rawValue, expected: Revision(expected),
+                        actual: plan.revision)))
+        }
+        guard let block = plan.blocks.first(where: { $0.blockID == blockID }) else {
+            return .error(ErrorMapping.body(for: StoreError.notFound(collection: "plan blocks", id: blockID)))
+        }
+        guard block.kind != .fixedEvent else {
+            return .error(
+                ErrorMapping.body(
+                    for: DomainError.notPermitted("calendar events are changed in the calendar, not in the plan")))
+        }
+        var change: TimeRange?
+        if let placement {
+            let owner = try run.ownerSettings()
+            let zone = plan.zone.timeZone
+            do {
+                guard plan.zone == owner.zone else {
+                    throw PlanBlockMoveRefusal.otherTimeZone(zone: plan.zone.identifier)
+                }
+                guard plan.localDate >= ZoneRules.localDate(for: run.now, in: owner.zone.timeZone) else {
+                    throw PlanBlockMoveRefusal.dayHasPassed(date: plan.localDate.iso)
+                }
+                let calendar = try PlanService.calendar(on: plan.localDate, zone: zone, now: run.now, in: run.records)
+                change = try PlanBlockMove.moved(
+                    block, start: placement.start, end: placement.end, among: plan.blocks, calendar: calendar.0,
+                    on: plan.localDate, in: zone
+                ).range
+            } catch let refusal as PlanBlockMoveRefusal {
+                return .error(ErrorMapping.body(for: refusal))
+            }
+        }
+        // Core acts on work it holds: a block of deleted work is gone for v1.
+        guard let key = LegacyChildren.work(of: block.subject) else { return Self.unsupported }
+        let revision: Revision?
+        switch block.subject {
+        case .task(let id): revision = try run.records.get(LisaTask.self, id: id)?.revision
+        case .idea(let id): revision = try run.records.get(Idea.self, id: id)?.revision
+        case .occurrence: revision = nil
+        }
+        guard let revision else { return .deleted(key.type.rawValue) }
+        guard let state = try run.context.state(of: key) else {
+            throw CoreLedgerError.corrupt("\(key) has no canonical state")
+        }
+        guard
+            let child = LegacyChildren.planning(
+                verb, change: change, block: block, of: plan, work: state, revision: revision.value)
+        else { return Self.unsupported }
+        try run.decide([child])
+        return nil
+    }
+
+    // MARK: Reminders and notifications
+
+    static func reminder(_ id: ReminderID, _ body: ReminderActionRequest) throws -> LegacyPlan {
+        guard let action = ReminderAction(rawValue: body.action.rawValue) else {
+            throw APIFailure.invalid("unknown action")
+        }
+        return LegacyPlan(steps: [
+            reminderAction(id, action, expected: body.expectedRevision), reminderTask(id, action),
+        ])
+    }
+
+    /// R1's reminder action: its checks, then the occurrence's canonical action, whose projection records it at Core.
+    /// Schema 1 closes a completed reminder's occurrence as acknowledged; the reminder keeps R1's completed state.
+    static func reminderAction(_ id: ReminderID, _ action: ReminderAction, expected: Int64?) -> LegacyStep {
+        { run in
+            guard let reminder = try run.records.get(Reminder.self, id: id) else {
+                return .error(
+                    ErrorMapping.body(for: StoreError.notFound(collection: Reminder.collectionName, id: id.rawValue)))
+            }
+            if let expected, reminder.revision.value != expected {
+                return .error(
+                    ErrorMapping.body(
+                        for: StoreError.conflict(
+                            collection: Reminder.collectionName, id: id.rawValue, expected: Revision(expected),
+                            actual: reminder.revision)))
+            }
+            guard !reminder.state.isTerminal else {
+                return .error(
+                    ErrorMapping.body(
+                        for: DomainError.invalidTransition(
+                            entity: "reminder", from: reminder.state.name, to: action.rawValue)))
+            }
+            let child: LegacyChild?
+            switch action {
+            case .acknowledge, .complete:
+                child = LegacyChildren.reminder(.acknowledge, reminder, precondition: expected)
+            case .dismiss:
+                child = LegacyChildren.reminder(.dismiss, reminder, precondition: expected)
+            case .snooze:
+                let minutes = max(1, try run.ownerSettings().reminders.snoozeMinutes)
+                child = LegacyChildren.reminder(
+                    .snooze, reminder, until: run.now.addingTimeInterval(TimeInterval(minutes * 60)),
+                    precondition: expected)
+            }
+            guard let child else { return LegacyFamily.unsupported }
+            try run.decide([child])
+            if action == .complete {
+                var completed = try run.records.require(Reminder.self, id: id)
+                completed.state = .completed(at: run.now)
+                completed.updatedAt = run.now
+                completed = try run.records.update(completed)
+                try run.audit("reminder.complete", id.rawValue, "state=\(completed.state.name)")
+            }
+            return nil
+        }
+    }
+
+    /// R1 completes a task reminder's task with the reminder while the task is active, by R1's transition rule; a
+    /// refusal keeps the reminder's action.
+    static func reminderTask(_ id: ReminderID, _ action: ReminderAction) -> LegacyStep {
+        { run in
+            guard action == .complete, case .task(let taskID)? = try run.records.get(Reminder.self, id: id)?.subject
+            else { return nil }
+            guard let task = try run.records.get(LisaTask.self, id: taskID) else {
+                return .error(
+                    ErrorMapping.body(
+                        for: StoreError.notFound(collection: LisaTask.collectionName, id: taskID.rawValue)))
+            }
+            guard task.status.isActive else { return nil }
+            var probe = task
+            do {
+                try probe.transition(to: .completed, at: run.now)
+            } catch {
+                return .error(ErrorMapping.body(for: error))
+            }
+            let key = try LegacyFamily.canonicalKey(.task, taskID.rawValue)
+            guard let state = try run.context.state(of: key) else {
+                throw CoreLedgerError.corrupt("\(key) has no canonical state")
+            }
+            try run.decide(LegacyChildren.taskStatus(.completed, of: state, precondition: nil))
+            let saved = try run.records.require(LisaTask.self, id: taskID)
+            try run.audit(
+                "task.completed", taskID.rawValue, "status=\(saved.status.rawValue) revision=\(saved.revision)")
+            return nil
+        }
+    }
+
+    /// An action chosen on a delivered notification: the device's receipt first, kept when the action is refused,
+    /// then a reminder's action as above, or R1's acknowledgement of another notification at Core.
+    static func notification(_ id: NotificationID, _ body: NotificationActionRequest) throws -> LegacyPlan {
+        guard let action = ReminderAction(rawValue: body.action.rawValue) else {
+            throw APIFailure.invalid("unknown action")
+        }
+        let receipt: LegacyStep = { run in
+            guard try run.records.get(NotificationIntent.self, id: id) != nil else {
+                return .error(APIFailure.notFound("the notification").body)
+            }
+            try DeliveryOutbox.recordReceipt(
+                notificationID: id, deviceID: run.request.device, at: run.now, in: run.records)
+            return nil
+        }
+        let act: LegacyStep = { run in
+            let intent = try run.records.require(NotificationIntent.self, id: id)
+            if case .reminder(let reminder) = intent.subject {
+                return try LegacyFamily.reminderAction(reminder, action, expected: nil)(&run)
+            }
+            guard action == .acknowledge || action == .dismiss else {
+                return .error(
+                    ErrorMapping.body(
+                        for: DomainError.notPermitted("this notification supports only opening and acknowledging")))
+            }
+            try NotificationService.resolve(
+                subjectKeys: [intent.subject.key], reason: "acknowledged", at: run.now, in: run.records)
+            try run.audit("notification.acknowledged", id.rawValue, intent.category.rawValue)
+            return nil
+        }
+        let task: LegacyStep = { run in
+            guard case .reminder(let reminder) = try run.records.require(NotificationIntent.self, id: id).subject else {
+                return nil
+            }
+            return try LegacyFamily.reminderTask(reminder, action)(&run)
+        }
+        return LegacyPlan(steps: [receipt, act, task])
+    }
+
+    /// The notifications a device reports as presented: device-local receipts, all in one transaction, so a retry
+    /// never finds part of the batch recorded.
+    static func receipts(_ body: NotificationReceiptsRequest) throws -> LegacyPlan {
+        guard body.notificationIDs.count <= NotificationReceiptsRequest.maxNotificationIDs else {
+            throw APIFailure.invalid(
+                "at most \(NotificationReceiptsRequest.maxNotificationIDs) notification IDs per request",
+                field: "notificationIDs")
+        }
+        return LegacyPlan(steps: [
+            { run in
+                for id in body.notificationIDs {
+                    try DeliveryOutbox.recordReceipt(
+                        notificationID: NotificationID(id), deviceID: run.request.device, at: run.now, in: run.records)
+                }
+                return nil
+            }
+        ])
+    }
+
+    // MARK: Event proposals
+
+    /// R1's review of an event proposal. Schema 1 has no correction of one: it needs an updated app. A confirmed
+    /// match is an acceptance in schema 1; the proposal keeps R1's match with the occurrence at Core.
+    static func proposal(_ id: ProposalID, _ body: ProposalActionRequest) throws -> LegacyPlan {
+        let action: ProposalAction
+        switch body.action {
+        case .confirmMatch:
+            guard let occurrence = body.occurrenceID, !occurrence.isEmpty else {
+                throw APIFailure.invalid("confirmMatch needs occurrenceID", field: "occurrenceID")
+            }
+            action = .confirmMatch(OccurrenceID(occurrence))
+        case .dismiss:
+            action = .dismiss
+        case .correct:
+            return .refused(.upgrade("this change needs an updated Lisa app while Lisa Core manages this data"))
+        case .reportAdded:
+            action = .reportAdded
+        }
+        return LegacyPlan(steps: [
+            { run in
+                guard let proposal = try run.records.get(EventProposal.self, id: id) else {
+                    return .error(
+                        ErrorMapping.body(
+                            for: StoreError.notFound(collection: EventProposal.collectionName, id: id.rawValue)))
+                }
+                guard proposal.revision.value == body.expectedRevision else {
+                    return .error(
+                        ErrorMapping.body(
+                            for: StoreError.conflict(
+                                collection: EventProposal.collectionName, id: id.rawValue,
+                                expected: Revision(body.expectedRevision), actual: proposal.revision)))
+                }
+                var matched: OccurrenceID?
+                if case .confirmMatch(let occurrence) = action {
+                    guard try run.records.get(CalendarOccurrence.self, id: occurrence) != nil else {
+                        return .error(
+                            ErrorMapping.body(
+                                for: StoreError.notFound(
+                                    collection: CalendarOccurrence.collectionName, id: occurrence.rawValue)))
+                    }
+                    matched = occurrence
+                }
+                // R1's transition rules first.
+                var probe = proposal
+                do {
+                    try probe.apply(action, at: run.now)
+                } catch {
+                    return .error(ErrorMapping.body(for: error))
+                }
+                guard
+                    let child = LegacyChildren.proposal(
+                        action == .dismiss ? .dismiss : .accept, proposal, revision: body.expectedRevision)
+                else { return LegacyFamily.unsupported }
+                try run.decide([child])
+                if let matched {
+                    var reviewed = try run.records.require(EventProposal.self, id: id)
+                    if reviewed.matchState != .matched(matched) {
+                        reviewed.matchState = .matched(matched)
+                        reviewed.updatedAt = run.now
+                        reviewed.changeSequence += 1
+                        reviewed = try run.records.update(reviewed)
+                        try run.audit("proposal.reviewed", id.rawValue, "state=\(reviewed.matchState.name)")
+                    }
+                }
+                return nil
+            }
+        ])
+    }
+
     // MARK: Answers
 
-    /// v1's answer to a converted request, from Core's records after the follow-ups.
-    func render(_ records: any RecordReading, parent: Digest256) throws -> LegacyAnswer {
+    /// v1's answer to a converted request, from Core's records after the follow-ups. An agenda answer shows calendar
+    /// events and event proposals, whose deletion at Core clears no recorded answer, so it is not recorded: a retry
+    /// renders it again.
+    func render(_ records: any RecordReading, request: LegacyRequest, parent: Digest256) throws -> LegacyAnswer {
         switch self {
         case .createTask:
             let entity = LegacyDerivation.entity(parent: parent, route: discriminator, ordinal: 1)
@@ -442,18 +798,49 @@ enum LegacyFamily: Hashable, Sendable {
             return try Self.shown(capture, status: 201, created: true)
         case .preferences:
             return try preferenceList(status: 200, records)
+        case .planBlock(let plan, _):
+            guard let stored = try records.get(Plan.self, id: PlanID(plan)) else { return .deleted(noun) }
+            return LegacyAnswer(status: 200, body: LegacyAnswer.encoded(DTOMapping.rundown(stored)), keepsBody: false)
+        case .reminder(let id):
+            guard let reminder = try records.get(Reminder.self, id: ReminderID(id)) else { return .deleted(noun) }
+            return LegacyAnswer(
+                status: 200, body: LegacyAnswer.encoded(DTOMapping.reminder(reminder)), keepsBody: false)
+        case .notification(let id):
+            let body = try Self.decode(NotificationActionRequest.self, request)
+            var reminder: ReminderDTO?
+            if case .reminder(let reminderID)? = try records.get(NotificationIntent.self, id: NotificationID(id))?
+                .subject
+            {
+                reminder = try records.get(Reminder.self, id: reminderID).map(DTOMapping.reminder)
+            }
+            return LegacyAnswer(
+                status: 200,
+                body: LegacyAnswer.encoded(
+                    NotificationActionResult(notificationID: id, action: body.action, reminder: reminder)),
+                keepsBody: false)
+        case .proposal(let id):
+            guard let proposal = try records.get(EventProposal.self, id: ProposalID(id)) else { return .deleted(noun) }
+            return LegacyAnswer(
+                status: 200, body: LegacyAnswer.encoded(DTOMapping.proposal(proposal)), keepsBody: false)
+        case .receipts:
+            return LegacyAnswer(status: 204, body: Data())
         }
     }
 
     /// Whether a recorded answer with `status` is rendered again rather than replayed: a preferences answer shows
-    /// values (consequential ones among them) that no deletion tracks, so its body is never recorded.
+    /// values (consequential ones among them) that no deletion tracks, and an agenda answer calendar events and event
+    /// proposals, so their successes are never recorded; a batch of receipts always answers `204` without a body.
     func rendersReplay(status: Int) -> Bool {
-        self == .preferences && (200..<300).contains(status)
+        switch self {
+        case .preferences, .planBlock, .reminder, .notification, .proposal, .receipts: (200..<300).contains(status)
+        case .createTask, .updateTask, .updateIdea, .capture: false
+        }
     }
 
-    /// The answer to a retry whose recorded body is not kept: the current list for preferences, the current capture
-    /// while it exists (R1's earlier one when its deduplication answered, `200`), otherwise the item's deletion. Never
-    /// an empty success.
+    /// The answer to a retry whose recorded body is not kept: the current list for preferences, the current plan,
+    /// reminder or event proposal for an agenda action, `204` again for receipts, the current capture while it exists
+    /// (R1's earlier one when its deduplication answered, `200`), otherwise the item's deletion. Never an empty success
+    /// where v1 answered with a body.
     func replay(status: Int, _ records: any RecordReading, request: LegacyRequest, parent: Digest256) throws
         -> LegacyAnswer
     {
@@ -469,6 +856,9 @@ enum LegacyFamily: Hashable, Sendable {
                 return .deleted(noun)
             }
             return try Self.shown(capture, status: status, created: true)
+        case .planBlock, .reminder, .notification, .proposal, .receipts:
+            // Their refusals keep their bodies, which hold only R1's texts.
+            return try render(records, request: request, parent: parent)
         case .createTask, .updateTask, .updateIdea, .preferences:
             return .deleted(noun)
         }
@@ -505,7 +895,7 @@ enum LegacyFamily: Hashable, Sendable {
             return nil
         default:
             if code.hasPrefix("invalid_operation") { return nil }
-            return .upgrade("Lisa Core cannot take this change from this app; an updated Lisa app is needed")
+            return Self.unsupported
         }
     }
 
