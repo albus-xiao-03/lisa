@@ -9,6 +9,7 @@
 // HostCoreJournal.swift).
 
 import Foundation
+import LisaAPI
 import LisaAPIContract
 import LisaAPIServer
 import LisaApplication
@@ -18,6 +19,7 @@ import LisaCoreLedger
 import LisaCrypto
 import LisaDomain
 import LisaLogging
+import LisaPorts
 import LisaSecrets
 import LisaStore
 import LisaTime
@@ -51,11 +53,17 @@ public final class HostCore: Sendable {
     /// The owner's administration of Core, served on the owner listener and in process.
     let administration: CoreAdminAPI
     let followUps: CoreFollowUpConsumer
+    /// Core's records, where R1's router keeps the owner's v1 answers for replay.
+    let records: any RecordStore
     let clock: any WallClock
     let logger: Logger
     /// The time between compactions of Core's incremental history.
     let compactionInterval: TimeInterval
     private let lastCompaction = Mutex<Date?>(nil)
+    /// How far this process's cleanup after deletions got: the deletion through which the owner's v1 answers were
+    /// rewritten, and the head through which Core's write-ahead log was truncated. Both start unset, so the first cycle
+    /// after a start does both.
+    private let cleaned = Mutex<(answers: Int64?, log: Int64?)>((nil, nil))
 
     init(
         opening: Opening, application: LisaApplication, compactionInterval: TimeInterval, clock: any WallClock,
@@ -77,6 +85,7 @@ public final class HostCore: Sendable {
         }
         let followUps = CoreFollowUpConsumer(ledger: opening.ledger, application: application, logger: logger)
         self.followUps = followUps
+        records = application.services.store
         let journal = opening.journal
         let journalState = opening.journalState
         administration = CoreAdminAPI(
@@ -303,8 +312,8 @@ public final class HostCore: Sendable {
     // MARK: Runtime cycle
 
     /// Core's part of every runtime cycle: pending follow-ups, compaction of expired history when it is due, the
-    /// enrollment deadlines, then what Core's evidence journal has yet to record. Returns the problems to report, or
-    /// nil.
+    /// enrollment deadlines, what Core's evidence journal has yet to record, then the cleanup after deletions. Returns
+    /// the problems to report, or nil.
     func cycle() async -> String? {
         var problems: [String] = []
         switch await followUps.drain() {
@@ -318,7 +327,41 @@ public final class HostCore: Sendable {
         if let problem = compactIfDue() { problems.append(problem) }
         if let problem = expireEnrollments() { problems.append(problem) }
         if let problem = journal?.catchUp() { problems.append(problem) }
+        if let problem = cleanUpAfterDeletions() { problems.append(problem) }
         return problems.isEmpty ? nil : problems.joined(separator: "; ")
+    }
+
+    /// Raw cleanup after Core's deletions (R2 plan §3.4, R2-DEC-45). After each newer deletion, the owner's v1 answers
+    /// that show a deleted item are rewritten to the deleted answer; after every cycle in which the ledger changed,
+    /// Core's write-ahead log is truncated, so neither it nor the database file keeps what deletions freed. A reader
+    /// that keeps the log from being truncated is reported, and the next cycle tries again. Nothing of an item is
+    /// logged.
+    func cleanUpAfterDeletions() -> String? {
+        do {
+            let marks = try ledger.cleanupMarks()
+            let done = cleaned.withLock { $0 }
+            if let deletion = marks.deletion, done.answers.map({ $0 < deletion }) ?? true {
+                let rewritten = try OwnerReplays.rewrite(in: records, ledger: ledger, now: clock.now())
+                if rewritten > 0 {
+                    logger.notice(
+                        "Core rewrote the owner's recorded answers that showed deleted items",
+                        ["records": .count(rewritten)])
+                }
+                cleaned.withLock { $0.answers = deletion }
+            }
+            guard done.log.map({ $0 < marks.head }) ?? true else { return nil }
+            let truncation = try ledger.truncateLog()
+            guard !truncation.blocked else {
+                logger.warning("a reader kept Core's write-ahead log from being truncated", [:])
+                return "a reader keeps Core's write-ahead log from being truncated, so it may still hold what "
+                    + "deletions freed; the next cycle tries again"
+            }
+            cleaned.withLock { $0.log = marks.head }
+            return nil
+        } catch {
+            logger.warning("Core's cleanup after deletions could not run", ["error": .public(Self.kind(error))])
+            return "Core's cleanup after deletions could not run; the next cycle tries again"
+        }
     }
 
     /// Persists what time has decided about enrollment (R2-DEC-19): an expired invitation loses its token hash and
