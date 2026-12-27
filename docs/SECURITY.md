@@ -253,6 +253,9 @@ deliver and verify them.
     truncation, not cancel it: the step stays due, is reported, and is tried again.
   - Work that arrives for a deleted item is stored without its content, and a state of the item is never stored
     again.
+  - Since M3h a deleted task or idea also leaves every stored plan, of any date, at Core and in R1 alike, with the
+    change notes and warnings that quote its title. A note that quotes the item under an earlier title, in a plan
+    that holds none of its entries, is not found.
   - The owner's edits that a deletion left without effect are kept apart on the device that made them, until the
     owner discards them. They are never indexed, projected or sent.
   - The owner's recorded v1 answers in Core mode that show a deleted item are never replayed: a retry is answered
