@@ -155,12 +155,19 @@ public struct CoreRestoreWitness: Hashable, Sendable {
     /// The witnessed ledger facts that the history does not hold, in the journal's order; empty once the restore is
     /// released.
     public let unheld: [CoreUnheldFact]
+    /// Whether a re-anchor run recorded the witness (LedgerReanchor.swift): its prefix is then the entry the ledger
+    /// recorded publishing last, not a backup's. It defaults to false, so that a witness built without it is a
+    /// restore's.
+    public internal(set) var isReanchorRun = false
 
     /// The distinct deliveries whose attempts were witnessed.
     public var witnessedDeliveries: Set<String> { Set(submissions.map(\.delivery.rawValue)) }
 
-    /// What the unheld facts keep from a release: one reason for each kind of fact, in the journal's order.
-    public var outstanding: [String] { unheldReasons(after: "the backup's cut") }
+    /// What the unheld facts keep from a release: one reason for each kind of fact, in the journal's order, each
+    /// saying what the journal's entries came after: the backup's cut, or the ledger's last entry for a re-anchor run.
+    public var outstanding: [String] {
+        unheldReasons(after: isReanchorRun ? "the ledger's last entry" : "the backup's cut")
+    }
 
     /// What the unheld facts keep from a release, saying what the journal's entries came `after`: the backup's cut for
     /// a restore, the ledger's last entry for a re-anchor run (LedgerReanchor.swift).
@@ -363,7 +370,10 @@ extension CoreLedger {
             let row = try session.query(
                 """
                 SELECT mode, journal, prefix_sequence, prefix_digest, head_sequence, head_digest, head_cut,
-                    head_recorded_ms, head_incarnation, read_ms, recorded_ms
+                    head_recorded_ms, head_incarnation, read_ms, recorded_ms,
+                    EXISTS (
+                        SELECT 1 FROM ledger_reanchors AS run
+                        WHERE run.restore_id = ledger_restore_witnesses.restore_id)
                 FROM ledger_restore_witnesses WHERE restore_id = ?
                 """, [.blob(restore.bytes)]
             ).first
@@ -410,7 +420,7 @@ extension CoreLedger {
                 mode: mode, journal: try row[1].blob.map { try JournalID(bytes: $0) }, prefixSequence: row[2].integer,
                 prefixDigest: try row[3].blob.map { try Digest256(bytes: $0) }, head: head,
                 readMilliseconds: row[9].integer, recordedMilliseconds: recorded, events: counts,
-                submissions: submissions, unheld: unheld)
+                submissions: submissions, unheld: unheld, isReanchorRun: row[11].integer == 1)
         } catch let error as CoreLedgerError {
             throw error
         } catch {
@@ -531,14 +541,14 @@ extension CoreLedger {
             named: "the entry the review read last")
         let restore = review.hold.restore
         if tail.head.sequence > head.sequence, review.deliverySettlement != nil {
-            throw Self.entriesAfterWitness(tail.head.sequence - head.sequence, head: head.sequence, restore: restore)
+            throw Self.entriesAfterWitness(tail.head.sequence - head.sequence, head: head.sequence, review: review)
         }
         return try storage.ledgerWrite { session, _ in
             try requireNotFenced(session)
             let current = try ledger.heldReview(session, restore)
             guard current.witness?.head == head else {
                 throw CoreLedgerError.invalidRequest(
-                    "the witness of restore \(restore.text) changed while the journal was read: read it again")
+                    "the witness of \(current.runName) changed while the journal was read: read it again")
             }
             try ledger.insertWitnessedEvents(session, restore: restore, tail.events)
             try session.query(
@@ -556,13 +566,14 @@ extension CoreLedger {
         }
     }
 
-    /// The journal holds `count` entries after entry `head`, the last the review of `restore` read.
-    static func entriesAfterWitness(_ count: Int64, head: Int64, restore: RestoreID) -> CoreLedgerError {
+    /// The journal holds `count` entries after entry `head`, the last that `review` read.
+    static func entriesAfterWitness(_ count: Int64, head: Int64, review: CoreRecoveryReview) -> CoreLedgerError {
         .invalidRequest(
             "the evidence journal holds \(count) entr\(count == 1 ? "y" : "ies") after entry \(head), the last the "
-                + "review of restore \(restore.text) read once every copy in its inventory was fenced: a copy of the "
-                + "dataset that the inventory does not name wrote \(count == 1 ? "it" : "them"). Add that copy to the "
-                + "inventory, which withdraws the confirmation and the settlement, fence it and import its tail")
+                + "review of \(review.runName) read once every copy in its inventory was "
+                + (review.reanchor == nil ? "fenced" : "settled") + ": a copy of the dataset that the inventory does "
+                + "not name wrote \(count == 1 ? "it" : "them"). Add that copy to the inventory, which withdraws the "
+                + "confirmation and the settlement, fence it and import its tail")
     }
 
     /// Reads the evidence journal in `directory` again before the release of `restore`, or of the newest restore that
@@ -591,7 +602,7 @@ extension CoreLedger {
         else { return (held, review.witness?.head) }
         guard let directory else {
             throw CoreLedgerError.invalidRequest(
-                "restore \(held.text) read the evidence journal \(journal.text), and its release reads it again: "
+                "\(review.runName) read the evidence journal \(journal.text), and its release reads it again: "
                     + "configure the directory that holds it")
         }
         var wanted = Set<Int64>()
@@ -602,7 +613,7 @@ extension CoreLedger {
             directory, dataset: dataset, keys: keys, journal: journal, after: head.sequence, digest: head.digest,
             named: "the entry the review read last", holding: wanted)
         guard tail.head.sequence == head.sequence else {
-            throw Self.entriesAfterWitness(tail.head.sequence - head.sequence, head: head.sequence, restore: held)
+            throw Self.entriesAfterWitness(tail.head.sequence - head.sequence, head: head.sequence, review: review)
         }
         if let record, wanted.contains(record.sequence), tail.digests[record.sequence] != record.digest {
             throw CoreJournalError.mismatch(
