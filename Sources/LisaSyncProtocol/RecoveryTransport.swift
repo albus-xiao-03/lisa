@@ -4,7 +4,8 @@
 // and signs its evidence and its new credential with its current roster signing key over a one-use challenge, which
 // binds the purpose, the dataset, the installation, the recovery run (the restore) and the run's reserved epoch.
 // Evidence is quarantined at Core and grants nothing. A new credential needs the owner's reauthorization of the
-// installation after the release.
+// installation after the release. A re-anchor run after the loss of Core's signing key (Reanchor.swift) is a recovery
+// run too: once its release confirmed it, a device asks, with the same leaf, for the proof its owner's text names.
 
 import Foundation
 import LisaCrypto
@@ -368,4 +369,25 @@ public struct RecoveryCredentialAnswer: CanonicalMessage, Hashable {
             "run": .id(run),
         ])
     }
+}
+
+/// `POST /v2/recovery/reanchor`: a device's request for the proof of Core's newest re-anchor (``ReanchorProof``), which
+/// the owner's `lisa-reanchor:2:` text names by its length and SHA-256. The connection's TLS client leaf must be bound
+/// to `installation` in Core's current roster. Core answers with the proof's exact canonical bytes, which the device
+/// checks against the text before it reads them.
+public struct ReanchorProofRequest: CanonicalMessage, Hashable {
+    public static let messageName = "reanchor_proof_request"
+
+    public let installation: InstallationID
+
+    public init(installation: InstallationID) {
+        self.installation = installation
+    }
+
+    public init(canonical value: CanonicalValue) throws {
+        let reader = try FieldReader(value, at: Self.messageName, required: ["installation"])
+        self.init(installation: try reader.id("installation", as: InstallationID.self))
+    }
+
+    public var canonical: CanonicalValue { .object(["installation": .id(installation)]) }
 }
