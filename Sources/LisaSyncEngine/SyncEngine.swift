@@ -105,6 +105,36 @@ public actor SyncEngine {
         } catch let error as ProtocolError {
             throw SyncEngineError.verificationFailed("trust: \(error)")
         }
+        return try install(next)
+    }
+
+    /// Re-anchors trust after the loss of Core's signing key (R2 plan §6 "Lost signer"): `statement` is the owner's
+    /// `lisa-reanchor:2:` text for this installation's device and `proof` the exact bytes of the proof it names. Only
+    /// an active member re-anchors. The re-anchor is verified against the held trust by
+    /// ``TrustEvaluator/reanchor(statement:proofBytes:device:against:limits:policy:)`` and installed as
+    /// ``updateTrust(_:)`` installs: at once and entirely, with pending local work kept and every origin the new
+    /// roster newly revokes stopped. Returns how many origins were newly revoked, or nil when the held trust already
+    /// holds the text's key. A refusal changes nothing. Callers persist the trust.
+    @discardableResult
+    public func reanchorTrust(_ statement: ReanchorStatement, proof: Data) throws -> Int? {
+        let member = try ownMembership()
+        let next: VerifiedTrust
+        do {
+            switch try TrustEvaluator.reanchor(
+                statement: statement, proofBytes: proof, device: member.device, against: trust,
+                limits: store.protocolLimits, policy: trustPolicy)
+            {
+            case .current: return nil
+            case .install(let verified): next = verified
+            }
+        } catch let error as ProtocolError {
+            throw SyncEngineError.verificationFailed("re-anchor: \(error)")
+        }
+        return try install(next)
+    }
+
+    /// Installs verified trust in place of the held trust and stops every origin it newly revokes; returns how many.
+    private func install(_ next: VerifiedTrust) throws -> Int {
         let revoked = next.revocations.entries.keys.filter { !trust.revocations.isRevoked($0) }.sorted()
         trust = next
         for origin in revoked {
