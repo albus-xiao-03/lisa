@@ -187,6 +187,16 @@ deliver and verify them.
     connection.
 - **Replay.** An operation ID and a writer position are each bound to the first body digest seen. Any different
   reuse is an identity conflict.
+- **Legacy v1 requests (M3f1).**
+  - Only Core decides a legacy child, through admission, under its dataset's legacy origin, which no roster names: no
+    member's operation verifies under it, and a member's operation that holds a child's derived identity makes the
+    child an identity conflict.
+  - Core's decision on a child is signed under its own purpose, so it never verifies as a receipt, and a member's
+    lookup of a child finds no receipt.
+  - A request's scope and request ID stay at Core: children name their parent only by its digest.
+  - A refused child keeps nothing of its transaction, even when the converter caught the refusal.
+  - A decision's resolution holds no owner content, and a committed deletion clears the stored v1 answers that show
+    the item, keeping only their status.
 - **Harness.**
   - `lisa-verify` uses synthetic data only, and in fixture mode it opens no network connection.
   - It refuses protected, unknown and changed targets, records every action's intent before acting, and never
