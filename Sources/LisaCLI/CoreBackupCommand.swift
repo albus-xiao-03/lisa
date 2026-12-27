@@ -222,18 +222,22 @@ enum CoreBackupText {
         .joined(separator: "\n") + (summary.witness.map { "\n" + witness($0).joined(separator: "\n") } ?? "")
     }
 
-    /// What Core's evidence journal witnessed of a restore's backup, as lines.
+    /// What Core's evidence journal witnessed of a restore's backup, or after the ledger's last entry for a re-anchor
+    /// run, as lines.
     static func witness(_ witness: CoreRestoreWitnessSummary) -> [String] {
         let journal = witness.journal ?? "?"
+        let run = witness.reanchorRun
         switch witness.mode {
         case "journal":
             let events = witness.events.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }
+            let prefix = run ? "the ledger's last entry" : "the backup's prefix"
+            let after = run ? "the ledger's last entry" : "the backup's cut"
+            let readAt = witness.readAt.map { " at \(CoreRecoveryText.date($0))" } ?? ""
+            let witnessed = events.isEmpty ? "nothing" : events.joined(separator: ", ")
             var lines = [
-                "evidence journal \(journal): the backup's prefix is entry \(witness.prefixSequence ?? 0), and the "
-                    + "review read it through entry \(witness.headSequence ?? 0)"
-                    + (witness.readAt.map { " at \(CoreRecoveryText.date($0))" } ?? ""),
-                "witnessed after the backup's cut: "
-                    + (events.isEmpty ? "nothing" : events.joined(separator: ", ")),
+                "evidence journal \(journal): \(prefix) is entry \(witness.prefixSequence ?? 0), and the review read "
+                    + "it through entry \(witness.headSequence ?? 0)\(readAt)",
+                "witnessed after \(after): \(witnessed)",
             ]
             if witness.submissions > 0 {
                 let attempts = "\(witness.submissions) attempt\(witness.submissions == 1 ? "" : "s")"
@@ -243,11 +247,22 @@ enum CoreBackupText {
                         + "holds open outcome unknown, never resent")
             }
             return lines + witness.unheld.map { "not held: \($0)" }
+        case "unwitnessed" where run:
+            return [
+                "evidence journal \(journal): not read, by the owner's choice: nothing witnessed whether the dataset "
+                    + "committed or submitted more than this database holds; Core begins a new journal, which names "
+                    + "it as replaced, once the review releases the run"
+            ]
         case "unwitnessed":
             return [
                 "evidence journal \(journal): not read, by the owner's choice: nothing witnessed what the dataset "
                     + "committed and submitted after the backup was taken; Core begins a new journal, which names it "
                     + "as replaced, once the review releases the restore"
+            ]
+        case _ where run:
+            return [
+                "evidence journal: Core's ledger keeps none, so nothing witnessed whether the dataset committed or "
+                    + "submitted more than this database holds"
             ]
         default:
             return [
