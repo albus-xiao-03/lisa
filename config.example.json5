@@ -398,7 +398,8 @@
   // capture or preference is decided in Core's signed ledger, and enrolled devices reach Core's API under /v2 on the
   // listener above, each with a client certificate and its own revocable credential. Core mode needs api.tls.mode
   // "native", and it starts only in a new, empty data directory: an existing Lisa data directory is never converted.
-  // While it is on, the v1 API stays open to the owner's command line on this machine and is closed to devices.
+  // While it is on, the v1 API stays open to the owner's command line on this machine and to apps paired by R1's
+  // pairing on the listener above, whose changes Core decides through its legacy converter.
   core: {
     enabled: false,
     // The https origin devices use to reach this host, such as "https://lisa.vpn.example:8443": a host and an optional
