@@ -151,6 +151,15 @@ public struct LegacyWriteContext {
         try step { try ledger.finishLegacy(session, digest, nowMilliseconds: nowMilliseconds) }
     }
 
+    /// Withdraws the request's record: an attempt that decided no child and will not finish, so that a retry converts
+    /// the request again.
+    ///
+    /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` for a request that is converted or answered, or that decided a
+    ///   child.
+    public func abandon() throws {
+        try step { try ledger.abandonLegacy(session, digest) }
+    }
+
     /// Records v1's answer to a converted request, with the items its body shows. A body that shows a deleted item
     /// is not kept: only its status is.
     public func answer(status: Int, body: Data, showing: [EntityKey]) throws {
@@ -292,6 +301,12 @@ extension CoreLedger {
         try session.query(
             "UPDATE ledger_legacy_parents SET state = 'converted', updated_ms = ? WHERE parent = ?",
             [.integer(now), .blob(digest.bytes)])
+    }
+
+    func abandonLegacy(_ session: SQLiteSession, _ digest: Digest256) throws {
+        guard let parent = try legacyParentRow(session, digest), parent.state == .converting, parent.children == 0
+        else { throw CoreLedgerError.invalidRequest("only a request being converted without children is withdrawn") }
+        try session.query("DELETE FROM ledger_legacy_parents WHERE parent = ?", [.blob(digest.bytes)])
     }
 
     func answerLegacy(
