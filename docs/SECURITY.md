@@ -158,6 +158,10 @@ deliver and verify them.
     - start a new epoch with any key but Core's current one, so a retired Core key cannot take over after a
       restore;
     - carry a recovery head signed by another key, or a different head for an already held confirmation.
+  - A lost Core key is replaced only through the owner's per-device `lisa-reanchor:2:` text and the signed
+    continuity proof it names. The device checks the proof against the trust it holds before it installs anything:
+    the rosters it verified, the lost key, the key history, the epoch's lineage, the members and the revocations.
+    A re-anchor that changes Core's origin, TLS pins or export key is refused.
   - Names, hosts and labels are compared byte for byte, never by Unicode equivalence.
   - Cached trust older than 30 days, or than the roster's own limit, blocks new data sessions, and so does a clock
     more than five minutes before the roster's issue time.
