@@ -292,9 +292,10 @@ public final class CoreLedger: Sendable {
     }
 
     /// Opens an existing ledger. One of `signingKeys` must be the private key of Core's current signing key;
-    /// otherwise the ledger refuses to open, since it could not sign anything it decides. A copy fenced for the review
-    /// of a restore made elsewhere never opens. Opening starts a new writer incarnation for Core's own changes; open a
-    /// ledger once per process.
+    /// otherwise the ledger refuses to open, since it could not sign anything it decides. While a re-anchor run holds
+    /// the ledger, the run's new key stands in for the lost one: nothing is signed until the run's release opens it
+    /// (LedgerReanchor.swift). A copy fenced for the review of a restore made elsewhere never opens. Opening starts a
+    /// new writer incarnation for Core's own changes; open a ledger once per process.
     ///
     /// - Throws: ``CoreLedgerError/fenced(_:)`` when the database records a fence that no restore consumed.
     public static func open(
@@ -303,18 +304,19 @@ public final class CoreLedger: Sendable {
         effects: any CoreDomainEffects = NoDomainEffects(),
         nowMilliseconds now: Int64 = Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
     ) throws -> CoreLedger {
-        let current = try storage.ledgerRead { session, _ -> KeyID in
+        let (current, reanchoring) = try storage.ledgerRead { session, _ -> (KeyID, KeyID?) in
             guard
                 let row = try session.query(
                     "SELECT key_id FROM ledger_signing_keys WHERE until_position IS NULL ORDER BY ordinal DESC LIMIT 1"
                 ).first, let text = row[0].text
             else { throw CoreLedgerError.notInitialized }
             try requireNotFenced(session)
-            return try KeyID(hex: text)
+            return (try KeyID(hex: text), try heldReanchorKeyID(session))
         }
-        guard let key = signingKeys.first(where: { KeyID($0.publicKey) == current }) else {
-            throw CoreLedgerError.signerUnavailable
-        }
+        guard
+            let key = signingKeys.first(where: { KeyID($0.publicKey) == current })
+                ?? signingKeys.first(where: { KeyID($0.publicKey) == reanchoring })
+        else { throw CoreLedgerError.signerUnavailable }
         let ledger = CoreLedger(storage: storage, settings: settings, signer: key, effects: effects)
         try storage.ledgerWrite { session, _ in try ledger.startCoreWriter(session, nowMilliseconds: now) }
         return ledger
