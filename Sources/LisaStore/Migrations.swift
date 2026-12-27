@@ -19,7 +19,7 @@ public struct Migration: Hashable, Sendable {
 public enum Migrations {
     public static let all: [Migration] = [
         version1, version2, version3, version4, version5, version6, version7, version8, version9, version10,
-        version11, version12, version13, version14, version15,
+        version11, version12, version13, version14, version15, version16,
     ]
 
     /// The newest schema version this build understands.
@@ -728,5 +728,30 @@ public enum Migrations {
                 replaced_ms INTEGER NOT NULL
             ) STRICT
             """,
+        ])
+
+    /// Core's re-anchoring after the loss of its signing key (R2 plan §6 "Lost signer"): one row per re-anchor run,
+    /// which `ledger_restores` records as it records a restore, with the ledger's own head as the run's cut, the lost
+    /// key as the cut's signer, the new key as its anchor and the digest of the run's record in place of a backup
+    /// manifest's. The row names the lost key and the new key, and, from the release that confirms the run's epoch,
+    /// the position where the new key starts and the exact bytes of the proof that devices verify.
+    static let version16 = Migration(
+        version: 16, summary: "R2 Core re-anchoring",
+        statements: [
+            """
+            CREATE TABLE ledger_reanchors (
+                restore_id BLOB PRIMARY KEY CHECK (length(restore_id) = 16),
+                lost_key_id TEXT NOT NULL,
+                new_key BLOB NOT NULL,
+                new_key_id TEXT NOT NULL UNIQUE,
+                held_ms INTEGER NOT NULL,
+                effective_position INTEGER CHECK (effective_position IS NULL OR effective_position >= 1),
+                proof BLOB,
+                confirmed_ms INTEGER,
+                CHECK (lost_key_id <> new_key_id),
+                CHECK ((effective_position IS NULL) = (proof IS NULL)),
+                CHECK ((proof IS NULL) = (confirmed_ms IS NULL))
+            ) STRICT
+            """
         ])
 }
