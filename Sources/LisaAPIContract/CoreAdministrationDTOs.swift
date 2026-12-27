@@ -208,11 +208,15 @@ public struct CoreRecoveryDTO: Codable, Hashable, Sendable {
     public var restoredAt: Date
     /// The coverage scopes still held: `identity`, `content` and `submission`.
     public var heldScopes: [String]
+    /// Whether a re-anchor run holds Core rather than a restore (R2 plan §6 "Lost signer"): its cut is Core's own head
+    /// when the run held it, `manifestDigest` is the digest of the run's record, `signerKeyID` is the lost key and
+    /// `anchorKeyID` the key that replaces it. Nil from a host that does not report it.
+    public var reanchorRun: Bool?
 
     public init(
         restore: String, manifestDigest: String, sourceEpoch: String, sourcePosition: Int64,
         sourceRosterVersion: Int64, sourceCreatedAt: Date, signerKeyID: String, anchorKeyID: String,
-        reservedEpoch: String, restoredAt: Date, heldScopes: [String]
+        reservedEpoch: String, restoredAt: Date, heldScopes: [String], reanchorRun: Bool? = nil
     ) {
         self.restore = restore
         self.manifestDigest = manifestDigest
@@ -225,6 +229,7 @@ public struct CoreRecoveryDTO: Codable, Hashable, Sendable {
         self.reservedEpoch = reservedEpoch
         self.restoredAt = restoredAt
         self.heldScopes = heldScopes
+        self.reanchorRun = reanchorRun
     }
 }
 
