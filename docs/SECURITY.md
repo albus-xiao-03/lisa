@@ -162,6 +162,11 @@ deliver and verify them.
     continuity proof it names. The device checks the proof against the trust it holds before it installs anything:
     the rosters it verified, the lost key, the key history, the epoch's lineage, the members and the revocations.
     A re-anchor that changes Core's origin, TLS pins or export key is refused.
+  - At Core, the owner re-anchors offline. The run holds the ledger for review as a restore does, and is refused unless
+    the lost key is Core's current key and the new key is new to its history. Its release needs the new key, opens it
+    where the lost key ends, and stores the proof only once Core verified it from its own earlier trust. From then on
+    Core serves only its current lineage: a trust update from a key before the re-anchor is refused, the lost key
+    signs no backup, and backups, fences and tails anchor at the new key.
   - Names, hosts and labels are compared byte for byte, never by Unicode equivalence.
   - Cached trust older than 30 days, or than the roster's own limit, blocks new data sessions, and so does a clock
     more than five minutes before the roster's issue time.
