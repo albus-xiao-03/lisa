@@ -68,8 +68,9 @@ public final class HostCore: Sendable {
         do {
             api = try CoreDeviceAPI(
                 ledger: opening.ledger,
+                // v1 is open to paired v1 devices: Core's converter takes their changes (R2 plan §5.2).
                 settings: CoreDeviceAPISettings(
-                    legacy: "closed", certificateClockSkewSeconds: opening.settings.certificateClockSkewSeconds),
+                    legacy: "open", certificateClockSkewSeconds: opening.settings.certificateClockSkewSeconds),
                 logger: logger, clock: { Self.milliseconds(clock.now()) })
         } catch {
             throw .coreUnavailable("Core's member API cannot be built: \(error)")
@@ -221,19 +222,6 @@ public final class HostCore: Sendable {
         if response.status == 200, CoreDeviceAPI.submits(request) { followUps.signal() }
         return response
     }
-
-    /// The answer to a v1 request on the listener for devices. Devices reach Core through `/v2`, and the frozen v1 API
-    /// stays closed to them until its legacy converter exists (R2 plan §5.2). It is v1's own error document, which R1
-    /// clients read: `forbidden`, with status 426, as plan §5.2 gives refusals that need an upgrade.
-    static let legacyClosed: APIResponse = {
-        let body = APIErrorBody(
-            code: .forbidden,
-            message: "this Lisa host is a Lisa Core: devices use its v2 API, and the v1 API is closed to devices")
-        return APIResponse(
-            status: 426,
-            headers: ["Content-Type": "application/json", APIVersioning.versionHeader: APIVersioning.version],
-            body: (try? APIJSON.encoder().encode(body)) ?? Data())
-    }()
 
     /// Drains follow-ups whenever a submission wakes the consumer, and appends to Core's evidence journal whenever the
     /// ledger commits, until the task is cancelled. A held Core applies no follow-up: they wait for the review.
