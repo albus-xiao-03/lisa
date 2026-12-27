@@ -5975,3 +5975,137 @@ Requirement IDs are R2 requirements unless marked R1.
   - API-01 in part: a frozen v1 change reaches Core's records only through the ledger's decision, with admission.
   - MIG-03 in part: a request's children and their identities are deterministic, so converting it again gives the same
     bytes; a refused child keeps nothing.
+
+## R2-DEC-41 — M3f2: v1 route families through Core's converter
+
+- **Origin.**
+  - Plan §5.2 (O-4) has one converter turn frozen v1 requests into ledger work, so that no v1 mutation bypasses
+    admission (R2-API-01). M3f1 gave the children and the ledger that decides them (R2-DEC-40). This record covers the
+    second step of `notes/m3f-design.md` (§9), decided on 27 December 2026: the route families for tasks, ideas,
+    captures and preferences, the converter's answers and replay, and the router's use of it for paired devices in
+    Core mode. M3f3 adds the agenda families and notification actions, and M3f4 opens v1 to legacy devices on the
+    device listener, which answers them `426` until then (R2-DEC-17).
+  - No third-party dependency changes. `LisaAPI` gains `LegacyConverter.swift` and `LegacyRoutes.swift` and now
+    depends on the package's `LisaCoreLedger`, `LisaCoreDomain`, `LisaSyncProtocol` and `LisaMerge`; `LisaCoreDomain`
+    gains `LegacyChildren.swift`; `LisaCoreLedger` gains `LegacyWriteContext.followUp(_:)`; v1's error body
+    (`LisaAPIContract`) gains the optional `lisaCode`; `LisaOwnerData` shares R1's checks of titles, minutes,
+    summaries, tags, capture inputs and preference values with the converter, at `package` visibility and unchanged;
+    `APIRouter` takes the converter; `LisaHost` builds it in Core mode.
+  - `docs/SYNC-PROTOCOL.md` ("Legacy route families at Core (M3f2)"), `docs/SECURITY.md` ("Legacy v1 changes
+    (M3f2)") and `docs/API.md` (errors, Core mode) state the rules.
+- **Decided.**
+  - **The converter decides; R1's services never apply a device's change in Core mode.** A paired device's mutation
+    on a route that R1 records for replay goes to the converter. The owner's v1 keeps R1's replay records and Core's
+    own writer (R2-DEC-12). The parent is the device's scope and request ID with R1's fingerprint, so a retry replays
+    and another request under the same ID is `422`, as in R1.
+  - **R1's validation, order and answers are kept.** Each route converts in the steps R1's own transactions took (a
+    task's correction, then its transition; an idea's edit, then its lifecycle; each preference change), with R1's
+    checks in R1's order, its statuses and messages, its audit records (by the device), and its answer, rendered
+    from Core's records after the follow-ups.
+  - **A step stops before it decides anything, or decides.** A step's refusal comes before any of its children, and
+    the steps before it stay, as R1's earlier transactions stayed committed. A child Core refuses ends the
+    transaction (R2-DEC-40): the request is converted again with the steps before the refusing one, which take the
+    same identities and bytes, and the refusal's answer is recorded with them. The loop ends: each pass runs fewer
+    steps.
+  - **Children are what Core's own writes make for the same change,** with `CoreRecordRouter`'s field rules, bounds
+    and display texts, built from what the request sets rather than from a change of records. What the present state
+    determines (a reopen's terminals, a tag removal's additions) and the decision time (a capture's time) go to the
+    resolution.
+  - **What schema 1 cannot carry stays at Core, written in the same step:** a whole title or summary over the
+    display bound, a task's confirmation with R1's mark, change sequence and follow-up (recorded with the transaction,
+    so it is not lost if the host stops before applying it), a capture's request key, an idea capture's whole text as
+    the idea's summary, and R1's audit records.
+  - **Core's refusals become v1 answers.** `item_deleted` is `404` "the <item> was deleted"; a preference's
+    `invalid_value` is `403`, Core's delivery-channel rule; integrity failures (`identity_conflict`, `oversized`,
+    `invalid_operation`) are `500`, recorded nowhere; `conflicted` and every other refusal are `426` with `forbidden`
+    and `lisaCode` `upgrade_required`, since a v1 client can neither see nor resolve a conflict.
+  - **`lisaCode` is additive.** It is omitted when absent, so R1 clients decode every body, and an updated app tells
+    `upgrade_required` from other refusals with `forbidden`.
+  - **Answers are rendered after the follow-ups and recorded with what they show.** A second transaction renders the
+    answer once Core's follow-up work ran, so it shows the record as stored after replanning, as R1's did, and records
+    it with the items it shows, so a committed deletion clears it (R2-DEC-40). A preferences answer keeps no body: it
+    shows Core-administered values, which no deletion tracks, so a retry renders the current list.
+  - **A retry after a deletion answers the deletion,** except a capture's, which shows the capture while it exists:
+    an idea capture's idea can be deleted alone. The capture shown is the request's own or, when R1's deduplication
+    answered (`200`), R1's earlier capture under the request's key. Added after testing: such a retry looked for the
+    request's own capture, which R1's deduplication never makes, and answered `404` while R1's capture existed.
+  - **Routes not converted yet answer `426`, recorded nowhere,** until M3f3 or M3f4 converts them, so a v1 app keeps
+    the change for the owner to resolve instead of losing it.
+  - **One request per device and request ID at a time,** as in R1: a second concurrent one is `503` with
+    `retryAfterSeconds` 1. While Core takes no changes (admission closed, a hold, no signer), a change is `503` with
+    `retryAfterSeconds` 5, recorded nowhere.
+- **Deliberate differences from R1** (stated in `docs/SYNC-PROTOCOL.md` and `docs/API.md`):
+  - A device's change lands in Core's records as a member's does (`DomainProjection`): a title change counts as
+    material, a deadline the request repeats unchanged is not marked owner-corrected, and an edit that changes nothing
+    does not raise the record's revision.
+  - A device can no longer confirm an inferred preference (`403`), which R1 allowed: an inferred value never
+    replicates in R2, and confirming one is the owner's administration at Core. Removing a preference was already the
+    owner's in R1 (`403`), with another message.
+  - Content over schema 1's bounds that R1 accepted is `400`, as on the owner's path (R2-DEC-12).
+  - A change to a field whose versions conflict is `426`, and a value that would turn on a delivery channel the host
+    turned off is `403`: neither exists in R1.
+- **Rejected.**
+  - Applying a device's change with R1's services in Core mode, with Core's writer deciding its operations: the change
+    would be Core's own, decided without the device's admission and attributed to Core in the ledger.
+  - Recording the answer in the conversion's transaction: it must show the record after the follow-ups, which run
+    after that transaction.
+  - Keeping a preferences answer's body: it would keep Core-administered values that no deletion clears.
+  - Answering `conflicted` with `409`: a v1 client reloads and retries on `409`, and would retry the same refused
+    change indefinitely.
+- **Recorded limitations.**
+  - Only in-process callers reach the converter until M3f4: the device listener answers v1 with `426` (R2-DEC-17).
+  - The agenda, notification, push-registration and device routes answer `426` until M3f3 and M3f4.
+  - R1's deduplication of a capture by its request key can answer only for a capture saved before Core took over: a
+    retry of a converted capture finds its parent first. R1's replay records at the cutover are M9's.
+  - A follow-up that fails before the answer stays pending, and the runtime's next cycle applies it, as for members'
+    changes; the answer is then rendered from the record before replanning.
+  - Everything ran on Linux with synthetic data and an R1 device paired in process. No Apple platform, R1 app or
+    physical device took part.
+- **Obligations on later milestones.**
+  - M3f3: the agenda families, notification actions, the brief's regeneration and captured page retrieval.
+  - M3f4: v1 for legacy devices on the device listener, legacy pairing, the device routes, `lisaCode` on the
+    listener's `426`, and R1's `LisaClient` end to end.
+  - M9: R1's replay records and pre-cutover captures at the cutover.
+  - M3h: harness cases and matrix rows (API-01, MIG-03) for the converter.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, over
+  real Core databases through the production host, converter, ledger and domain projection, with a v1 device paired
+  in process by R1's own pairing. No Apple platform, R1 app, physical device, live provider or external network took
+  part.
+  - The first sources did not build (log 3997): `LegacyChildren.swift` lacked an import. That build also warned of an
+    unused result in `LegacyWriteContext.followUp(_:)`, which the next builds did not compile again (logs 3998,
+    4000); it was seen in the first suite's build (log 4002) and corrected, and the build was then without warnings
+    (log 4003). Lint found four long lines and a missing line break (log 3999), corrected before any suite ran (log
+    4001), and was clean on the corrected sources (log 4009): `notes/m3f2-working-tree-01.sha256`.
+  - `legacy-routes-tests-03/` passed 20 tests in 4 suites (logs 4006–4008) through the production host, after two
+    copies recorded in their packages' headers: `-01/` did not build (log 4002, a `#require` within another), and
+    `-02/` built (log 4004) and failed 1 test (log 4005), whose expectation was wrong: R1's deletion of an idea
+    deletes the capture it came from.
+  - Mutation checks of the twelve files, each mutation alone, in `package` mode; every source was restored with its
+    digest (`notes/m3f2-mutations.md`):
+    - `mutations-63/` (logs 4010–4104, from 09:47:43Z to 10:03:49Z): 94 mutations against `legacy-routes-tests-03/`.
+      60 failed a test and 34 survived, since no test reached what they change. Writing their tests found the defect
+      corrected above ("A retry after a deletion"); on the corrected sources (`notes/m3f2-working-tree-02.sha256`) the
+      build had no warnings (log 4105) and lint was clean (log 4106). `legacy-routes-tests-04/` adds tests for 33 of
+      the survivors and for the correction, and passed 41 tests in 6 suites twice (logs 4107–4109). The 34th, h10, is
+      equivalent: a conflicted register has no value, so the unchanged status's check gives the same answer without
+      its test of the conflict.
+    - `mutations-64/` (logs 4110–4207): the 94 again, f24 moved to the lookup the correction made shared, and three of
+      the correction, against `legacy-routes-tests-04/`. 96 failed a test and h10 survived again (summary in log 4207).
+      Each of the 33 former survivors failed the tests written for it, and the three of the correction failed tests of a
+      capture's replay. `run-all.py` stopped after c17 (from 10:18:53Z to 10:22:03Z), at reading that mutation's log,
+      which held a crash report cut inside a UTF-8 sequence: c17 had failed five expectations and then crashed the test
+      process at an index of an empty list. Its source was restored. `run-all-02.py` ran the other 80 with the same
+      numbers and read every log with invalid bytes replaced (from 10:23:21Z to 10:38:35Z).
+  - The regression (`regression-m3f2/run.sh`, logs 4208–4278, from 10:39:36Z to 11:12:43Z), on the sources of
+    `notes/m3f2-working-tree-02.sha256`: the twelve sources and the four documents it records had the same digests
+    before and after (log 4208); lint (log 4209), the build with 0 warnings (log 4210), the R1 suite of 376 tests in 66
+    suites (log 4211) and the harness, 28 PASS (logs 4212–4213, `harness-41/`). 32 suites built without warnings and
+    passed 929 tests: `legacy-routes-tests-04/` (41) and the 31 of M3f1's regression, each passing as many tests as
+    there (888). The build output of each suite was removed after its run, and that of the superseded
+    `legacy-routes-tests-01/` to `-03/` (log 4278).
+  - `Package.resolved` had the same digest before and after.
+- **Requirements:**
+  - API-01 in part: a paired device's v1 change to tasks, ideas, captures and preferences reaches Core's records only
+    through the ledger's decision, with admission and the domain projection's rules.
+  - MIG-03 in part: a v1 request converts deterministically; a refused child keeps nothing, and the steps before it
+    convert again to the same identities and bytes.
