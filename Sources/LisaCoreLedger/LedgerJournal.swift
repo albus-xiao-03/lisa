@@ -122,24 +122,42 @@ extension CoreLedger {
     }
 
     /// The facts the ledger committed after `cut` and through `current`, read from its own tables: new signing keys with
-    /// the statements that introduced them, epochs, roster versions with the revocations each made, recovery heads,
-    /// tombstones, fences and restores, in that order. Signer events come first, so the first entry of a pass holds
-    /// the statement of a key that signs it.
+    /// the statements that introduced them, or the re-anchors that opened them, epochs, roster versions with the
+    /// revocations each made, recovery heads, tombstones, fences and restores, in that order. Signer events come first,
+    /// so the first entry of a pass holds the statement of a key that signs it.
     func journalEvents(_ session: SQLiteSession, since cut: CoreJournalCut, through current: CoreJournalCut) throws
         -> [CoreJournalEvent]
     {
         func corrupt(_ what: String) -> CoreLedgerError { CoreLedgerError.corrupt("\(what) row") }
         var events = [CoreJournalEvent]()
         let keys = try session.query(
-            "SELECT ordinal FROM ledger_signing_keys WHERE ordinal >= ? ORDER BY ordinal", [.integer(cut.keys)])
+            "SELECT ordinal, key_id FROM ledger_signing_keys WHERE ordinal >= ? ORDER BY ordinal", [.integer(cut.keys)])
         if !keys.isEmpty {
-            // The key with ordinal k came with the continuity statement of ordinal k - 1.
+            // Every key after the first came with the continuity statement that introduced it, or with the re-anchor
+            // that opened it after the key before it was lost.
             let statements = try continuity(session)
             for row in keys {
-                guard let ordinal = row[0].integer, ordinal >= 1, ordinal <= Int64(statements.count) else {
+                guard let ordinal = row[0].integer, ordinal >= 1, let text = row[1].text else {
                     throw corrupt("signing key")
                 }
-                events.append(.signer(statements[Int(ordinal) - 1]))
+                let keyID = try KeyID(hex: text)
+                if let statement = statements.first(where: { KeyID($0.body.newKey) == keyID }) {
+                    events.append(.signer(statement))
+                } else if let reanchor = try session.query(
+                    """
+                    SELECT restore_id, lost_key_id, new_key, effective_position FROM ledger_reanchors
+                    WHERE new_key_id = ? AND effective_position IS NOT NULL
+                    """, [.text(keyID.hex)]
+                ).first, let run = reanchor[0].blob, let lost = reanchor[1].text, let key = reanchor[2].blob,
+                    let position = reanchor[3].integer
+                {
+                    events.append(
+                        .reanchor(
+                            run: try RestoreID(bytes: run), lostKeyID: try KeyID(hex: lost),
+                            newKey: try P256PublicKey(spkiDER: key), effectivePosition: position))
+                } else {
+                    throw corrupt("signing key")
+                }
             }
         }
         for row in try session.query(
@@ -479,7 +497,8 @@ extension CoreLedger {
                 events.append(
                     .start(
                         try CoreJournalStart(
-                            keys: keyHistory(session), continuity: continuity(session), replaces: record.replaces)))
+                            keys: lineageKeys(session), continuity: lineageContinuity(session),
+                            replaces: record.replaces)))
             } catch let error as ProtocolError {
                 throw CoreJournalError.write("Core's signing-key history cannot begin a journal: \(error)")
             }
