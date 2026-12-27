@@ -16,6 +16,7 @@ import LisaCoreLedger
 import LisaDomain
 import LisaLogging
 import LisaMerge
+import LisaOwnerData
 import LisaPorts
 import LisaSyncProtocol
 import LisaTime
@@ -27,20 +28,24 @@ public final class LegacyConverter: Sendable {
     let store: any RecordStore
     let clock: any WallClock
     let logger: Logger
+    let configured: OwnerSettings
     let followUps: @Sendable () async -> Void
 
     /// - Parameters:
     ///   - store: Core's records, read to render answers again.
+    ///   - configured: the host's configured owner settings; Core's effective settings overlay its preferences on
+    ///     them, as R1's did.
     ///   - followUps: applies Core's pending follow-up work (replanning, reminders); v1 answers with the record as
     ///     stored after it, so it runs before an answer is rendered.
     public init(
-        ledger: CoreLedger, store: any RecordStore, clock: any WallClock, logger: Logger,
+        ledger: CoreLedger, store: any RecordStore, clock: any WallClock, logger: Logger, configured: OwnerSettings,
         followUps: @escaping @Sendable () async -> Void
     ) {
         self.ledger = ledger
         self.store = store
         self.clock = clock
         self.logger = logger
+        self.configured = configured
         self.followUps = followUps
     }
 
@@ -104,7 +109,7 @@ public final class LegacyConverter: Sendable {
                 ) { context in
                     guard try context.parent() == nil else { return .recorded }
                     try context.begin(fingerprint: request.fingerprint, route: request.family.discriminator)
-                    var run = LegacyRun(context: context, request: request)
+                    var run = LegacyRun(context: context, request: request, configured: configured)
                     var stop = plan.refusal
                     for (index, step) in plan.steps.enumerated() where stop == nil {
                         guard index < limit else {
@@ -146,7 +151,7 @@ public final class LegacyConverter: Sendable {
             case .converting:
                 throw LegacyConverterError.incomplete
             case .converted:
-                let answer = try request.family.render(context.records, parent: context.digest)
+                let answer = try request.family.render(context.records, request: request, parent: context.digest)
                 try context.answer(status: answer.status, body: answer.stored, showing: answer.showing)
                 return answer
             }
@@ -238,16 +243,24 @@ struct LegacyAnswer: Sendable {
 struct LegacyRun {
     let context: LegacyWriteContext
     let request: LegacyRequest
+    let configured: OwnerSettings
     let now: Date
     private(set) var decided: Int64 = 0
 
-    init(context: LegacyWriteContext, request: LegacyRequest) {
+    init(context: LegacyWriteContext, request: LegacyRequest, configured: OwnerSettings) {
         self.context = context
         self.request = request
+        self.configured = configured
         self.now = Date(timeIntervalSince1970: Double(context.nowMilliseconds) / 1000)
     }
 
     var records: any RecordWriting { context.records }
+
+    /// The owner settings Core acts with: the configured ones overlaid with the effective preferences it holds now.
+    func ownerSettings() throws -> OwnerSettings {
+        EffectiveSettings.overlay(try records.find(Preference.self, RecordQuery.all.sorted(by: "key")), on: configured)
+            .settings
+    }
 
     /// The identity of the item the `offset`-th next child creates (0 for the next one).
     func createdEntity(_ offset: Int64 = 0) -> EntityReference {
