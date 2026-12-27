@@ -38,4 +38,12 @@ public enum AgendaDigests {
         ])
         return Digest256.of(CanonicalJSON.encode(content), purpose: .proposalReview)
     }
+
+    /// The plan a v1 device acted on (a legacy planning child's `plan.proposal_digest` and `inputs.versions_digest`):
+    /// Core's stored plan at the revision the request named, which is all that a v1 device reviewed. The object is
+    /// `{"plan_id", "revision"}`.
+    public static func legacyPlanReview(plan: EntityReference, revision: Int64) -> Digest256 {
+        let content: CanonicalValue = .object(["plan_id": .string(plan.rawValue), "revision": .integer(revision)])
+        return Digest256.of(CanonicalJSON.encode(content), purpose: .legacyPlanReview)
+    }
 }
