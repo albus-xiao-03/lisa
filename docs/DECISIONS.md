@@ -6914,8 +6914,8 @@ Requirement IDs are R2 requirements unless marked R1.
     - `mutations-78/` (logs 5228–5229, summary 5230): p01 and p02 again, because M3-ENROLL's strengthening changed
       the file that also holds M3-PREFLIGHT after mutations-75 ran them. Both were killed by the same checks.
     - In all, the M3 cases in their final form killed the 27 distinct product faults run against them in `harness`
-      mode, and `plan-cleanup-tests-03/` the 24 in `package` mode. `notes/m3h-mutations-74.md` to `-78.md` give each
-      fault and the checks that failed.
+      mode, and `plan-cleanup-tests-03/` the 24 in `package` mode. `notes/m3h-mutations-74.md`, `-75.md` (which also
+      holds `mutations-76/`'s outcome), `-77.md` and `-78.md` give each fault and the checks that failed.
   - The formal regression (`regression-m3h/run.sh`, logs 5231 to 5327, from 23:05:41Z to 23:26:06Z) ran on
     `8b78e5dd` with the files of `notes/m3h-working-tree-02.sha256` in the working tree: the product's two files,
     `Package.swift`, every harness source, the harness README and the seven documents. They had the same digests
