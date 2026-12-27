@@ -1,13 +1,13 @@
 // The replica database: one SQLite file per installation, never replicated as a file (R2 plan §3.3, DATA-01).
 // Canonical state, its effective view and its search index are kept per generation so a snapshot installs invisibly
 // and switches in one transaction. Holds, dispositions, tombstones, decisions and held operations live outside the
-// replaceable generations.
+// replaceable generations. Schema 2 adds what raw cleanup after a committed deletion needs (R2 plan §3.4, R2-DEC-45).
 
 import Foundation
 import LisaSQLite
 
 enum ReplicaSchema {
-    static let version = 1
+    static let version = 2
 
     /// Connection settings applied on every open. WAL with full synchronization: a commit that returned is durable,
     /// so "Saved on this device" is only shown after it.
@@ -350,22 +350,103 @@ enum ReplicaSchema {
         """,
     ]
 
-    /// Creates the schema in a new database, or checks an existing one.
+    /// Schema 2: raw cleanup after a committed deletion (R2-DEC-45). A new replica runs schema 1's statements and
+    /// then these; a replica of schema 1 runs these alone, so both end with one schema.
+    static let cleanupStatements = [
+        // When an operation's signed bytes were retired after its item's committed deletion; NULL while they are
+        // held. A retired row keeps its identity, so a copy delivered again stays a duplicate and its bytes never
+        // return. Its `signed` column then holds an empty blob, which no signed envelope can be.
+        "ALTER TABLE operations ADD COLUMN retired_ms INTEGER",
+        // The cleanup's work list: work other than deletes whose envelope is still held.
+        """
+        CREATE INDEX operations_unretired ON operations (target_type, target_id)
+        WHERE retired_ms IS NULL AND verb != 'delete'
+        """,
+        // The owner's edits that a committed deletion left without effect, kept apart from the retired envelopes as
+        // the canonical JSON of their payload: local only, never projected, indexed or sent, until the owner
+        // discards them.
+        """
+        CREATE TABLE recoverable_edits (
+            operation_id BLOB PRIMARY KEY,
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            verb TEXT NOT NULL,
+            payload BLOB NOT NULL,
+            deletion BLOB NOT NULL,
+            saved_ms INTEGER NOT NULL,
+            kept_ms INTEGER NOT NULL
+        ) STRICT
+        """,
+    ]
+
+    /// The meta key recording whether the search index removes a deleted row's terms at the deletion.
+    static let secureDeleteKey = "search_secure_delete"
+    /// The meta key marking an `optimize` of the search index as due.
+    static let optimizeDueKey = "search_optimize_due"
+
+    /// Creates the schema in a new database, migrates schema 1 to 2, or checks an existing one. Returns whether the
+    /// database is new.
     static func prepare(_ session: SQLiteSession) throws -> Bool {
         for pragma in pragmas { _ = try session.query(pragma) }
         let version = try session.userVersion()
-        if version == Self.version { return false }
-        guard version == 0 else { throw ReplicaError.unsupportedSchema(version) }
+        if version == Self.version {
+            // A library that refused FTS5 `secure-delete` may since have been replaced by one that takes it.
+            if try ReplicaStore.meta(session, secureDeleteKey)?.integer != 1 {
+                try transaction(session) { try enableSecureDelete(session, purgeDeleted: true) }
+            }
+            return false
+        }
+        guard version == 0 || version == 1 else { throw ReplicaError.unsupportedSchema(version) }
+        try transaction(session) {
+            if version == 0 {
+                for statement in statements { try session.execute(statement) }
+            }
+            for statement in cleanupStatements { try session.execute(statement) }
+            try enableSecureDelete(session, purgeDeleted: version == 1)
+            try session.setUserVersion(Self.version)
+        }
+        return version == 0
+    }
+
+    /// Runs `body` in one write transaction on a connection outside any transaction.
+    static func transaction(_ session: SQLiteSession, _ body: () throws -> Void) throws {
         try session.execute("BEGIN IMMEDIATE")
         do {
-            for statement in statements { try session.execute(statement) }
-            try session.setUserVersion(Self.version)
+            try body()
             try session.execute("COMMIT")
         } catch {
             try? session.execute("ROLLBACK")
             throw error
         }
-        return true
     }
 
+    /// Turns on FTS5 `secure-delete` for the search index when the library takes it, so that a deleted row's terms
+    /// leave the index at the deletion (R2-DEC-10), and records whether it did. Rows deleted before keep their terms
+    /// until an `optimize`, which `purgeDeleted` makes due. A library without the option refuses it with SQLite's
+    /// generic error; deleted terms then wait for the `optimize` that each deletion makes due. Any other failure
+    /// propagates.
+    static func enableSecureDelete(_ session: SQLiteSession, purgeDeleted: Bool) throws {
+        do {
+            try session.execute("INSERT INTO search_index(search_index, rank) VALUES('secure-delete', 1)")
+        } catch let error as SQLiteError where error.code == 1 {
+            try ReplicaStore.setMeta(session, secureDeleteKey, .integer(0))
+            return
+        }
+        try firstSecureDelete(session)
+        try ReplicaStore.setMeta(session, secureDeleteKey, .integer(1))
+        if purgeDeleted { try ReplicaStore.setMeta(session, optimizeDueKey, .integer(1)) }
+    }
+
+    /// Adds and deletes a throwaway row in the transaction that turns `secure-delete` on, so that the index's first
+    /// secure delete commits with the option. That delete records secure-delete's format version in the index's
+    /// configuration, and SQLite 3.46.1's FTS5 keeps the new version in memory when the transaction holding it rolls
+    /// back: the connection's later deletes then give the index secure-delete's layout under the old version, which
+    /// SQLite's integrity check reports as a malformed index (R2-DEC-45). A version committed here is never
+    /// written again.
+    static func firstSecureDelete(_ session: SQLiteSession) throws {
+        _ = try session.query(
+            "INSERT INTO search_index (body, generation, entity_type, entity_id) VALUES ('lisa', 0, '', '')")
+        let row = try session.query("SELECT last_insert_rowid()").first?.first?.integer ?? 0
+        _ = try session.query("DELETE FROM search_index WHERE rowid = ?", [.integer(row)])
+    }
 }
