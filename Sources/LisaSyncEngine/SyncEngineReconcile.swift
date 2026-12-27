@@ -1,7 +1,8 @@
 // Reconciliation with Core in the plan's order (R2 plan §3.3 step 5): refresh verified trust, revocation, policy
 // and epoch; stop on lost authority; recover the baseline; send eligible operations dependency-first; collect
-// verified decisions; settle held deletes whose origin lost authority; rebuild and release in bounded passes.
-// Every step is durable on its own, so a failure or interruption resumes on the next call.
+// verified decisions; settle held deletes whose origin lost authority; rebuild and release in bounded passes; then
+// raw cleanup after committed deletions (§3.4). Every step is durable on its own, so a failure or interruption
+// resumes on the next call.
 
 import Foundation
 import LisaCrypto
@@ -28,8 +29,31 @@ extension SyncEngine {
         if try await settleHolds(core, report: &report) { try await catchUp(core, report: &report) }
         if try await settle() { report.remainingWork = true }
         _ = try store.retireGenerations()
+        if try await cleanUp(report: &report) { report.remainingWork = true }
         report.installedThrough = try store.position().cursor
         return report
+    }
+
+    // MARK: Raw cleanup
+
+    /// Runs raw cleanup after committed deletions (R2 plan §3.4, R2-DEC-45) in bounded passes, yielding between
+    /// them, and once no envelope or base of a deleted item remains, its storage step: the index `optimize` when due
+    /// and the truncating checkpoint, which readers may keep due. Returns whether cleanup passes remain.
+    func cleanUp(report: inout ReconcileReport) async throws -> Bool {
+        for _ in 0..<max(limits.cleanupPasses, 1) {
+            let pass = try store.cleanUpDeletions(
+                maximumOperations: limits.cleanupBatch, nowMilliseconds: nowMilliseconds)
+            report.retired += pass.retired
+            report.recoverable += pass.kept
+            if !pass.remaining {
+                let step = try store.maintainStorage(
+                    nowMilliseconds: nowMilliseconds, waitMilliseconds: limits.checkpointWaitMilliseconds)
+                report.checkpointBlocked = step.due && !step.truncated
+                return false
+            }
+            await Task.yield()
+        }
+        return true
     }
 
     // MARK: Baseline
