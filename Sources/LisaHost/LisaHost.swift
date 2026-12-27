@@ -173,7 +173,13 @@ public final class LisaHost: Sendable {
                 ownerCredentialVerifier: { ownerAccess.verify($0) },
                 localNotificationsLive: platform.localNotifications != nil,
                 model: HostModelStatus.status(of: settings.model, provider: provider, limits: settings.modelLimits)),
-            status: RuntimeStatusBridge(runtime: runtime), logger: logger)
+            status: RuntimeStatusBridge(runtime: runtime), logger: logger,
+            legacy: core.map { core in
+                // A paired v1 device's change goes through Core's converter; its answer waits for the follow-ups.
+                LegacyConverter(
+                    ledger: core.ledger, store: store, clock: clock, logger: logger,
+                    followUps: { [followUps = core.followUps] in _ = await HostCore.applyReleased(followUps) })
+            })
         self.settings = settings
         self.storage = storage
         self.application = application
