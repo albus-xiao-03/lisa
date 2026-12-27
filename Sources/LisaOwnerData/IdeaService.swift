@@ -53,15 +53,8 @@ public final class IdeaService: Sendable {
                 throw StoreError.conflict(
                     collection: Idea.collectionName, id: id.rawValue, expected: expectedRevision, actual: idea.revision)
             }
-            if let summary = edit.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
-                idea.summary = String(summary.prefix(500))
-            }
-            if let tags = edit.tags {
-                idea.tags = Array(
-                    Set(tags.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
-                )
-                .sorted()
-            }
+            if let text = edit.summary.flatMap(Self.summary) { idea.summary = text }
+            if let requested = edit.tags { idea.tags = Self.tags(requested) }
             if let notes = edit.notes { idea.notes = notes }
             if let priority = edit.priority { idea.priority = priority }
             if let minutes = edit.estimatedMinutes { idea.estimatedMinutes = minutes }
@@ -78,6 +71,18 @@ public final class IdeaService: Sendable {
                     detail: "lifecycle=\(saved.lifecycle.rawValue)"))
             return saved
         }
+    }
+
+    /// An edited summary as R1 keeps it: trimmed and at most 500 characters, or nil when empty (left unchanged). Core's
+    /// converter of frozen v1 changes applies it too.
+    package static func summary(_ text: String) -> String? {
+        let summary = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return summary.isEmpty ? nil : String(summary.prefix(500))
+    }
+
+    /// Edited tags as R1 keeps them: trimmed, lower-cased, without empty or repeated tags, sorted.
+    package static func tags(_ tags: [String]) -> [String] {
+        Array(Set(tags.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })).sorted()
     }
 
     /// Moves an idea through its lifecycle. Scheduling an exploration block never marks the idea explored.
