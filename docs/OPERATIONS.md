@@ -216,6 +216,7 @@ When the host opens, it reconciles before doing anything else:
 
 - **Never expire.** Records the owner created (tasks, ideas, captures, preferences) never expire. They are removed only by deleting them.
 - **Deleted items in Core mode (M3g).** A recorded answer of the owner's v1 that shows an item Core holds as deleted is never replayed: a retry is answered `404` "the item was deleted", and the host rewrites the record to that answer, keeping its expiry. Devices' replicas remove a deleted item's content from their own files (`docs/REPLICA.md`). Backups taken before a deletion still hold the item, and so do exports and devices not yet synchronized.
+- **Deleted items in stored plans (M3h).** Deleting a task, an idea, or a capture with its idea removes it from every stored day plan, past days included, with the change notes and warnings that quote its title, in R1 mode and Core mode alike, so no rundown names it. A note that quotes the item under an earlier title, in a plan that holds none of its entries, stays.
 - **Disabling a source.** Disabling a source states whether imported records are kept. If they are not, they are deleted with their raw content.
 
 ## Backups and restore
