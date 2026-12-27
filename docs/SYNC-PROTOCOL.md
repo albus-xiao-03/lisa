@@ -1725,13 +1725,17 @@ that appends while a host runs; `CoreJournalCommand.swift` in `LisaCLI` the owne
   without one; and `restores`, how many restores it records. Each only grows. The last entry's cut is the journal's
   last verified cut: what Core committed after it is the journal's unknown tail.
 - **Events** hold identifiers, positions and digests, never content. Each names its `kind`:
-  - `start`, in the first entry only: `keys`, Core's signing-key history (`key`, `from` and, for every key but the
-    last, `until`), and `continuity`, the statements that introduced each key after the first, so the journal
-    verifies from an earlier key. When the owner began this journal in place of another, `replaces` names that
+  - `start`, in the first entry only: `keys`, Core's current lineage of signing keys (`key`, `from` and, for every key
+    but the last, `until`), its whole history or, once Core was re-anchored, its keys from the newest re-anchor's on
+    (M3e6b1); and `continuity`, the statements that introduced each key after the first, so the journal verifies from
+    an earlier key. When the owner began this journal in place of another, `replaces` names that
     journal, the last `sequence` this ledger published there and, above 0, that entry's `digest`;
   - `writer`: Core's writer `origin` and `incarnation`, and its `predecessor` with the `predecessor_last_sequence`
     when it had one;
   - `signer`: the continuity `statement` that introduced a new signing key;
+  - `reanchor` (M3e6b1): the re-anchor that opened a new signing key once the key before it was lost: its `run`, the
+    `lost_key_id`, the `new_key`, never the lost key, and its `effective_position`, from 1. A reader admits no key
+    from it;
   - `epoch`: an epoch's `ordinal`, `epoch`, `confirmation` and `start_position`;
   - `roster`: a roster version's `version`, `epoch`, `position` and `digest`, each followed by a `revocation` for every
     member it newly revokes: `installation`, `position` and `roster_version`;
@@ -1748,8 +1752,9 @@ that appends while a host runs; `CoreJournalCommand.swift` in `LisaCLI` the owne
   began to publish, by sequence and digest; and, for a journal the owner began in place of another, that journal with
   the last sequence and digest this ledger published there. Schema 13 also indexes tombstones by position.
 - **Appending.** An append reads from the ledger's own tables every fact committed after the cut of the last entry it
-  published: new signing keys, epochs, roster versions with their revocations, recovery heads, tombstones, fences and
-  restores, in that order, so that an entry carries the statement of a key that signs it. Before them come `start`
+  published: new signing keys, each with the statement that introduced it or the re-anchor that opened it, epochs,
+  roster versions with their revocations, recovery heads, tombstones, fences and restores, in that order, so that an
+  entry carries the statement of a key that signs it. Before them come `start`
   and `writer` when the journal has no entry yet, and `writer` when Core's writer incarnation changed; after them,
   a submission to witness.
   - Without an event, nothing is appended, except at a clean stop: the cut alone is then appended when it moved.
@@ -2212,9 +2217,87 @@ each rule was chosen.
 - **What a re-anchor does not give.** It grants no membership at Core. The device still needs the owner's
   reauthorization and a new credential through the recovery routes (M3e5).
 - **Not yet.**
-  - M3e6b: Core's re-anchor run, its release and confirmation, the signed proof, the texts and the route that serves
-    the proof.
+  - M3e6b2: the host's commands and the route that serves the proof. Core's re-anchor run, its release and
+    confirmation, the signed proof and the texts are in the ledger (M3e6b1, below).
   - M3e6c: the device's client, end to end.
+
+### Re-anchoring at Core (M3e6b1)
+
+The owner re-anchors Core's database in place, offline, once the private part of Core's current signing key is lost:
+a run that holds the ledger as a restore holds a restored database (M3e2a, M3e3a), reviewed and released as one, whose
+release opens the new key and signs the proof that devices verify (M3e6a). `LedgerReanchor.swift` in `LisaCoreLedger`
+holds the run, its confirmation, the texts and Core's current lineage. R2-DEC-37 records why each rule was chosen.
+
+- **The run's record.** Schema 16 adds `ledger_reanchors`, one row per run: the lost key, the new key, when the run
+  held the ledger and, from its confirmation, where the new key starts, the exact bytes of the proof and when it was
+  confirmed. `ledger_restores` records the run as a restore of the ledger's own head: the head's epoch, confirmation,
+  position and roster as the cut, the lost key as the cut's signer, the new key as its anchor, the reserved epoch,
+  and, in place of a backup manifest's digest, the digest of the run's record. That digest is SHA-256 under the
+  purpose `lisa-reanchor-run-v1` of the canonical object with `format` `lisa-reanchor-run-1`, the `dataset`, the
+  `run`, the cut (`epoch`, `confirmation`, `position`, `roster_version`, `roster_digest`), the `lost_key_id`, the
+  `new_key` and the `reserved_epoch`.
+- **The witness.** Before the run holds anything, it reads the evidence journal after the ledger's own last entry, as a
+  restore reads it after its backup's prefix (M3e4b): the prefix is the entry the ledger recorded publishing last, and
+  the journal is verified from the ledger's signing-key history. A ledger that keeps no journal has no witness, and the
+  owner may re-anchor without reading it. A witness whose prefix is no longer the ledger's record is refused.
+- **The hold** (`CoreLedger.holdReanchor`) runs while no host runs. In one transaction it records the run, holds the
+  three coverage scopes verified through the head, closes the ledger for review as a restore does (admission closed,
+  member credentials retired), records the security event `reanchor_held` with the record's digest, and records the
+  witness. It holds no key and signs nothing. It is refused:
+  - while a restore or another run holds the ledger (`recoveryHeld`), and when a fence keeps the copy from writing;
+  - when a device's evidence after a release contained Core: the owner settles that first;
+  - when the lost key is not Core's current key, when the new key is already in the history, and when the history
+    holds 16 keys, the most a roster carries;
+  - when the reserved epoch is one of the ledger's epochs, or a restore's reserved epoch, confirmed or not.
+
+  Holding the same run again with the same keys and epoch changes nothing; another key or epoch under its identifier is
+  refused.
+- **While held**, the ledger opens with the run's new key, since the lost key is gone. Nothing is signed until the
+  release, and Core serves the roster the lost key signed.
+- **The review** is the restore's, with two differences. Its inventory may be confirmed empty, since the database it
+  holds is the history. A copy in it is settled by its fence or by the owner's attestation that it stopped: a copy
+  that holds only the lost key cannot extend the signed history. The witness's facts are reported as witnessed after
+  the ledger's last entry. Deliveries, the witness and the devices' evidence settle as for a restore. Its refusals
+  name the run as a restore.
+- **The release** needs the new key's private part (`signerUnavailable` otherwise, and nothing changes). In the
+  transaction that confirms the run's epoch, it:
+  1. reserves a position, where the lost key's validity ends and the new key's begins, without a continuity statement;
+  2. starts the run's epoch at the next position with a roster and a recovery head that the new key signs, the roster
+     keeping Core's origin, TLS pins, export key and members;
+  3. signs the proof with the new key: where the lost key ends, the epoch the old history ended in, the digests of the
+     last rosters the lost key signed (at most 1024, one per version up to the last), the new roster and the
+     confirmation's exact head, and Core's trust update with the old lineage's newest eight continuity statements;
+  4. verifies the proof from Core's own trust before the release, through the evaluator devices use, then stores it
+     and records `reanchor_confirmed` with its SHA-256.
+
+  The release's basis names the re-anchor, the lost key and the new key, the copies settled (or that the confirmed
+  inventory names no other copy), the position the history was held through and the settlements.
+- **The texts.** `CoreLedger.reanchorText(storage:device:)` gives the `lisa-reanchor:2:` text of the newest confirmed
+  re-anchor for an active member of Core's current roster, from the stored proof. It is refused when Core was never
+  re-anchored, before the run is confirmed, and for a device that is not an active member. The owner gives each device
+  its own text out of band; it grants nothing at Core, where the device still needs the owner's reauthorization and a
+  new credential (M3e5). `reanchorProof()` returns the newest proof's exact bytes, and `reanchors()`, on the ledger
+  and its inspection, every run, newest first.
+- **The current lineage.** From the confirmation on, Core's lineage starts at the newest re-anchor's key:
+  - a trust update serves only the continuity statements after it, and one from an anchor before it is refused, since
+    that anchor's holder re-anchors with the owner's text;
+  - Core's own trust is established from that lineage;
+  - a fence request, and so a tail, anchors at the lineage's first key;
+  - a backup is signed by the current key and verifies from the lineage. From a key before the re-anchor it does not
+    verify, since no statement introduces the new key, and the lost key signs none.
+
+  A rotation after the re-anchor extends the lineage with a continuity statement, as before. A second re-anchor starts
+  the lineage again at its own key, and its proof carries the statements of the lineage it ends; a device that missed
+  the first re-anchor enrolls again.
+- **The journal.** The next append after the release journals the re-anchor as its own event, `reanchor`, with the
+  run's `restore` event, the epoch, the roster and the head, signed by the new key. A reader admits no key from the
+  event, so an entry the new key signed verifies only from a signing-key history that holds the new key: Core's after
+  the release, or a later backup's. A restore whose journal witnessed a re-anchor after its backup's cut holds it when
+  its history records the same run, keys and position. A journal that begins after a re-anchor starts from the current
+  lineage: its keys from the re-anchor's key on, and the continuity statements after it. An unwitnessed run's release
+  begins a new journal, which names the old one, as an unwitnessed restore's does.
+- **Not yet.** M3e6b2: the host's offline commands (`lisa core reanchor`, `lisa core reanchor-text`), the release
+  through `lisa core release`, and the route that serves the proof. M3e6c: the device's client.
 
 ## Verification
 
@@ -2409,6 +2492,22 @@ each rule was chosen.
       the digests its policy retains;
     - the engine's installation: pending work kept, revocations applied to the replica's operations, refusals that
       change nothing, and installations that the held roster does not keep active;
+  - 31 tests of re-anchoring at Core (M3e6b1), over real Core databases whose current key a test treats as lost, the
+    run held and released through the ledger's offline functions and the ledger opened again with the new key:
+    - schema 16, the constraints of `ledger_reanchors`, and the run's record digest, recomputed independently;
+    - the hold at the ledger's own head and its refusals: held, fenced, contained, a key that is not current, a new
+      key in the history, a full history, a reserved epoch that an epoch or a restore of the ledger names, and a
+      witness the ledger's record moved past; its idempotence; and the held ledger, which opens with the new key alone;
+    - the review and the release: an inventory confirmed empty, a copy settled by an attestation, the release refused
+      without the new key, the lost key's closing and the new key's opening, the confirmation under the new key, the
+      proof as a device's evaluator verifies it, also behind rotations and at the bounds of its rosters and
+      statements, and the texts;
+    - Core's current lineage: its trust updates and its own trust, writes and an admission under the new key, a
+      rotation after it, backups, a later restore's fences and tails, and a second re-anchor, also after a rotation
+      before the first;
+    - the evidence journal: the witness after the ledger's last entry, the re-anchor's own event and its checks when
+      an entry is read, a copy whose journal went on, an unwitnessed run's new journal, and a restore whose journal
+      witnessed re-anchors after its backup's cut;
   - 26 tests of Core's writer, routing and projection (M3b);
   - 27 tests of devices' planning, reminder and proposal actions at Core (M3b2).
 - **Harness.** `lisa-verify` (Harness/) runs the M1 contract cases against 221 frozen vectors, covering codecs, keys
