@@ -357,8 +357,9 @@ the implementation. Decision R2-DEC-10 records them.
   Otherwise such a delete could wait forever for its own held creation (plan §3.4: process prerequisites without
   publishing held content).
 - **Delete holds.** A delete received after its item's tombstone creates no hold.
-- **Committed deletion.** The view of a tombstoned item is empty, and the item has no search row. Physical removal
-  of its retained envelopes and index terms comes at M3 (R2-DEC-10, `docs/REPLICA.md`).
+- **Committed deletion.** The view of a tombstoned item is empty, and the item has no search row. Raw cleanup then
+  removes its retained envelopes and index terms from the replica's files ("Raw cleanup after a committed deletion
+  (M3g)" below, R2-DEC-45).
 - **Writer links.** A new writer names the latest earlier writer of its installation that committed an operation,
   with that writer's last durable sequence. A launch that commits nothing leaves no trace, so every named
   predecessor has a signed link. A restored database never continues an earlier writer's counter.
@@ -446,7 +447,7 @@ R2-DEC-11 records why each rule below was chosen.
   arrive, and its dependents follow.
 - A committed deletion clears the item's state, removes its earlier entity records from the change log and retires
   the signed bytes of every decided operation on the item, in the deciding transaction. Identities, digests,
-  decisions and receipts remain.
+  decisions and receipts remain. The host then truncates Core's write-ahead log (M3g).
 - A final non-application proof is issued only under the conditions R2-DEC-11 lists. A recorded decision is
   returned instead, and every answer is read-only.
 
@@ -2771,6 +2772,97 @@ R2-DEC-44 records why each rule was chosen.
 - **Not yet.** A legacy device becomes a member only through the legacy link at enrollment (M9), which also moves an
   updated app's registration and reports to `/v2` (plan §5.2: "Upgraded devices use v2 for registration/reporting").
   Until then no legacy device is a member, and no name a legacy device chose enters the roster.
+
+### Raw cleanup after a committed deletion (M3g)
+
+Once a deletion is committed, the item's content leaves the files of devices' replicas and of Core, not only their
+views (plan §3.4: "Bound physical cleanup, use secure deletion and WAL checkpoint/truncation with reader monitoring.
+Distinguish logical suppression, raw cleanup and storage outside Lisa's control"). `ReplicaCleanup.swift` and
+schema 2 in `LisaReplicaStore` do it on a replica, `SyncEngineReconcile.swift` in `LisaSyncEngine` runs it,
+`LedgerMaintenance.swift` in `LisaCoreLedger` and `HostCore.swift` in `LisaHost` do it at Core, and
+`OwnerReplays.swift` in `LisaAPI` covers the owner's recorded v1 answers. `SQLiteCheckpoint.swift` in `LisaSQLite`
+gives both their bounded checkpoint. R2-DEC-45 records why each rule was chosen.
+
+- **Three stages.** Logical suppression comes first and stays (M2): a verified tombstone hides the item at once and
+  for good. Raw cleanup then removes the item's content from the database and its write-ahead log, in bounded steps.
+  Storage outside Lisa's control is beyond both: backups taken before the deletion, devices not yet synchronized,
+  exports, and what the file system or the storage device keeps of freed pages. No retroactive erasure is promised.
+- **The replica's schema 2.** A replica at schema 1 migrates in one transaction when it opens: `operations` gains
+  `retired_ms`, and `recoverable_edits` keeps the owner's recoverable edits. A new replica is created at schema 2.
+  Any other version is still refused.
+- **Retiring envelopes.** `cleanUpDeletions` retires, in one transaction of at most `maximumOperations` (256 by
+  default), the signed envelopes of work, other than a delete, on items whose deletion this replica holds as
+  committed. The row stays with its identity, digest, dependencies and decision, so a copy delivered again stays a
+  duplicate; its signed bytes become empty and `retired_ms` records when. A delete keeps its envelope: it holds no
+  content, and holds and relay need it. The same pass removes, within the bound, any base of such an item left in a
+  generation, and reports whether work remains.
+- **Recoverable edits.** In the same transaction, an envelope that holds the owner's edit left without effect is
+  copied to `recoverable_edits` first: local work, other than a delete, that Core never decided, rejected, or decided
+  only after the deletion took the item. The copy keeps the entity, the verb, the payload as signed, the deletion and
+  when the edit was saved and kept. Work received from other devices is not kept, since its origin keeps its own, and
+  work that took effect went with the item. Recoverable edits stay on the device: they are never indexed, projected
+  or sent. They stay until the owner discards one (`discardRecoverableEdit`), whose content then leaves the files as
+  cleanup's does. `recoverableEdits(limit:)` lists them oldest set aside first, and those set aside together in the
+  order of their operation identifiers. Their screen is M5's.
+- **What a tombstone covers is not stored again.** Installing a tombstone removes the item's base from every
+  generation, a staging one included. A state of the item, such as one on a snapshot page cut before the deletion,
+  is not kept. Work received for the item after the deletion is stored without its content, already retired.
+- **Readers.** A retired envelope is never read: `signedOperation` returns nothing for it, and the view, the
+  references the view follows, travel to peers and submission to Core all skip retired rows. Work retired before
+  Core received it is therefore never sent: work of another item that depends on it waits at Core as on any
+  dependency Core lacks. Lisa's engine makes such a dependency only when an intent names one.
+- **The search index.** The replica's full-text index uses FTS5 `secure-delete` where the library has it, so a
+  deleted row's terms leave the index at the deletion. The store asks for the option when it creates or migrates a
+  replica, and at every later open while the library has refused it. A library without the option refuses it with
+  SQLite's generic error; any other failure propagates. While the option is off, each deletion that removes index
+  rows makes an `optimize` due, which the next storage step runs. A migrated replica has one due for the rows
+  deleted under schema 1.
+- **The first secure delete commits with the option.** The transaction that turns the option on also adds and
+  deletes a throwaway row, so the index's first secure delete commits there. On SQLite 3.46.1, a first secure delete
+  in a transaction that rolls back left the connection's later deletes in secure-delete's layout under the index's
+  earlier format version, which SQLite's integrity check reports as a malformed index.
+- **Truncating checkpoints with reader monitoring.** Every step that removes content marks a truncating checkpoint
+  due. `maintainStorage` runs the due `optimize`, then `PRAGMA wal_checkpoint(TRUNCATE)`, which waits at most
+  `waitMilliseconds` (100 by default) for readers and writers on other connections instead of the connection's busy
+  timeout, which it then restores. Once the checkpoint completes, the marks clear. While readers block it, it stays
+  due: the replica records when they first blocked it and how many steps they have, and a later step tries again. A
+  reader can delay the truncation, not cancel it.
+- **The engine.** After installing and releasing, `reconcile` runs at most `cleanupPasses` (4) passes of
+  `cleanupBatch` (256), yielding between them, and once no envelope or base of a deleted item remains, the storage
+  step, waiting at most `checkpointWaitMilliseconds` (100). Its report counts the envelopes retired and the edits
+  kept, and says when readers kept the checkpoint from completing. Passes left over set `remainingWork`.
+- **Where a deletion stands.** `deletionState(of:)` answers:
+  - `held`: a verified delete holds the item, and the deletion may still be undone;
+  - `suppressed`: the deletion is committed, and some of the item's content may still be in the replica's files;
+  - `cleaned`: the deletion is committed, and no envelope, base, view, index row or log page of the item remains in
+    the replica's files, apart from recoverable edits the owner keeps. Copies outside the replica are not covered.
+
+  `rawCleanupStatus()` gives the pending envelopes and bases, whether a checkpoint or an `optimize` is due, since
+  when and how often readers blocked the checkpoint, how deleted terms leave the index, and how many recoverable
+  edits are kept.
+- **Core.** Core's deciding transaction clears a deleted item from the ledger's tables (M3a), and `secure_delete`
+  zeroes what it frees once the pages reach the database file. The host truncates Core's write-ahead log after every
+  cycle in which the ledger changed since the log was last truncated, waiting at most 100 ms for readers. A blocked
+  truncation is the cycle's problem, "a reader keeps Core's write-ahead log from being truncated, so it may still hold
+  what deletions freed; the next cycle tries again", and nothing of an item is logged. While nothing changed, no
+  truncation is tried. A held host runs no cycle.
+- **The owner's recorded v1 answers.** In Core mode R1's router still records the owner's answers to v1 changes for
+  replay, for `api.idempotencyRetentionDays` (30 by default).
+  - An answer shows an item when it is a success (`2xx`) whose body names the item's identifier whole: R1's
+    identifiers are lower-case UUIDs, so a run of 36 such characters that no other letter, digit or hyphen adjoins.
+    Every entity type is checked. R1 and the converter give every item they create such an identifier, as does
+    `EntityReference.random()`. An identifier of another shape, which only another client gives an item it creates
+    over `/v2`, is not looked for: an answer showing such an item keeps its body until it expires, and a retry
+    replays it.
+  - An answer that shows an item Core holds as deleted is not replayed: a retry is answered `404` "the item was
+    deleted", marked `Lisa-Replayed`, never with the recorded body and never with an empty success.
+  - In the first cycle after the host starts, and after each newer deletion, the host rewrites such recorded answers
+    to that answer, 256 per transaction, keeping each record's key, fingerprint and expiry, so a retry is still
+    answered without being applied again.
+  - A record that changed after the rewrite read it is skipped, and a request that raced the deletion can record an
+    answer after the rewrite. Such a record is answered as deleted, and is rewritten after the next deletion or start
+    of the host, or expires with its retention.
+  - In R1 mode nothing changes.
 
 ## Verification
 
