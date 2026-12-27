@@ -245,6 +245,22 @@ deliver and verify them.
   - Only the app identifiers and environments that the host's configuration allows are registered, and a token only
     for the paired app's own identifier. Refusals come from fixed templates and never repeat the identifier or
     category the app sent.
+- **Raw cleanup after a deletion (M3g).**
+  - Once a deletion is committed, its item leaves the files of each replica and of Core, not only their views: a
+    replica retires the signed envelopes of work on the item, drops its base from every generation and lets its
+    search index drop the item's terms (FTS5 `secure-delete`, or an `optimize` where the library lacks it); both
+    truncate their write-ahead logs with a checkpoint that waits at most 100 ms for readers. A reader can delay the
+    truncation, not cancel it: the step stays due, is reported, and is tried again.
+  - Work that arrives for a deleted item is stored without its content, and a state of the item is never stored
+    again.
+  - The owner's edits that a deletion left without effect are kept apart on the device that made them, until the
+    owner discards them. They are never indexed, projected or sent.
+  - The owner's recorded v1 answers in Core mode that show a deleted item are never replayed: a retry is answered
+    `404` "the item was deleted", and the host rewrites the records to that answer. Answers are searched for
+    lower-case UUIDs, the identifiers R1 and the converter give; an item that another client created over `/v2` under
+    an identifier of another shape is not found, and answers showing it keep their bodies until they expire.
+  - Backups taken before the deletion, devices not yet synchronized, exports, and what the file system or the
+    storage device keeps of freed pages are beyond raw cleanup. No retroactive erasure is claimed.
 - **Harness.**
   - `lisa-verify` uses synthetic data only, and in fixture mode it opens no network connection.
   - It refuses protected, unknown and changed targets, records every action's intent before acting, and never
