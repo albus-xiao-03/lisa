@@ -5425,3 +5425,165 @@ Requirement IDs are R2 requirements unless marked R1.
   - TRUST-03 in part: after Core's signing key is lost, a device installs Core's trust only through the owner's text
     and a proof checked against the roster versions, key history, lineage, members and revocations it holds.
   - CORE-06 in part: the re-anchor's new epoch continues or supersedes the device's own, as after a restore.
+
+## R2-DEC-37 — M3e6b1: Core's re-anchor run, in the ledger
+
+- **Origin.**
+  - Plan §6 "Lost signer": when Core's signing secret cannot be recovered, the owner re-anchors through the
+    `lisa-reanchor:2:` text and a bounded signed continuity proof, which no pairing bypasses (§4.5). Plan §6 also
+    requires a recovery to stop normal admission, quarantine inherited identities and evidence, and explicitly verify
+    or retire inherited membership.
+  - R2-DEC-36 recorded M3e6a, the proof and a device's verification: decisions 6 to 8 of `notes/m3e6-design.md`. This
+    record covers M3e6b1, decided on 27 December 2026: the note's decisions 1 to 5 and 9, in the ledger. M3e6b2 adds
+    the host's commands and the route that serves the proof; M3e6c the device's client.
+  - Found while reading the journal for it: the journal matched the key of ordinal k to continuity statement k - 1,
+    and its start needed a statement for every key after the first. After a re-anchor, whose key no statement
+    introduces, every later pass would have failed. M3e6b1 therefore also changes the journal (below).
+  - No dependency or module changes. `LisaStore` gains schema 16 (`Migrations.swift`). `LisaCoreLedger` gains
+    `LedgerReanchor.swift` (`CoreReanchor`, the run's witness and hold, its record, the confirmation, the texts and
+    the lineage) and changes `CoreJournal.swift` (the `reanchor` event), `LedgerJournal.swift` (keys matched by key
+    ID, the start from the lineage), `LedgerWitness.swift` (the run's witness, the re-anchor as a witnessed fact),
+    `LedgerReview.swift` (the run's review, release and confirmation; it now imports `LisaTrust`, already a
+    dependency of the module), `LedgerTrust.swift` (the served lineage), `CoreLedger.swift` (opening the held ledger
+    with the run's new key) and `CoreLedgerInspection.swift` (`reanchors()`).
+  - `docs/SYNC-PROTOCOL.md` ("Re-anchoring at Core (M3e6b1)", and the journal's events, start and appends in "Core's
+    evidence journal (M3e4a)") states the rules, and `docs/SECURITY.md` ("Trust") the guarantee.
+- **Decided.**
+  - **A re-anchor is a run made in place.** No copy of Core can sign anything once the key is lost, so no copy can
+    have extended the signed history since: the database the owner re-anchors is the history. The run holds it at its
+    own head as a restore holds a restored database (R2-DEC-28), as a row of `ledger_restores` whose cut is the head,
+    whose cut's signer is the lost key, whose anchor is the new key and whose manifest digest is the digest of the
+    run's record (`lisa-reanchor-run-v1`). So the hold, the coverage, the review, the devices' evidence and the
+    recovery routes work unchanged on its identifier. `ledger_reanchors` records the lost key and the new key and,
+    once confirmed, where the new key starts, the proof's exact bytes and when.
+  - **Only Core's current key is re-anchored, and only by a key new to the history.** The hold runs offline and is
+    refused while a restore or another run holds the ledger, when a fence keeps the copy from writing, when a device's
+    evidence after a release contained Core, when the named key is not Core's current key, when the new key is in the
+    history, when the history holds the most keys a roster carries, and when the reserved epoch is one of the
+    ledger's epochs or a restore's reserved epoch, confirmed or not. Holding the same run again with the same keys
+    and epoch changes nothing, so that an interrupted re-anchor resumes; another key or epoch under its identifier is
+    refused.
+  - **The evidence journal witnesses the run as it witnesses a restore,** from the ledger's own record of its last
+    entry instead of a backup's prefix (R2-DEC-32): every ledger fact the journal holds after that entry must be in
+    the history before the release. The owner may re-anchor without reading it, and the release then begins a new
+    journal that names the old one. A reading that the ledger's record moved past is refused, to be read again.
+  - **The run's review is the restore's, with two differences.** Its inventory may be confirmed empty, since no
+    restore rewound the history. A copy in it is settled by its fence or by the owner's attestation that it stopped,
+    which settles nothing for a restore (R2-DEC-29): a copy that holds only the lost key cannot extend the signed
+    history. Deliveries, the witness and the devices' evidence settle as for a restore.
+  - **The confirmation re-anchors.** The last release needs the new key's private part, and changes nothing without
+    it. In its transaction it reserves a position, closes the lost key's validity there and opens the new key from it
+    without a continuity statement, starts the run's epoch at the next position with a roster and a head the new key
+    signs, and signs the proof with the new key: the last rosters the lost key signed, at most 1024, the old lineage's
+    newest eight continuity statements, and the confirmation's roster and exact head. Core verifies the proof from the
+    trust it held before the re-anchor, through `TrustEvaluator.reanchor`, before it stores it: a proof Core itself
+    could not verify is never served.
+  - **Core serves its current lineage.** From the confirmation on, its keys start at the newest re-anchor's key. A
+    trust update serves only the statements after it, and one from an anchor before it is refused with a message that
+    sends the device to the owner's text; Core's own trust, its fence requests and so its tails anchor at that key.
+    The lost key signs no backup, and a backup verifies from the new lineage and from no key before it, unchanged.
+  - **The journal records a re-anchor as its own event,** `reanchor` (the run, the lost key ID, the new key and the
+    position), with the run's `restore` event, signed by the new key. Keys are matched to their statements by key ID,
+    and a key no statement introduces must be a confirmed re-anchor's. A reader admits no key from the event, since
+    the new key signs the entry that would vouch for it. A journal that begins after a re-anchor starts from the
+    current lineage, and a restore's witness checks a witnessed re-anchor against `ledger_reanchors`.
+  - **The texts come from the stored proof.** `reanchorText(storage:device:)` gives the newest confirmed re-anchor's
+    text for an active member of the current roster, and is refused before the confirmation. Core keeps every run's
+    proof and serves only the newest: a device that missed an earlier re-anchor enrolls again.
+- **Rejected.**
+  - Re-anchoring by a continuity statement: the lost key cannot sign one, and one the new key signed would vouch for
+    itself.
+  - Admitting the new key to a journal reader from the `reanchor` event, which the new key itself signs.
+  - Serving the statements from before the re-anchor: they lead to the lost key, which vouches for nothing after it.
+  - A chain of proofs, one per re-anchor, for a device that missed several: the proof stays bounded, and such a device
+    enrolls again.
+  - Re-anchoring a held, fenced or contained ledger: the owner settles the restore, the fence or the device's
+    evidence first.
+  - A separate review and release for a run: the restore's review already holds, settles and confirms, and the two
+    differences above are the only ones a run needs.
+- **Recorded limitations.**
+  - M3e6b1 is the ledger alone. No host command, owner command or route re-anchors, gives a text or serves the proof
+    yet (M3e6b2), and no device fetches one (M3e6c). The tests hold and release runs through the ledger's offline
+    functions, as the host will.
+  - A restore whose backup's signer is lost is not re-anchored: the restore anchors at Core's configured key
+    (R2-DEC-28) and its copies could not be fenced, so its review could not release.
+  - A journal entry the new key signed verifies only from a signing-key history that holds the new key: Core's after
+    the release, or a later backup's.
+  - A device that missed an earlier re-anchor enrolls again.
+  - A run's refusals name it as a restore ("restore X cannot be released yet: ..."), from the review the two share,
+    and so would the owner's listing of reviews (`lisa core recovery`) until M3e6b2 words a run as a re-anchor.
+  - A key that was stolen rather than lost, as R2-DEC-36 records.
+  - Two checks no input reaches failing (the mutation checks below): the guard that the release holds the new key,
+    since signing the epoch's roster fails the same way and rolls back; and the trust cache's clear when the new key
+    opens, since the cache is keyed by roster version and nothing reads trust before the version moves. Both stay as
+    defence in depth.
+  - Everything ran on Linux with synthetic data. No Apple platform built or ran it.
+- **Obligations on later milestones.**
+  - M3e6b2: `lisa core reanchor --lost-key`, offline, with the configured key as the new key, absent from the
+    history; `lisa core reanchor-text --device`; the release through `lisa core release`; a recovery route that serves
+    the newest proof to a TLS leaf the roster binds to the installation named, with no bearer credential; and the
+    host's and the owner's wording for a run, which names it a re-anchor and reports its witness after the ledger's
+    last entry.
+  - M3e6c: the device's client, end to end over TLS with the recovery client.
+  - M3h: harness cases and matrix rows for S-09/10's re-anchor refusals and Core's re-anchor run.
+  - M5: the platform's entry of the text and the persistence of the installed trust.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, over
+  real Core databases and journals that the production ledger writes. No Apple platform, physical device, live
+  provider or external network took part.
+  - On the first sources, `notes/m3e6b1-working-tree-01.sha256`: they built without warnings (log 3187), lint was
+    clean (log 3188), the R1 suite passed, 376 tests in 66 suites (log 3191), and the harness gave 28 PASS with its
+    case list unchanged (logs 3192–3193, `harness-35/`). `reanchor-core-tests-01/` (logs 3189–3190) passed 26 tests in
+    5 suites, built without warnings.
+  - Mutation checks on those sources, against the whole suite in `package` mode; every source was restored with its
+    digest (`notes/m3e6b1-mutations.md`):
+    - `mutations-53/` (logs 3194–3263): 69 mutations of the nine files. 59 failed a test. The 10 that survived reached
+      what no test of the first copy did: a reserved epoch that only a restore names (a12); the event's own checks
+      when an entry is read (j02, j03); a re-anchor witnessed after a backup's cut, its description, its plural and
+      the history's check of it (w01–w04); a second re-anchor's statements after a rotation before the first (r11);
+      and the two checks above (a17, a20).
+    - `reanchor-core-tests-02/` (logs 3264–3265) adds `SurvivorTests.swift`: 31 tests in 6 suites passed on the first
+      run, built without warnings.
+    - `mutations-54/` (logs 3266–3276): the 10 ran again against the whole of `reanchor-core-tests-02/`. 8 failed
+      the tests written for them. a17 and a20 survived, and are equivalent (above). Without the reserved-epoch check
+      the hold failed on the unique reserved epoch of `ledger_restores`, with a database error instead of the owner's
+      message. So 67 of the 69 mutations fail a test, and the other two cannot.
+  - The first regression (`regression-m3e6b1/run.sh`, logs 3277–3343, from about 02:01Z to 02:32:34Z), on the same
+    sources: the twelve files had the same digests before and after (log 3277); lint (log 3278), the build with 0
+    warnings (log 3279), the R1 suite of 376 tests in 66 suites (log 3280) and the harness, 28 PASS with its case list
+    unchanged (logs 3281–3282, `harness-36/`). 26 suites built without warnings and passed 762 tests, among them
+    `held-tests-10/` and `device-recovery-tests-05/`, which expect schema 16; `held-tests-09/` and
+    `device-recovery-tests-04/` failed only their expectations of schema 15 (logs 3298, 3302). It found two faults:
+    - One of the product. `witness-tests-04/` no longer built (log 3289): the compiler could not type-check, in
+      reasonable time, an `#expect` that compares `witness.outstanding` with eight reasons, since the internal method
+      `outstanding(after:)` that M3e6b1 added made `outstanding` an overloaded name for a module that imports
+      `LisaCoreLedger` with `@testable`. `typecheck-01/` reproduced it with that test alone (log 3344), and the same
+      expression over a local constant, which no overload reaches, built without warnings (log 3345). The method is
+      now `unheldReasons(after:)` (log 3346), the one change from `-01` to `notes/m3e6b1-working-tree-02.sha256`.
+    - One of a test copy. `review-tests-09/` failed one test of 36 (log 3288): its database, taken back to schema 11,
+      kept schema 16's table, so migration 16 was rolled back. `review-tests-10/` drops that table too.
+  - On the sources M3e6b1 commits, `-02`: they built without warnings (log 3347) and lint was clean (log 3348);
+    `reanchor-core-tests-02/` built without warnings and passed 31 tests in 6 suites (logs 3349–3350); and
+    `typecheck-01/`'s first package, the unchanged test, built without warnings (log 3351). `mutations-55/` (logs
+    3352–3421) ran the 69 mutations again against the whole of `reanchor-core-tests-02/`, with r12's anchor naming
+    the renamed method: 67 failed a test, a17 and a20 survived, and every source was restored with its digest.
+  - The second regression (`regression-m3e6b1-02/run.sh`, logs 3422–3490, from 02:49:32Z to 03:19:37Z), on `-02`:
+    the twelve files had the same digests before and after (log 3422); lint (log 3423), the build with 0 warnings
+    (log 3424), the R1 suite of 376 tests in 66 suites (log 3425) and the harness, 28 PASS with its case list
+    unchanged (logs 3426–3427, `harness-37/`). 28 suites built without warnings and passed 826 tests:
+    `reanchor-core-tests-02/` (31), `reanchor-tests-03/` (26), `review-tests-10/` (36), `witness-tests-04/` (28),
+    `journal-tests-06/` (32), `restore-tests-05/` (33), `held-tests-10/` (19), `device-recovery-tests-05/` (46),
+    `recovery-tests-10/` (30), `recovery-routes-tests-01/` (3), `recovery-client-tests-06/` (17), `ledger-tests-06/`
+    (41), `core-backup-tests-07/` (45), M2's `engine-tests-01/` (32), `ledger-engine-tests-03/` (33),
+    `link-tests-10/` (19), `enrollment-client-tests-08/` (40), `introduction-client-tests-06/` (34),
+    `router-tests-05/` (18), `host-core-tests-04/` (35), `core-admin-tests-08/` (35), `enrollment-tests-08/` (29),
+    `introduction-tests-07/` (54), `authority-tests-08/` (53), `core-invitations-tests-08/` (20), `tls-tests-02/`
+    (6), `enrollment-routes-tests-02/` (14) and `introduction-routes-tests-03/` (17). The three copies they replace
+    failed one test each and nothing else: `review-tests-09/` its schema-11 database, `held-tests-09/` and
+    `device-recovery-tests-04/` their pins of schema 15 (logs 3435, 3445, 3449). Each suite's build output was
+    removed after its run, and that of `typecheck-01/` at the end (log 3490); 115,210 MB stayed free under `.tmp/`.
+  - `Package.resolved` had the same digest before and after each run.
+- **Requirements:**
+  - TRUST-03 in part: after Core's signing key is lost, Core serves only its current lineage, issues each device's
+    text from a proof it verified itself, and refuses an anchor from before the re-anchor.
+  - CORE-06 in part: the re-anchor confirms a new epoch at Core, with admission closed and members' credentials
+    retired until the owner reauthorizes each device, as after a restore.
