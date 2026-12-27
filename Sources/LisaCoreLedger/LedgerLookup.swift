@@ -9,12 +9,14 @@ import LisaSyncProtocol
 import LisaTrust
 
 extension CoreLedger {
-    /// The stored receipt for an operation, recovered by identity and digest without its content.
+    /// The stored receipt for an operation, recovered by identity and digest without its content. A legacy child has
+    /// no receipt: its decision is Core's own record, and no member submitted it.
     public func lookup(operation: OperationID, digest: Digest256, requester: InstallationID) throws -> LedgerReply {
         try storage.ledgerRead { session, _ in
             _ = try requireMember(session, requester)
             guard let recorded = try recorded(session, id: operation), recorded.identity.digest.matches(digest),
-                recorded.decided, let receipt = recorded.receipt
+                recorded.decided, let receipt = recorded.receipt,
+                try recorded.identity.dot.origin != LegacyDerivation.origin(dataset: identity(session).dataset)
             else { return .unknown }
             return .receipt(receipt)
         }
