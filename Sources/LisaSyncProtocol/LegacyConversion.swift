@@ -232,11 +232,29 @@ public struct LegacyChildBody: CanonicalMessage, Hashable {
     /// The payload members a resolution may carry, by type: only what the present state or the decision time
     /// determines. Nothing the owner wrote is among them, so a decision that outlives a deleted item holds none of
     /// its content.
-    public static let resolvableMembers: [OperationType: Set<String>] = [
-        OperationType(.task, .reopen): ["terminal"],
-        OperationType(.idea, .removeTag): ["adds"],
-        OperationType(.capture, .create): ["captured_ms"],
-    ]
+    ///
+    /// A v1 agenda action names only its record and what to do: the reminder's occurrence and a snooze's end, a
+    /// proposal's review digest and every reviewed fact of a planning action (Core's plan, block, work and register)
+    /// are Core's at the decision. The request determines a planning action's verb and a move's `change`, and a
+    /// proposal decision's `revision`.
+    public static let resolvableMembers: [OperationType: Set<String>] = {
+        var members: [OperationType: Set<String>] = [
+            OperationType(.task, .reopen): ["terminal"],
+            OperationType(.idea, .removeTag): ["adds"],
+            OperationType(.capture, .create): ["captured_ms"],
+            OperationType(.reminder, .acknowledge): ["occurrence"],
+            OperationType(.reminder, .dismiss): ["occurrence"],
+            OperationType(.reminder, .snooze): ["occurrence", "until_ms"],
+            OperationType(.proposal, .accept): ["digest"],
+            OperationType(.proposal, .dismiss): ["digest"],
+        ]
+        for verb in [SyncVerb.accept, .adjust, .complete, .deferBlock, .lock, .reject] {
+            members[OperationType(.planBlock, verb)] = [
+                "inputs", "observed", "original", "plan", "planning_date", "segment", "work", "zone",
+            ]
+        }
+        return members
+    }()
 
     /// The payload the child's decision makes effective: the child's members and its resolution's, which never share
     /// a key. It must be a valid payload of the child's type, and a preference names its own key, as for any
