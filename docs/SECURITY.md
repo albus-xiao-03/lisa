@@ -166,7 +166,10 @@ deliver and verify them.
     the lost key is Core's current key and the new key is new to its history. Its release needs the new key, opens it
     where the lost key ends, and stores the proof only once Core verified it from its own earlier trust. From then on
     Core serves only its current lineage: a trust update from a key before the re-anchor is refused, the lost key
-    signs no backup, and backups, fences and tails anchor at the new key.
+    signs no backup, and backups, fences and tails anchor at the new key. The host releases a run only with its new
+    key configured, refusing any other before anything changes, and prints a device's text only while no host runs
+    and only for an active member of the roster. The owner carries each text to its device out of band: it is what
+    vouches for the new key.
   - Names, hosts and labels are compared byte for byte, never by Unicode equivalence.
   - Cached trust older than 30 days, or than the roster's own limit, blocks new data sessions, and so does a clock
     more than five minutes before the roster's issue time.
