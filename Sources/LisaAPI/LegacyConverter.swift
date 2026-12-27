@@ -15,6 +15,7 @@ import Foundation
 import LisaAPIContract
 import LisaApplication
 import LisaCoreLedger
+import LisaDevices
 import LisaDomain
 import LisaLogging
 import LisaMerge
@@ -32,6 +33,7 @@ public final class LegacyConverter: Sendable {
     let logger: Logger
     let configured: OwnerSettings
     let pages: CapturedPageService?
+    let pushPolicy: PushRegistrationPolicy
     let followUps: @Sendable () async -> Void
 
     /// - Parameters:
@@ -40,11 +42,15 @@ public final class LegacyConverter: Sendable {
     ///     them, as R1's did.
     ///   - pages: the host's reader of captured links, which the owner's reads share; without it a captured page's
     ///     retrieval is `503`, as R1 answers on a host that cannot read links.
+    ///   - pushPolicy: the app identifiers and APNs environments a paired device may register a push token for, as
+    ///     R1's application holds them; by default none.
     ///   - followUps: applies Core's pending follow-up work (replanning, reminders); v1 answers with the record as
     ///     stored after it, so it runs before an answer is rendered.
     public init(
         ledger: CoreLedger, store: any RecordStore, clock: any WallClock, logger: Logger, configured: OwnerSettings,
-        pages: CapturedPageService? = nil, followUps: @escaping @Sendable () async -> Void
+        pages: CapturedPageService? = nil,
+        pushPolicy: PushRegistrationPolicy = PushRegistrationPolicy(allowedTopics: [], allowedEnvironments: []),
+        followUps: @escaping @Sendable () async -> Void
     ) {
         self.ledger = ledger
         self.store = store
@@ -52,6 +58,7 @@ public final class LegacyConverter: Sendable {
         self.logger = logger
         self.configured = configured
         self.pages = pages
+        self.pushPolicy = pushPolicy
         self.followUps = followUps
     }
 
@@ -98,11 +105,21 @@ public final class LegacyConverter: Sendable {
             }
             throw LegacyConverterError.incomplete
         } catch CoreLedgerError.admissionClosed, CoreLedgerError.recoveryHeld, CoreLedgerError.signerUnavailable {
-            throw APIFailure(
-                body: APIErrorBody(
-                    code: .unavailable, message: "Lisa Core accepts no changes right now; try again later",
-                    retryAfterSeconds: 5))
+            throw Self.closed
         }
+    }
+
+    /// v1's answer while Lisa Core takes no changes: `503`, to try again in 5 seconds.
+    static let closed = APIFailure(
+        body: APIErrorBody(
+            code: .unavailable, message: "Lisa Core accepts no changes right now; try again later",
+            retryAfterSeconds: 5))
+
+    /// Refuses a legacy device's pairing while Lisa Core's admission is closed, before the pairing code is spent: no v1
+    /// request bypasses R2 admission (R2 plan §5.2). A pairing writes only Core's own records, which closed admission
+    /// does not refuse by itself.
+    func requireAdmission() throws {
+        guard try ledger.status().admissionOpen else { throw Self.closed }
     }
 
     // MARK: Conversion
@@ -129,7 +146,8 @@ public final class LegacyConverter: Sendable {
                 ) { context in
                     guard try context.parent() == nil else { return .recorded }
                     try context.begin(fingerprint: request.fingerprint, route: request.family.discriminator)
-                    var run = LegacyRun(context: context, request: request, configured: configured)
+                    var run = LegacyRun(
+                        context: context, request: request, configured: configured, pushPolicy: pushPolicy)
                     var stop = plan.refusal
                     for (index, step) in plan.steps.enumerated() where stop == nil {
                         guard index < limit else {
@@ -267,13 +285,19 @@ struct LegacyRun {
     let context: LegacyWriteContext
     let request: LegacyRequest
     let configured: OwnerSettings
+    /// What the host accepts for push registrations.
+    let pushPolicy: PushRegistrationPolicy
     let now: Date
     private(set) var decided: Int64 = 0
 
-    init(context: LegacyWriteContext, request: LegacyRequest, configured: OwnerSettings) {
+    init(
+        context: LegacyWriteContext, request: LegacyRequest, configured: OwnerSettings,
+        pushPolicy: PushRegistrationPolicy
+    ) {
         self.context = context
         self.request = request
         self.configured = configured
+        self.pushPolicy = pushPolicy
         self.now = Date(timeIntervalSince1970: Double(context.nowMilliseconds) / 1000)
     }
 
@@ -309,8 +333,8 @@ struct LegacyRun {
 }
 
 extension APIRouter {
-    /// A paired device's change while Lisa Core is in charge: converted by Core, never applied by R1's services. The
-    /// routes Core does not convert yet answer `426`, recorded nowhere.
+    /// A paired device's change while Lisa Core is in charge: converted by Core, never applied by R1's services. Every
+    /// route that comes here has a family; one without would answer `426`, recorded nowhere.
     func legacyChange(
         _ route: APIRoute, _ request: APIRequest, _ caller: Caller, device: DeviceID, converter: LegacyConverter
     ) async throws -> APIResponse {
