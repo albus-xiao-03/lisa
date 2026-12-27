@@ -265,6 +265,7 @@ extension CoreLedger {
             UPDATE ledger_operations SET envelope = NULL
             WHERE target_type = ? AND target_id = ? AND state = 'decided'
             """, keyValues)
+        try clearLegacyAnswers(session, showing: key)
         return true
     }
 }
