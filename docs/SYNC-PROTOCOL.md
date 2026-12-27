@@ -76,6 +76,7 @@ than the one the body's `key_id` names fails with `unknown_key` before any signa
 | `lisa-greeting-initiator-v1`, `lisa-greeting-responder-v1` | Nearby session greetings |
 | `lisa-enrollment-request-v1`, `-result-v1`, `-pending-v1`, `-query-v1`, `lisa-bootstrap-challenge-v1` | Enrollment |
 | `lisa-introduction-v1`, `lisa-pairing-confirmation-v1` | Dynamic Picture pairing signatures |
+| `lisa-legacy-decision-v1` | Core's decision on a legacy child (M3f1) |
 
 A purpose label is ASCII `lisa-`, a name of lower-case letters, digits and single hyphens, `-v` and a decimal
 version without leading zeros, at most 64 bytes. The check works on the label's bytes; a label without a name or a
@@ -96,6 +97,9 @@ Digests use the same separation and then SHA-256:
 | Manual rendezvous | `lisa-manual-rendezvous-v1` | Rendezvous and key commitment |
 | Planning suggestion fingerprint | `lisa-planning-suggestion-v1` | Canonical planning facts of the reviewed work (M3b2) |
 | Proposal review digest | `lisa-proposal-review-v1` | Canonical reviewed content of an event proposal (M3b2) |
+| Legacy child digest | `lisa-legacy-child-v1` | Canonical legacy child body (M3f1) |
+| Legacy parent and origin | `lisa-legacy-parent-v1`, `lisa-legacy-origin-v1` | Length-prefixed parts (M3f1) |
+| Legacy identities | `lisa-legacy-incarnation-v1`, `-operation-v1`, `-entity-v1` | Length-prefixed parts (M3f1) |
 
 Two inputs are fixed outside this scheme:
 - **Enrollment token hash** (plan §4.2): SHA-256 of ASCII `lisa-enroll-token-v1`, a zero byte, then the 32 token
@@ -2402,6 +2406,115 @@ was chosen.
 - **A device that missed a re-anchor** cannot verify a later one. Core serves only the newest proof, and each text
   names it: a second run's proof closes a key that only the first run's proof introduced. Such a device enrolls again
   (M3e6b1).
+
+### Legacy children at Core (M3f1)
+
+Core converts a frozen v1 request into schema-1 changes that the code deciding members' work decides (plan §5.2,
+O-4). The request is a parent, its changes are legacy children, and Core's separate signed decision on each binds
+what the present state determined for it. M3f1 is the format and the ledger; the converter's route families (M3f2,
+M3f3) and v1 for legacy devices on the device listener (M3f4) follow, and until then devices' v1 stays closed
+(R2-DEC-17). `LegacyConversion.swift` and `Purposes.swift` in `LisaSyncProtocol` hold the format, `MergeOperation.swift`
+in `LisaMerge` the merge view, `LedgerLegacy.swift` and `LedgerDecision.swift` in `LisaCoreLedger` the ledger,
+migration 17 in `LisaStore` its tables, and `DomainProjection.swift` in `LisaCoreDomain` the projection. R2-DEC-40
+records why each rule was chosen.
+
+- **The parent.** `LegacyParentKey` is the caller's scope (1–256 printable ASCII bytes: `owner`, `device:<id>`) and
+  v1's request ID (8–128 ASCII letters, digits, `.`, `_`, `:` or `-`), as v1's replay keys them. Its digest names the
+  parent within the dataset; children name the parent only by it, never by its scope.
+- **Derivations.** Each is the digest of its own purpose label (separated as above) over its parts, each part
+  preceded by its length as a 64-bit big-endian integer. Identifiers are the digest's first 16 bytes.
+
+  | Value | Label | Parts |
+  |---|---|---|
+  | Parent digest | `lisa-legacy-parent-v1` | dataset, scope, request ID |
+  | Legacy origin | `lisa-legacy-origin-v1` | dataset |
+  | Writer incarnation | `lisa-legacy-incarnation-v1` | parent digest |
+  | Operation ID | `lisa-legacy-operation-v1` | parent digest, route, ordinal (64-bit big-endian) |
+  | Created item | `lisa-legacy-entity-v1` | parent digest, route, ordinal |
+
+  The legacy origin is one per dataset and no roster names it, so no member's operation verifies under it. A
+  created item's identifier is the digest's first 16 bytes written as a lower-case UUID, with the version (8) and
+  the RFC 9562 variant set, as R1's identifiers are lower-case UUIDs. Nothing depends on the path, a clock or the
+  present state: the same request gives the same identities in every copy of the dataset.
+- **The child.** `legacy_child` (`LegacyChildBody`) is unsigned. Its fields: `protocol` (2), `schema` (1),
+  `converter` (1), `dataset`, `origin`, `incarnation`, `sequence` (the ordinal, from 1), `operation_id`,
+  `entity_type`, `verb`, `entity_id`, `payload` (only what the request determines), `payload_digest` (as an
+  operation's), `parent`, `route` (a lower-case key of at most 64 bytes), `predecessor` (the previous child's
+  operation and digest, absent exactly for the first), `precondition` (the revision the request expected, optional),
+  `policy` (1, frozen) and `audit_ms` (0, "unknown time"). It carries no signature, observed versions, dependencies,
+  time, key or recovery head. Its digest, under `lisa-legacy-child-v1`, is its replay identity.
+  - Building one refuses a route that is not a key, an ordinal below 1, a predecessor present for the first child or
+    absent for a later one, a type outside schema 1 or a conflict resolution, a payload that is not an object within
+    the operation payload bound, and a negative precondition.
+  - Decoding refuses another protocol (`unsupported_protocol`), schema or converter (`unsupported_schema`), policy or
+    audit time (`invalid_value`), an identity that the dataset, parent, route and sequence do not derive
+    (`binding_mismatch`), a payload digest that does not match (`digest_mismatch`), and bytes that are not the body's
+    canonical form.
+- **The resolution** (`LegacyResolution`) is what the present state or the decision time determined: `observed`, the
+  versions of each field the child supersedes (at most 64 fields, sorted, each once), and `payload`, the members that
+  depend on state or time. A type resolves only these: a reopen's `terminal`, a tag removal's `adds` and a capture's
+  `captured_ms` (M3f3 adds the agenda's). None holds what the owner wrote, so a decision that outlives a deleted item
+  holds none of its content.
+- **The effective operation** is the child's payload with the resolution's members added. A member the type does not
+  resolve, or one the child sets itself, is refused (`binding_mismatch`), and the two together must be a valid
+  schema-1 payload, a preference naming its own key. The reducers see it with the child's identity, digest, type and
+  entity, and the resolution's observed versions (`MergeOperation(legacyChild:resolution:)`), so canonical states
+  name the child's operation and digest as for any operation.
+- **The decision** (`legacy_decision`, `LegacyDecisionBody`, signed under `lisa-legacy-decision-v1`) binds the
+  dataset, the epoch, the child's operation and digest (`child_digest`), the outcome, the position it takes, any
+  conflicts and the rejection reason as a receipt does, the resolution, the decision time (`issued_ms`) and Core's
+  current key (`key_id`).
+- **In the ledger** (migration 17):
+  - `ledger_legacy_parents` keeps, per parent digest, the scope, the request ID, the request's fingerprint (64
+    lower-case hexadecimal digits), the route, the state (`converting`, `converted` or `answered`), the number of
+    decided children, the last child, and v1's status and body once answered. The scope and request ID are unique
+    together, and never leave Core.
+  - `ledger_legacy_replies` lists the items each stored answer shows.
+  - A child's row in `ledger_operations` holds its legacy dot, its digest, its body as `envelope`, its decision as
+    `receipt` and Core's key as `signer_key_id`. Its origin tells it apart from members' operations.
+- **One transaction per step** (`CoreLedger.legacyWrite(_:actor:nowMilliseconds:_:)`). It refuses while a restore or
+  a run holds Core (`recoveryHeld`) and while admission is closed (`admissionClosed`), before its body runs. Its
+  context (`LegacyWriteContext`) then:
+  1. `begin(fingerprint:route:)` records the parent as `converting`, once: a recorded parent is refused;
+  2. `decide(_:)` decides the next child: see below;
+  3. `finish()` records it as `converted`;
+  4. `answer(status:body:showing:)` records v1's status (100–599) and body with the items it shows, once converted.
+     A body that shows a deleted item is not kept: only the status is.
+
+  A parent left `converting` continues in a later transaction from its recorded progress. `legacyParent(_:)` reads a
+  parent, also while admission is closed or a restore holds Core.
+- **Deciding a child,** for the context's actor (`LedgerActor.legacyDevice(_:)` for a legacy device):
+  1. the parent must be `converting`;
+  2. it observes the one current version of each field the converter names; a conflicted field is refused
+     (`conflicted`), since a v1 client never sees a conflict;
+  3. the body is built with the next ordinal and the last child as predecessor, and the effective operation with the
+     resolution; a format refusal is `invalid_operation: <detail>`;
+  4. a member's operation that holds the derived identity is refused (`identity_conflict`);
+  5. the child is reserved and decided by the code that decides members' work: the reducers, with a directory that
+     reads legacy children through their decisions, and the domain effects asked with the actor;
+  6. a rejection is refused with its code (`merge_refused`, `unresolved_reference`, `invalid_value` and the others),
+     a child on a deleted item with `item_deleted`, and an outcome other than `accepted` with `conflicted`;
+  7. the parent's progress is recorded with the decision.
+
+  Refusals are `coreWriteRefused`. Any failure of `decide` ends the transaction: every later call of the context, and
+  `legacyWrite` when its body returns, throws it again, so a refused child keeps nothing, even when the converter
+  caught its refusal. To keep the children before a refused one, the converter converts them again in a new
+  transaction, where they take the same identities and bytes.
+- **Projection.** `CoreDomainEffects` gains `admits(_:actor:records:)` and `apply(_:actor:records:nowMilliseconds:)`.
+  By default they forward a member's change to the existing methods and refuse a legacy device's, so a conformer
+  written before legacy devices refuses them (`invalid_value`). The domain projection applies the same rules to both
+  and attributes a legacy device's work to `.pairedDevice(<its v1 identifier>)` in Core's records and audit.
+- **Members.** Members receive the decision records and states that name legacy children with the legacy dot, as for
+  any operation. Their later work can name a legacy child (a reopen's terminals, a tag removal's additions), which the
+  directory reads through the child's decision. A legacy child has no receipt: Core answers a member's lookup of one
+  with `unknown`, and device evidence that claims a receipt for one with `conflict`.
+- **Deletion.** A committed deletion of an item, and the owner's removal of a synced preference, clear the body of
+  every stored answer that shows it and its reply rows; the status stays, so a retry is answered without converting
+  the request again. A child decided on a deleted item keeps no body, as any operation (R2-DEC-10); its decision
+  keeps its resolution, which holds no owner content.
+- **Backups and restores.** The new tables are among the tables a backup's manifest digests, and legacy children's
+  decisions among its decided operations, so backups and their verification change in content, not in form. A
+  restore's release brings the tails back with their conversions (M3e3).
 
 ## Verification
 
