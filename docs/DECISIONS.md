@@ -5835,3 +5835,143 @@ Requirement IDs are R2 requirements unless marked R1.
     against the trust it holds, end to end over TLS; a text or a proof that does not verify installs nothing.
   - CORE-06 in part: after a re-anchor run's release, a device recovers as after a restore: its evidence carries the
     trust it verified before the loss, and its credential is replaced only after the owner's reauthorization.
+
+## R2-DEC-40 — M3f1: legacy children in the protocol and the ledger
+
+- **Origin.**
+  - Plan §5.2 (O-4) has one converter turn frozen v1 requests into ledger work, so that no v1 mutation bypasses
+    admission (R2-API-01), with deterministic children that a conversion repeated after a restore gives again
+    (MIG-03). `notes/m3f-design.md` splits M3f into four steps; this record covers the first, decided on 27 December
+    2026: the format of legacy children and their decisions, and the ledger that decides them. The route families
+    (M3f2, M3f3) and v1 for legacy devices (M3f4) follow; until then devices' v1 stays closed (R2-DEC-17), and the
+    owner's v1 keeps Core's own writer (R2-DEC-12).
+  - No dependency or module changes. `LisaSyncProtocol` gains `LegacyConversion.swift` (`LegacyParentKey`,
+    `LegacyDerivation`, `LegacyChildBody`, `LegacyResolution`, `LegacyDecisionBody`) and seven purpose labels
+    (`Purposes.swift`); `LisaMerge` gains `MergeOperation(legacyChild:resolution:)`; `LisaStore` gains migration 17;
+    `LisaCoreLedger` gains `LedgerLegacy.swift` (`legacyWrite`, `LegacyWriteContext`, `legacyParent`,
+    `legacyOrigin`) and changes `LedgerDecision.swift` (`LedgerActor`, the actor forms of `CoreDomainEffects`, the
+    decision of a subject, the directory, the clearing of answers), `LedgerLookup.swift`, `LedgerDeviceRecovery.swift`
+    and `LedgerCoreWrites.swift`; `LisaCoreDomain` takes a principal instead of an origin in its projection.
+  - Found while building it: R1's replay records (`IdempotencyRecord`), which the owner's v1 keeps in Core mode as in
+    R1, hold each response's body for the retention days, also after a deletion of an item the body shows. It predates
+    R2 and is recorded below.
+  - `docs/SYNC-PROTOCOL.md` ("Legacy children at Core (M3f1)" and the purpose tables) states the rules and
+    `docs/SECURITY.md` ("Legacy v1 requests (M3f1)") the guarantees. Nothing changes for the owner or the API yet.
+- **Decided.**
+  - **A child is a deterministic document, not a signed operation.** Its identity comes from the parent (the caller's
+    scope and request ID), the route and its ordinal, under a legacy origin per dataset and an incarnation per parent,
+    and its body carries only what the request determines, with the frozen policy and the audit sentinel. No random
+    identity, observed versions, time, key or recovery head enters it, so the same request gives the same bytes under
+    the same identity in every copy of the dataset, and a member never sees one identity with two contents.
+  - **What the present state determines is the resolution, which Core's decision binds.** The versions a child
+    supersedes, a reopen's terminals, a tag removal's additions and a capture's saved time are resolved at the
+    decision and signed in Core's legacy decision with the child's digest, the position, the time and Core's key. A
+    type resolves only members that hold no owner content, so a decision that outlives a deleted item holds none.
+  - **One decision path.** The ledger decides a child with the code that decides members' work, through a small
+    internal subject (identity, digest, dot, merge view, actor, resolution): the reducers, the directory, the domain
+    effects, the change log and the decision's position. The signed record is a receipt for an operation and a legacy
+    decision for a child, under its own purpose, so neither verifies as the other.
+  - **The legacy origin is derived, never stored, and never a member.** A child's row is told apart by its origin;
+    no column is added to `ledger_operations`. A member's operation under the legacy origin does not verify, and one
+    made to hold a child's derived identity makes the child an identity conflict.
+  - **A v1 client never sees a conflict.** A child observes the one current version of each field it sets, and a
+    conflicted field refuses it, as does an outcome other than `accepted`.
+  - **A refused child keeps nothing.** Every refusal ends the transaction, and the context throws it again on every
+    later call and when the body returns, so a converter that catches a refusal cannot commit part of a child. To keep
+    the children before a refused one ("stop at the first refusal and keep the prefix"), the converter converts them
+    again in a new transaction, where they take the same identities and bytes. Added after review: without it, a
+    caught refusal committed a rejected child under the parent's next ordinal, or an applied child with a conflict.
+  - **Progress, decision and effect commit together.** Each child's decision records the parent's progress (the
+    count and the last child, which the next names as predecessor), and a parent left `converting` continues in a
+    later transaction. A parent is begun once with its fingerprint and route, finished, and answered once with v1's
+    status and body.
+  - **Answers know what they show.** A stored answer lists the items its body shows. A committed deletion, and the
+    owner's removal of a synced preference, clear the body of every answer that shows the item, keeping the status,
+    so a retry is answered without converting again; an answer that would show a deleted item keeps no body.
+  - **Domain effects take an actor.** `CoreDomainEffects` gains forms that take `LedgerActor`, whose defaults forward
+    a member's change and refuse a legacy device's, so a conformer written before legacy devices refuses them rather
+    than misattributing them. The domain projection applies the same rules to both and attributes a legacy device's
+    work to the identifier v1 gave it.
+  - **A legacy child has no receipt.** A member's lookup of one answers `unknown`, and device evidence claiming a
+    receipt for one is a `conflict`.
+- **Rejected.**
+  - Signing children with a key of Core's: a signature would carry the key and time of the first conversion, and a
+    conversion repeated with another key after a restore would give other bytes.
+  - Children observing every version or naming present state in their bodies: a conversion repeated on another state
+    would give another identity's content.
+  - A `kind` column in `ledger_operations` (as `notes/m3f-design.md` first planned): the derived origin tells a child
+    apart without a migration of existing rows.
+  - Savepoints to keep a prefix inside one transaction: the store has none, and converting the prefix again gives the
+    same result deterministically.
+  - Attributing a legacy device's work to the owner: Core's audit would misattribute it.
+- **Recorded limitations.**
+  - The converter's route families, their answers and the `426` cases are M3f2's and M3f3's; until then nothing calls
+    `legacyWrite` outside the tests, and devices' v1 stays closed.
+  - A child decided under one state and converted again after a restore lost it is the same document only if the
+    converter derives the same children from the request: the request's precondition fixes the state its children
+    were derived from (M3f2).
+  - R1's replay records for the owner's v1 keep response bodies until they expire, also after a deletion of an item a
+    body shows (found above; it predates R2). Legacy devices' answers are cleared; the owner's are left to M3g or M4's
+    retention.
+  - Everything ran on Linux with synthetic data. No Apple platform built or ran it.
+- **Obligations on later milestones.**
+  - M3f2–M3f4: the route families, the converter's answers and replay, and v1 for legacy devices end to end.
+  - M3g or M4: R1's replay records after a deletion, for the owner's v1 in Core mode.
+  - M3h: harness cases and matrix rows (API-01, MIG-03) for legacy conversion.
+- **Evidence.** All under `.tmp/r2/20261224-m3/`. Everything below ran on Linux with synthetic keys and data, over
+  real Core databases through the production ledger and domain projection. No Apple platform, physical device, live
+  provider or external network took part.
+  - On the sources `notes/m3f1-working-tree-01.sha256`: lint was clean (log 3778) and they built without warnings
+    (log 3779). Before review added the refusal guard ("A refused child keeps nothing" above), they had built without
+    warnings too (log 3768), and lint had found one missing line break (log 3769), corrected before any suite ran.
+  - The derivations' known answers were computed apart from the Swift sources, from `docs/SYNC-PROTOCOL.md` alone,
+    by `notes/m3f1-legacy-kat-01.py` (log 3841).
+  - `legacy-ledger-tests-07/` built without warnings (log 3922) and passed 25 tests in 4 suites (log 3923), and
+    `device-recovery-tests-07/` built without warnings (log 3924) and passed 47 tests in 9 suites (log 3925), on the
+    dependency versions the repository pins. Their earlier copies, each recorded in its package's header:
+    `legacy-ledger-tests-01/` did not build (log 3770, a parenthesis too many); `-02/` built (log 3771) and failed 1
+    of its 21 tests (log 3772), whose capture named a kind and a source schema 1 refuses; `-03/` passed 21 tests in
+    2 suites (logs 3773–3774), before the guard; `-04/` added the guard's tests and did not build (log 3775, an
+    import missing); `-05/` passed 22 tests in 3 suites (logs 3776–3777); `-06/` added the tests for mutations-60's
+    survivors and passed 25 tests in 4 suites (logs 3842–3843); and `device-recovery-tests-06/`, M3e6b1's
+    `device-recovery-tests-05/` with the test for the survivor r01, passed 47 tests in 9 suites (logs 3844–3845).
+  - Those copies were built without the repository's `Package.resolved`, so SwiftPM resolved swift-collections 1.7.8,
+    swift-asn1 1.8.1 and swift-system 1.9.1 where the repository pins 1.7.6, 1.7.4 and 1.9.0. The copies 07 carry the
+    file byte for byte, and the checks below were repeated on them.
+  - Mutation checks on the eleven sources, each mutation alone, in `package` mode; every source was restored with its
+    digest (`notes/m3f1-mutations.md`):
+    - `mutations-60/` (logs 3780–3840): 60 mutations against `legacy-ledger-tests-05/`. 55 failed a test. Of the five
+      that survived, s05, u01 and u02 derive an identity under another label, which tests of the derivations'
+      determinism and distinctness do not see; l22 accepts a decision with a conflict kept, which no child reached,
+      since the suite's conflicted field held two versions and is refused before the decision; and r01 reads a legacy
+      child's decision as a receipt in device evidence, which no test reached.
+    - `mutations-61/` (logs 3846–3851): the five again, against the copies 06: each failed the tests written for it
+      and no other.
+    - `mutations-62/` (logs 3933–3993, from 08:31:40Z to 08:40:20Z): the 60 again, on the pinned versions, against
+      `legacy-ledger-tests-07/` and, for r01, `device-recovery-tests-07/`. All 60 failed a test, the five survivors of
+      `mutations-60/` among them, each failing the tests written for it; the eleven sources matched the note after
+      the run (log 3993).
+  - The regression (`regression-m3f1/run.sh`, logs 3852–3920, from 07:58:22Z to 08:27:01Z), on the same sources: the
+    eleven sources and the three documents it records had the same digests before and after (log 3852); lint (log 3853),
+    the build with 0 warnings (log 3854), the R1 suite of 376 tests in 66 suites (log 3855) and the harness, 28 PASS
+    (logs 3856–3857, `harness-40/`). 28 suites built without warnings and passed 802 tests: the 26 of M3e6c's regression
+    that M3f1 leaves unchanged, each passing as many tests as there (730), and the copies 06 above (72), on the unpinned
+    versions. Three did not build (logs 3864, 3868, 3876): `reanchor-core-tests-04/`, `review-tests-11/` and
+    `held-tests-11/`, made for schema 17, an intended change of the product, from the `-03/`, `-10/` and `-10/` that
+    M3e6c's regression ran: a test that pinned schema 16 as the newest expects 16 among the migrations, a database taken
+    back to schema 11 drops migration 17's tables too, and the hold's test expects 17 (each package's header says so).
+    They were made without the `Package.resolved` that the build's `--force-resolved-versions` requires. The script's
+    list of product files was rewrapped twice after syntax checks, before its only run; each suite's build output was
+    removed after its run, and that of the copies it supersedes at the end (log 3920).
+  - Its second part (`regression-m3f1/run-02.sh`, logs 3921–3932, from 08:27:32Z to 08:31:23Z), on the same sources
+    with the same digests before and after, and with each suite's `Package.resolved` the repository's (log 3921): the
+    copies 07, `reanchor-core-tests-05/`, `held-tests-12/` and `review-tests-12/`, which carry it and are otherwise
+    the copies they replace, built without warnings and passed 158 tests (logs 3922–3931), each as many as its
+    predecessor. With the 26 unchanged suites, which carry it too, the current 31 suites passed 888 tests on the
+    pinned versions. Each build output was removed after its run, and that of the copies they supersede at the end
+    (log 3932); 105,611 MB stayed free under `.tmp/`.
+  - `Package.resolved` had the same digest before and after both parts.
+- **Requirements:**
+  - API-01 in part: a frozen v1 change reaches Core's records only through the ledger's decision, with admission.
+  - MIG-03 in part: a request's children and their identities are deterministic, so converting it again gives the same
+    bytes; a refused child keeps nothing.
