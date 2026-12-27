@@ -19,6 +19,7 @@ import LisaPorts
 import LisaSQLite
 import LisaStore
 import LisaSyncProtocol
+import LisaTrust
 
 /// Where one copy in a restore's inventory stands.
 public enum CoreCopyState: String, CaseIterable, Hashable, Sendable {
@@ -97,6 +98,10 @@ public struct CoreRecoveryReview: Hashable, Sendable {
     /// The devices' evidence reports for the restore, in the order they arrived, with what each fact says of the
     /// history now. Devices report for the restore that installed the database.
     public let deviceEvidence: [CoreDeviceEvidence]
+    /// The re-anchor that the run records, or nil when the run is a restore (LedgerReanchor.swift). A re-anchor run's
+    /// inventory may name no copy, and the owner's attestation settles a copy: a copy that holds only the lost key
+    /// cannot extend the signed history.
+    public let reanchor: CoreReanchor?
 
     /// Whether a release recorded why every scope of the restore may be released.
     public var isReleased: Bool { hold.heldScopes.isEmpty }
@@ -106,21 +111,25 @@ public struct CoreRecoveryReview: Hashable, Sendable {
     public var outstanding: [String] {
         guard !isReleased else { return [] }
         var reasons = [String]()
-        if copies.isEmpty { reasons.append("the inventory names no copy of the dataset") }
+        if copies.isEmpty, reanchor == nil { reasons.append("the inventory names no copy of the dataset") }
         if inventoryConfirmedMilliseconds == nil {
             reasons.append("the owner has not confirmed the inventory complete")
         }
         for copy in copies {
             switch copy.state {
-            case .open: reasons.append("copy \"\(copy.name)\" is not fenced")
-            case .attested: reasons.append("copy \"\(copy.name)\" is attested only, and an attestation settles nothing")
-            case .fenced: break
+            case .open where reanchor == nil: reasons.append("copy \"\(copy.name)\" is not fenced")
+            case .open: reasons.append("copy \"\(copy.name)\" is neither fenced nor attested stopped")
+            case .attested where reanchor == nil:
+                reasons.append("copy \"\(copy.name)\" is attested only, and an attestation settles nothing")
+            case .attested, .fenced: break
             }
         }
         if deliverySettlement == nil {
             reasons.append("the owner has not settled the deliveries and reminders the restore holds")
         }
-        if let witness { reasons += witness.outstanding }
+        if let witness {
+            reasons += witness.unheldReasons(after: reanchor == nil ? "the backup's cut" : "the ledger's last entry")
+        }
         reasons += CoreDeviceEvidence.outstanding(deviceEvidence)
         return reasons
     }
@@ -174,6 +183,8 @@ public struct CoreRecoveryRelease: Hashable, Sendable {
     /// The ledger's journal record once the release began a new journal in place of the one its restore did not read,
     /// by the owner's choice; nil when it did not.
     public let replacedJournal: CoreJournalRecord?
+    /// The re-anchor the release confirmed, with its proof, when the confirmation re-anchored Core; nil otherwise.
+    public let reanchor: CoreReanchor?
 }
 
 extension CoreLedger {
@@ -269,7 +280,7 @@ extension CoreLedger {
             hold: hold, inventoryConfirmedMilliseconds: row[0].integer, deliverySettlement: settlement,
             deliverySettledMilliseconds: row[2].integer, copies: copies,
             witness: try witness(session, restore, checkingHistory: !hold.heldScopes.isEmpty),
-            deviceEvidence: try deviceEvidence(session, run: restore))
+            deviceEvidence: try deviceEvidence(session, run: restore), reanchor: try reanchor(session, restore))
     }
 
     /// The review of `restore`, or of the newest restore that holds the ledger when `restore` is nil, which must still
@@ -395,9 +406,10 @@ extension CoreLedger {
             manifestDigest: hold.source.manifestDigest, anchorKeyID: firstKeyID(session))
     }
 
-    /// The first signing key of this ledger's history, which every copy of the history holds.
+    /// The first signing key of this ledger's current lineage, which every copy of that lineage holds: the history's
+    /// first key, or the newest re-anchor's key once Core was re-anchored, since no key before it vouches for it.
     func firstKeyID(_ session: SQLiteSession) throws -> KeyID {
-        guard let first = try keyHistory(session).first else { throw CoreLedgerError.corrupt("no signing key") }
+        guard let first = try lineageKeys(session).first else { throw CoreLedgerError.corrupt("no signing key") }
         return first.keyID
     }
 
@@ -434,10 +446,10 @@ extension CoreLedger {
 
     /// Records the owner's confirmation that the inventory of `restore`, or of the newest restore that holds the
     /// ledger when `restore` is nil, names every copy of the dataset that could start. Confirming it again keeps the
-    /// first confirmation.
+    /// first confirmation. A re-anchor run's inventory may be confirmed empty: the database it holds is the history.
     ///
-    /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` when no such restore holds the ledger or its inventory is
-    ///   empty.
+    /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` when no such restore holds the ledger, or when a restore's
+    ///   inventory is empty.
     @discardableResult
     public static func confirmInventory(
         storage: LisaStorage, restore: RestoreID? = nil, nowMilliseconds now: Int64
@@ -446,7 +458,7 @@ extension CoreLedger {
         return try storage.ledgerWrite { session, _ in
             try requireNotFenced(session)
             let review = try ledger.heldReview(session, restore)
-            guard !review.copies.isEmpty else {
+            guard !review.copies.isEmpty || review.reanchor != nil else {
                 throw CoreLedgerError.invalidRequest(
                     "the inventory names no copy: add every copy of the dataset that could start, then confirm it")
             }
@@ -1052,6 +1064,11 @@ extension CoreLedger {
     /// Admission stays closed. It runs while no host runs and starts no writer; the host serves again with the release
     /// once it starts.
     ///
+    /// A re-anchor run (LedgerReanchor.swift) is released when every copy its confirmed inventory names, if any, is
+    /// fenced or attested stopped, under the same settlements, witness and device evidence; its confirmation first
+    /// opens the run's new key, which `signingKeys` must hold, where the lost key ends, and signs the proof devices
+    /// verify once the epoch is confirmed.
+    ///
     /// - Throws: ``CoreLedgerError/invalidRequest(_:)`` naming what is outstanding, when no such restore holds the
     ///   ledger, when the journal is needed and `journal` is nil, or when it holds entries after the head the review
     ///   read; ``CoreJournalError`` when the journal cannot be read again, does not verify or lacks that head;
@@ -1083,16 +1100,32 @@ extension CoreLedger {
                         + outstanding.joined(separator: "; "))
             }
             let position = try ledger.identity(session).position
-            var basis =
-                "complete fenced chain: all \(review.copies.count) copies of the confirmed inventory fenced and their "
-                + "tails imported, the history holding them through position \(position); deliveries settled as "
-                + settlement.rawValue
+            var basis: String
+            if let reanchor = review.reanchor {
+                let fenced = review.copies.filter { $0.state == .fenced }.count
+                basis =
+                    "re-anchor of Core signing key \(reanchor.lostKeyID.hex), lost, to \(reanchor.newKeyID.hex): "
+                    + (review.copies.isEmpty
+                        ? "the confirmed inventory names no other copy"
+                        : "all \(review.copies.count) copies of the confirmed inventory settled, \(fenced) fenced and "
+                            + "\(review.copies.count - fenced) attested stopped")
+                    + ", the history held through position \(position); deliveries settled as " + settlement.rawValue
+            } else {
+                basis =
+                    "complete fenced chain: all \(review.copies.count) copies of the confirmed inventory fenced and "
+                    + "their tails imported, the history holding them through position \(position); deliveries settled "
+                    + "as " + settlement.rawValue
+            }
             switch review.witness?.mode {
             case .journal?:
                 basis +=
-                    "; the history holding every fact the evidence journal witnessed after the cut, through entry "
+                    "; the history holding every fact the evidence journal witnessed after "
+                    + (review.reanchor == nil ? "the cut" : "the ledger's last entry") + ", through entry "
                     + "\(review.witness?.head?.sequence ?? 0)"
-            case .unwitnessed?: basis += "; restored without reading the evidence journal, by the owner's choice"
+            case .unwitnessed?:
+                basis +=
+                    "; " + (review.reanchor == nil ? "restored" : "re-anchored")
+                    + " without reading the evidence journal, by the owner's choice"
             case .noJournal?, nil: break
             }
             if let installed {
@@ -1111,17 +1144,19 @@ extension CoreLedger {
             var confirmation: CoreEpochConfirmation?
             var adopted: CoreJournalRecord?
             var replaced: CoreJournalRecord?
+            var reanchored: CoreReanchor?
             if try !ledger.isHeld(session) {
                 confirmation = try ledger.confirmReservedEpoch(session, nowMilliseconds: now)
                 adopted = try ledger.adoptWitnessedJournal(session, nowMilliseconds: now)
                 replaced = try ledger.replaceUnwitnessedJournal(session, nowMilliseconds: now)
+                if let installed { reanchored = try ledger.reanchor(session, installed) }
             }
             guard let after = try ledger.review(session, review.hold.restore) else {
                 throw CoreLedgerError.corrupt("restore row")
             }
             return CoreRecoveryRelease(
                 review: after, basis: basis, confirmation: confirmation, adoptedJournal: adopted,
-                replacedJournal: replaced)
+                replacedJournal: replaced, reanchor: reanchored)
         }
     }
 
@@ -1129,7 +1164,10 @@ extension CoreLedger {
     /// installed the database reserved: coverage becomes complete, and the epoch starts at a newly reserved position
     /// with every earlier epoch an ancestor whose history the review accounted for, the current roster republished
     /// in it and a recovery head signed with Core's current key that names the empty replay manifest. Nothing
-    /// remains to replay: every copy's tail is in the history.
+    /// remains to replay: every copy's tail is in the history. When a re-anchor run installed the database, its new key
+    /// opens first, where the lost key ends (``openReanchoredKey(_:_:)``), so that the new key signs the epoch's roster
+    /// and head, and the proof is signed and checked once they are stored
+    /// (``signReanchorProof(_:_:position:prior:statements:nowMilliseconds:)``).
     func confirmReservedEpoch(_ session: SQLiteSession, nowMilliseconds now: Int64) throws -> CoreEpochConfirmation {
         guard let installed = try installedRestore(session),
             let bytes = try session.query(
@@ -1140,11 +1178,23 @@ extension CoreLedger {
         guard try session.query("SELECT 1 FROM ledger_epochs WHERE epoch = ?", [.blob(epoch.bytes)]).isEmpty else {
             throw CoreLedgerError.corrupt("the reserved epoch is confirmed already")
         }
+        var reanchored: (reanchor: CoreReanchor, position: Int64, prior: VerifiedTrust, statements: [SignerContinuity])?
+        if let reanchor = try reanchor(session, installed) {
+            let prior = try currentTrust(session)
+            let statements = try lineageContinuity(session)
+            let position = try openReanchoredKey(session, reanchor)
+            reanchored = (reanchor, position, prior, statements)
+        }
         try session.query("UPDATE ledger_identity SET coverage_complete = 1 WHERE singleton = 1")
         try startEpoch(
             session, epoch, supersedingCurrent: false,
             replayManifestDigest: Self.emptyReplayManifestDigest(dataset: identity(session).dataset, epoch: epoch),
             nowMilliseconds: now)
+        if let reanchored {
+            try signReanchorProof(
+                session, reanchored.reanchor, position: reanchored.position, prior: reanchored.prior,
+                statements: reanchored.statements, nowMilliseconds: now)
+        }
         let identity = try identity(session)
         try securityEvent(session, kind: "recovery_epoch_confirmed", nowMilliseconds: now)
         return CoreEpochConfirmation(
