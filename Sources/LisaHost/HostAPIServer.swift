@@ -1,10 +1,10 @@
 // The host's network server (plan §5.2, step 10): the configured device listener for paired devices, plus a loopback
 // owner listener on a free port for the CLI in client mode. Both go through the host's one router. In Core mode
 // (R2 plan §5.1) the device listener is Lisa's own TLS and asks every connection for a client certificate; requests
-// under `/v2` go to Core's member API, with a body bound of their own, and the v1 API is closed to devices. The owner
-// listener also serves Core's administration to the local owner, naming its generation in every answer. While a
-// restore holds Core for review (R2 plan §6), the owner listener's v1 API answers only its health check, and Core's
-// follow-up consumer does not run.
+// under `/v2` go to Core's member API, with a body bound of their own, and every other request to v1's router, as on
+// an R1 host, where Core's converter takes paired v1 devices' changes (R2 plan §5.2). The owner listener also serves
+// Core's administration to the local owner, naming its generation in every answer. While a restore holds Core for
+// review (R2 plan §6), v1 answers only its health check on both listeners, and Core's follow-up consumer does not run.
 
 import Foundation
 import LisaAPI
@@ -58,10 +58,7 @@ public final class HostAPIServer: Sendable {
                 APIBodyBound(pathPrefix: CoreDeviceAPI.prefix, maxBodyBytes: core.maximumRequestBytes))
         }
         let server = APIServer(listeners: [devices, owner], limits: limits, logger: host.logger) { request, peer in
-            if let core {
-                if CoreDeviceAPI.serves(request.path) { return core.handle(request, peer: peer) }
-                if peer.listener == .devices { return HostCore.legacyClosed }
-            }
+            if let core, CoreDeviceAPI.serves(request.path) { return core.handle(request, peer: peer) }
             if peer.listener == .owner, CoreAdministrationRoutes.serves(request.path) {
                 var response = await administer(request, peer: peer, core: core, access: access)
                 response.headers[CoreAdministrationRoutes.generationHeader] = generation
