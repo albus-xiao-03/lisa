@@ -118,6 +118,43 @@ The project's Git repository and its configuration are controlled by the user.
 - Files produced **by programs themselves** as ordinary build, package-resolution, cache, or runtime output (for example, SwiftPM's `.build/` output) are **NOT** temporary files under this section.
 - **MUST NOT** use the program-generated-file exception to disguise a file intentionally authored by `Claude` as a tool output.
 
+### Program-Generated Test Databases
+
+This subsection governs test databases and their companion files, including SQLite write-ahead logs (`-wal`), shared-memory files (`-shm`) and rollback journals (`-journal`). It takes precedence over the general exception for program-generated output.
+
+Test databases are protected by default. Only a database that meets **ALL** conditions below qualifies as disposable runtime output. Such output is excluded from `temporary files` and from the earlier work protected by R2 O-6. This applies to current and previous runs.
+
+#### Eligibility
+
+`Claude` **MAY** remove a qualifying database and its associated runtime files **WITHOUT** prior compression, archival or separate per-file permission during an authorized task **ONLY IF** all of the following hold:
+
+- The test program created the database solely as disposable working storage from reproducible synthetic inputs.
+- Every test that used the database completed successfully. The database is closed, all writers have stopped, and no process or later task depends on this instance.
+- The exact test and implementation revisions, harness, fixtures or generators, commands, configuration, relevant versions, seeds and clock settings, where applicable, are preserved. These records are sufficient to regenerate the state needed for analysis.
+- Logs, results, assertions and required evidence are preserved independently of the database.
+- The original database and its companion files contain no unique information needed for investigation, verification, recovery, comparison or acceptance.
+
+#### Required retention
+
+`Claude` **MUST** retain the entire database and companion set if any of the following applies:
+
+- A related execution failed, was interrupted, was inconclusive or exhibited intermittent behavior. A successful rerun does not release the earlier evidence.
+- The database is an authored fixture, frozen input, reference baseline, backup, tracked file, live application store or source of real user data.
+- The exact state is evidence, including evidence of migration, corruption, transaction ordering, crash recovery, backup, restoration, deletion or WAL behavior.
+- An investigation, acceptance requirement or explicit owner instruction requires preservation.
+- Ownership, provenance, reproducibility, eligibility or the identity of any companion file is uncertain.
+
+#### Removal and reporting
+
+- **MUST** assess each database and its companion files as one unit. **MUST NOT** remove individual companion files to reclaim space.
+- **MUST** identify eligible instances by their actual use and provenance. A filename, extension, directory, age, size or passing result alone is insufficient.
+- **MUST** record the run identifier, exact paths, eligibility rationale and references to preserved evidence before removal. A batch record **MAY** cover multiple instances if it identifies each one.
+- **MUST** recheck that each target is unchanged and inactive immediately before removal. **MUST** limit removal to the recorded paths.
+- **MUST** record the outcome and measured storage recovered. If physical recovery cannot be measured, report it as unknown.
+- **MUST** preserve harnesses, scripts, fixtures, generators, logs, reports, decision records and other protected work. Archiving a protected temporary file does not itself authorize removal of the original.
+
+This exception grants no authority to start or resume development, rerun tests during a pause, or disregard stricter task-specific retention instructions.
+
 ---
 
 ## Development Environment
@@ -157,10 +194,10 @@ The project's Git repository and its configuration are controlled by the user.
 
 ## External Actions
 
-An `external action` is an operation that affects a user, another person, a device, an account, or a third-party service, including sending an email or message, initiating a call, modifying a calendar, or delivering a notification.
+An `external action` is an operation that affects a user, another person, a device, an account, or a third-party service, including sending an email or message, creating an event, modifying a calendar, or delivering a notification.
 
 `Claude` **MUST** follow these constrictions:
-- **MUST** implement external actions through explicitly defined interfaces with enforceable authorization boundaries.
+- **MUST** perform live external actions during development only when explicitly authorized.
 - **MUST NOT** perform live external actions during development or testing **WITHOUT** explicit permission.
 - **MUST** keep simulated actions distinguishable from real external actions.
 - **MUST** enforce the permission and approval policies specified for each action; the existence of an integration does not itself grant permission to use it.
